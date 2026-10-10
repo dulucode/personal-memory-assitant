@@ -1,0 +1,212 @@
+"""/api/settings · LLM / Embedding 配置 + 连通性测试。"""
+from __future__ import annotations
+
+import logging
+
+import httpx
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel
+
+from ..config import config
+
+
+log = logging.getLogger(__name__)
+router = APIRouter()
+
+
+def _hide_keys(d: dict) -> dict:
+    """把 api_key 字段模糊化显示。"""
+    d = dict(d) if isinstance(d, dict) else {}
+    k = d.get("api_key", "")
+    if k:
+        if len(k) > 12:
+            d["api_key"] = k[:6] + "..." + k[-4:]
+        else:
+            d["api_key"] = "*" * len(k)
+    return d
+
+
+@router.get("/settings")
+async def get_settings():
+    s = config.settings
+    return {
+        "llm": _hide_keys(s.get("llm", {})),
+        "embedding": _hide_keys(s.get("embedding", {})),
+        "image_gen": _hide_keys(s.get("image_gen", {})),
+        "vision": _hide_keys(s.get('vision', {})),
+        "memory": s.get("memory", {}),
+    }
+
+
+class UpdateSettingsRequest(BaseModel):
+    llm: dict | None = None
+    embedding: dict | None = None
+    image_gen: dict | None = None
+    vision: dict | None = None
+    memory: dict | None = None
+
+
+def _preserve_secret(incoming: dict) -> dict:
+    """前端留空（空串或 null）api_key 表示『保持原密钥』，不要覆盖已保存的值。"""
+    d = dict(incoming) if isinstance(incoming, dict) else {}
+    k = d.get("api_key")
+    if k is None or not str(k).strip():
+        d.pop("api_key", None)
+    return d
+
+
+@router.post("/settings")
+async def update_settings(req: UpdateSettingsRequest):
+    patch: dict = {}
+    if req.llm is not None:
+        patch["llm"] = _preserve_secret(req.llm)
+    if req.embedding is not None:
+        patch["embedding"] = _preserve_secret(req.embedding)
+    if req.image_gen is not None:
+        patch["image_gen"] = _preserve_secret(req.image_gen)
+    if req.vision is not None:
+        patch['vision']=_preserve_secret(req.vision)
+    if req.memory is not None:
+        patch["memory"] = req.memory
+    config.update(patch)
+    return {"ok": True}
+
+
+class TestConfigRequest(BaseModel):
+    """测试连接时可选传入表单值（空字段回退到已保存配置）。"""
+    base_url: str | None = None
+    api_key: str | None = None
+    model: str | None = None
+    dimension: int | None = None
+    use_llm_credentials: bool | None = None
+    size: str | None = None
+
+
+@router.post('/settings/test_image_gen')
+async def test_image_gen(req: TestConfigRequest | None = None):
+    """Test the configured generation path with one image; never save settings."""
+    import tempfile
+    from pathlib import Path
+    from PIL import Image
+    from ..pptgen.illustrations import generate_illustration
+    from ..pptgen.image_config import normalize_image_config
+    cfg = _merge_cfg(config.get_image_gen_cfg(), req, ['base_url', 'api_key', 'model', 'size'])
+    cfg = {k: v.strip() if isinstance(v, str) else v for k, v in cfg.items()}
+    if not all(cfg.get(k) for k in ('base_url', 'api_key', 'model')):
+        raise HTTPException(400, '请填写生图 API 地址、密钥与模型；密钥留空时使用已保存的值。')
+    try:
+        cfg, adjustments = normalize_image_config(cfg)
+    except ValueError as error:
+        raise HTTPException(400, str(error)) from None
+    try:
+        with tempfile.TemporaryDirectory(prefix='pm-image-test-') as folder:
+            filename = await generate_illustration(Path(folder), 1,
+                'One simple navy circle on a plain white background.', '联通测试', cfg=cfg)
+            with Image.open(Path(folder) / 'assets' / filename) as image:
+                width, height = image.size
+        return {'ok': True, 'width': width, 'height': height,
+                'effective_config': {k: cfg.get(k) for k in ('base_url', 'model', 'size')},
+                'note': f'生图联通正常 · 已生成并校验 1 张测试图（{width}×{height}），测试图已清理；本次调用可能计费。'
+                        + ((' 参数适配：' + '；'.join(adjustments) + '。') if adjustments else '')}
+    except httpx.TimeoutException:
+        raise HTTPException(502, '生图测试超时，请检查网络或稍后重试；服务商可能已受理本次请求，请先核对用量。')
+    except httpx.HTTPStatusError:
+        raise HTTPException(502, '图片生成接口已返回，但测试图下载失败，请检查图片链接或稍后重试。')
+    except RuntimeError as error:
+        raise HTTPException(502, str(error))
+    except Exception:
+        raise HTTPException(502, '生图连接失败，请检查 API 地址、网络以及模型是否支持 /images/generations。')
+
+
+@router.post('/settings/test_vision')
+async def test_vision(req: TestConfigRequest | None = None):
+    """Send a tiny test image, verifying image input rather than text-only ping."""
+    import base64, io
+    from PIL import Image, ImageDraw
+    from ..pptgen.vision import call_vision
+    cfg = _merge_cfg(config.settings.get('vision', {}), req, ['base_url','api_key','model'])
+    reuse = req.use_llm_credentials if req and req.use_llm_credentials is not None else cfg.get('use_llm_credentials')
+    if reuse:
+        llm=config.get_llm_cfg()
+        cfg.update(base_url=llm.get('base_url',''),api_key=llm.get('api_key',''))
+    if not all(cfg.get(k) for k in ('base_url','api_key','model')):
+        raise HTTPException(400,'请填写图片理解型号、API 地址与密钥；复用文字模型时请先保存文字模型设置。')
+    im=Image.new('RGB',(256,128),'white');ImageDraw.Draw(im).text((40,45),'TEST 42',fill='black')
+    buf=io.BytesIO();im.save(buf,format='PNG')
+    try:
+        answer=await call_vision(cfg,'data:image/png;base64,'+base64.b64encode(buf.getvalue()).decode(),'Read the text in this image. Return only the text.')
+        if '42' not in answer:raise RuntimeError('接口未识别测试图中的文字，请核对该型号的图片理解能力')
+        return {'ok':True,'note':'图片输入测试通过；该测试会产生少量 API 用量。'}
+    except Exception as e:
+        detail=str(e) if isinstance(e,RuntimeError) else '图片理解连接失败，请检查地址、密钥和网络'
+        raise HTTPException(502,detail)
+
+
+def _merge_cfg(saved: dict, req: TestConfigRequest | None, keys: list[str]) -> dict:
+    """将请求中非空字段覆盖到已保存配置上。"""
+    cfg = dict(saved)
+    if req is None:
+        return cfg
+    for k in keys:
+        v = getattr(req, k, None)
+        if v is not None and str(v).strip():
+            cfg[k] = v
+    return cfg
+
+
+@router.post("/settings/test_llm")
+async def test_llm(req: TestConfigRequest | None = None):
+    s = _merge_cfg(config.settings.get("llm", {}), req, ["base_url", "api_key", "model"])
+    base = s.get("base_url", "").rstrip("/")
+    api_key = s.get("api_key", "")
+    if not base or not api_key:
+        raise HTTPException(400, "LLM 未配置：请填 base_url 与 api_key")
+    url = f"{base}/chat/completions"
+    headers = {"authorization": f"Bearer {api_key}", "content-type": "application/json"}
+    body = {"model": s.get("model", "deepseek-chat"), "messages": [{"role": "user", "content": "ping"}], "max_tokens": 5}
+    try:
+        async with httpx.AsyncClient(timeout=20) as c:
+            r = await c.post(url, headers=headers, json=body)
+            if r.status_code >= 400:
+                raise HTTPException(502, f"HTTP {r.status_code}: {r.text[:200]}")
+        return {"ok": True}
+    except HTTPException:
+        raise
+    except httpx.TimeoutException:
+        raise HTTPException(502, "连接超时（20s）· 请检查 base_url / api_key / model")
+    except Exception as e:
+        raise HTTPException(502, f"连接失败：{e}")
+
+
+@router.post("/settings/test_embed")
+async def test_embed(req: TestConfigRequest | None = None):
+    s = _merge_cfg(config.settings.get("embedding", {}), req, ["base_url", "api_key", "model", "dimension"])
+    base = s.get("base_url", "").rstrip("/")
+    api_key = s.get("api_key", "")
+    if not base or not api_key:
+        return {"ok": True, "mock": True,
+                "note": "未配置 embedding · 检索将退化为关键词匹配（仅用 DeepSeek 也能用，填密钥后语义检索更准）"}
+    url = f"{base}/embeddings"
+    headers = {"authorization": f"Bearer {api_key}", "content-type": "application/json"}
+    body = {"model": s.get("model", ""), "input": "ping"}
+    try:
+        async with httpx.AsyncClient(timeout=20) as c:
+            r = await c.post(url, headers=headers, json=body)
+            if r.status_code >= 400:
+                raise HTTPException(502, f"HTTP {r.status_code}: {r.text[:200]}")
+            data = r.json()
+        vec = data.get("data", [{}])[0].get("embedding", [])
+        dim = len(vec)
+        if not dim:
+            raise HTTPException(502, "返回数据中没有 embedding 向量")
+        note = f"Embedding 联通正常 · 维度 {dim}"
+        cfg_dim = s.get("dimension")
+        if cfg_dim and int(cfg_dim) != dim:
+            note += f"（⚠️ 与配置维度 {cfg_dim} 不一致，保存后会自动重建索引）"
+        return {"ok": True, "note": note, "dimension": dim}
+    except HTTPException:
+        raise
+    except httpx.TimeoutException:
+        raise HTTPException(502, "连接超时（20s）· 请检查 base_url 或网络")
+    except Exception as e:
+        raise HTTPException(502, f"连接失败：{e}")

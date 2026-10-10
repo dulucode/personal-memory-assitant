@@ -1,0 +1,31 @@
+/* Workbench typography only: resume templates and exported pages own their fonts. */
+#app .ant-form-item-label > label,
+#app .resume-edit .ant-input-group-addon,
+#app .project-metadata label,
+#app .material-group > label {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.6;
+}
+#app .career-heading > b,
+#app .resume-edit .ant-collapse-header-text,
+#app .page-mode > b, #app .single-appearance > b,
+#app .editor-heading h3,
+#app .template-title {
+  font-size: 16px;
+  font-weight: 600;
+}
+#app .career-help, #app .single-selection, #app .career-panel details,
+#app .single-appearance small, #app .recommendations small,
+#app .editor-heading p, #app .pending-projects p, #app .pending-projects small,
+#app .structure-actions span, #app .evidence-note, #app .source-details,
+#app .template-description, #app .import-tip, #app .module-drop-zone,
+#app .comparison-card header span, #app .page-check, #app .overflow-advice {
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.65;
+}
+#app .page-mode, #app .single-appearance, #app .recommendations,
+#app .block-toolbar .ant-checkbox-wrapper {
+  font-size: 14px;
+}

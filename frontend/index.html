@@ -1,0 +1,734 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>个人记忆助手</title>
+  <link rel="icon" type="image/png" sizes="512x512" href="/static/assets/desktop-icon.png?v=cat2">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;700;800&family=Manrope:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/styles.css?v=pm42">
+  <!-- ThreeUI 官方组件样式（CloudField 3D 背景） -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@designcodeio/threeui@1.2.0/lib-dist/style.css" media="print" onload="this.media='all'">
+</head>
+<body data-view="chat" class="account-locked">
+
+  <!-- 环境背景：光晕 + 点阵 + 颗粒 + 可爱漂浮点缀 -->
+  <div class="ambient" aria-hidden="true">
+    <div class="orb orb-a"></div>
+    <div class="orb orb-b"></div>
+    <div class="orb orb-c"></div>
+    <div class="dotgrid"></div>
+    <div class="grain"></div>
+    <div class="cute-layer">
+      <img src="/static/assets/sun.png" class="cute cute-sun" alt="">
+      <img src="/static/assets/cloud.png" class="cute cute-cloud-1" alt="">
+      <img src="/static/assets/cloud.png" class="cute cute-cloud-2" alt="">
+      <img src="/static/assets/cloud.png" class="cute cute-cloud-3" alt="">
+      <img src="/static/assets/star.png" class="cute cute-star-1" alt="">
+      <img src="/static/assets/star.png" class="cute cute-star-2" alt="">
+      <img src="/static/assets/star.png" class="cute cute-star-3" alt="">
+      <img src="/static/assets/star.png" class="cute cute-star-4" alt="">
+      <img src="/static/assets/star.png" class="cute cute-star-5" alt="">
+      <img src="/static/assets/cloud.png" class="cute cute-cloud-4" alt="">
+      <img src="/static/assets/paw.png" class="cute cute-paw-1" alt="">
+      <img src="/static/assets/paw.png" class="cute cute-paw-2" alt="">
+    </div>
+  </div>
+
+  <!-- ThreeUI 3D 背景（CDN 加载失败/WebGL 不可用时自动隐藏，回退上方 CSS 背景） -->
+  <div id="threeui-bg" aria-hidden="true"></div>
+
+  <!-- ══ 应用外壳：左侧栏 + 右侧主列 ══ -->
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true"><img src="/static/assets/cat-logo.png" alt=""></span>
+        <span class="brand-copy"><span class="brand-text">个人记忆助手</span><span class="brand-ver">Personal Memory</span></span>
+      </div>
+
+      <nav id="view-tabs" class="side-nav" aria-label="视图">
+        <button type="button" class="side-item active" data-view="chat"><img class="nav-ico" src="/static/assets/icons/chat.svg" alt=""><span>对话</span></button>
+        <button type="button" class="side-item" data-view="library"><img class="nav-ico" src="/static/assets/icons/folder.svg" alt=""><span>记忆库</span></button>
+        <button type="button" class="side-item" data-view="todos"><img class="nav-ico" src="/static/assets/icons/tasks.svg" alt=""><span>待办事项</span></button>
+        <button type="button" class="side-item" data-view="stats"><img class="nav-ico" src="/static/assets/icons/stats.svg" alt=""><span>统计</span></button>
+        <button type="button" class="side-item" data-view="aihot"><img class="nav-ico" src="/static/assets/icons/flame.svg" alt=""><span>AI 热点</span></button>
+        <button type="button" class="side-item" data-view="import"><img class="nav-ico" src="/static/assets/icons/import.svg" alt=""><span>导入</span></button>
+        <button type="button" class="side-item" data-view="resume"><img class="nav-ico" src="/static/assets/icons/resume.svg" alt=""><span>AI 简历</span></button>
+        <button type="button" class="side-item" data-view="ppt"><img class="nav-ico" src="/static/assets/icons/cap.svg" alt=""><span>学术PPT</span></button>
+        <span class="side-sep" aria-hidden="true"></span>
+        <button type="button" class="side-item" data-view="settings"><img class="nav-ico" src="/static/assets/icons/gear.svg" alt=""><span>设置</span></button>
+        <button type="button" class="side-item" data-view="help"><img class="nav-ico" src="/static/assets/icons/help.svg" alt=""><span>帮助</span></button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <img class="sidebar-cat" src="/static/assets/sleepy-cat.png" alt="" aria-hidden="true">
+        <p class="sidebar-motto">让记忆成为更好的自己</p>
+        <p class="sidebar-motto-en" lang="en">Memory Makes<br>A Better You</p>
+      </div>
+    </aside>
+
+    <div class="main-col">
+      <div class="status-float">
+        <div id="status-bar" class="status-bar"></div>
+        <div id="analog-clock" class="analog-clock" title="本地时间" role="img" aria-label="模拟时钟">
+          <svg viewBox="0 0 100 100">
+            <circle cx="50" cy="50" r="46" class="ac-face"/>
+            <g class="ac-ticks">
+              <line x1="50" y1="8" x2="50" y2="15"/><line x1="50" y1="85" x2="50" y2="92"/>
+              <line x1="8" y1="50" x2="15" y2="50"/><line x1="85" y1="50" x2="92" y2="50"/>
+              <line x1="20.7" y1="20.7" x2="25.7" y2="25.7" class="minor"/>
+              <line x1="74.3" y1="20.7" x2="79.3" y2="25.7" class="minor"/>
+              <line x1="20.7" y1="79.3" x2="25.7" y2="74.3" class="minor"/>
+              <line x1="74.3" y1="79.3" x2="79.3" y2="74.3" class="minor"/>
+            </g>
+            <line id="ac-hour" class="ac-hand ac-hour-hand" x1="50" y1="50" x2="50" y2="28"/>
+            <line id="ac-minute" class="ac-hand ac-minute-hand" x1="50" y1="50" x2="50" y2="16"/>
+            <line id="ac-second" class="ac-hand ac-second-hand" x1="50" y1="50" x2="50" y2="12"/>
+            <circle cx="50" cy="50" r="3.4" class="ac-pin"/>
+          </svg>
+        </div>
+        <div class="clock" title="本地时间">
+          <span id="clock-time" class="clock-time">--:--:--</span>
+          <span id="clock-date" class="clock-date"></span>
+        </div>
+      </div>
+
+      <!-- ══ 主内容 ══ -->
+      <main class="app-main">
+
+    <!-- ── 视图：对话 ── -->
+    <section id="view-chat" class="view">
+      <div class="view-chat-grid">
+        <section class="panel chat-panel" style="--i:1">
+          <header class="panel-head">
+            <h2 class="panel-title">
+              <span class="title-glyph" aria-hidden="true">💬</span>对话
+              <span class="panel-badge grad">有记忆</span>
+            </h2>
+            <div class="chat-actions">
+              <span class="panel-sub">说出的事会自动存入记忆库</span>
+              <button type="button" id="chat-new" class="sb-btn" title="清空工作记忆，开始一段新对话（记忆库保留）">➕ 新对话</button>
+            </div>
+          </header>
+          <div class="chat-main">
+            <div id="chat-log" class="chat-log"></div>
+            <div class="chat-suggest" id="chat-suggest"></div>
+          </div>
+          <form id="chat-form" class="chat-form">
+            <div id="chat-attachment-list" class="chat-attachment-list" aria-live="polite" hidden></div>
+            <div class="chat-compose-row">
+              <label class="chat-attach-btn" title="添加 PDF、文档、表格、演示文稿或压缩包（最多 10 个，原件大小仅受本地空间限制）" aria-label="添加附件">
+                📎<input id="chat-file" type="file" multiple hidden>
+              </label>
+              <input id="chat-input" type="text" placeholder="说说你的近况…支持 Ctrl+V 粘贴截图或文件" autocomplete="off">
+              <button type="submit" id="chat-send" title="发送" aria-label="发送">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4Z"/>
+                </svg>
+              </button>
+            </div>
+          </form>
+        </section>
+
+        <section id="events-panel" class="panel events-panel" style="--i:2">
+          <img class="events-cat" src="/static/assets/peeking-cat.png" alt="" aria-hidden="true">
+          <header class="panel-head">
+            <h2 class="panel-title">
+              <span class="events-bell" aria-hidden="true">🔔</span>事件流
+              <span class="panel-badge"><span id="event-count">0</span></span>
+            </h2>
+            <div class="event-filters" id="event-filters">
+              <button type="button" data-f="all" class="active">全部</button>
+              <button type="button" data-f="working" title="工作记忆">W</button>
+              <button type="button" data-f="episodic" title="情景记忆">E</button>
+              <button type="button" data-f="semantic" title="档案记忆">S</button>
+              <button type="button" id="event-clear" class="ghost" title="清空列表">⌫</button>
+            </div>
+          </header>
+          <ul id="event-list" class="event-list" data-filter="all"></ul>
+          <img class="events-illustration" src="/static/assets/memory-book.svg" alt="" aria-hidden="true">
+        </section>
+      </div>
+    </section>
+
+    <!-- ── 视图：记忆库 ── -->
+    <section id="view-library" class="view" hidden>
+      <section class="panel library-panel" style="--i:1">
+        <header class="panel-head">
+          <h2 class="panel-title">
+            <span class="title-glyph" aria-hidden="true">🗂</span>记忆库
+            <span class="panel-badge" id="lib-total">0</span>
+          </h2>
+          <div class="chat-actions">
+            <button type="button" id="lib-mode-archive" class="sb-btn active" title="个人档案（长期记忆条目）">📚 档案</button>
+            <button type="button" id="lib-mode-episodes" class="sb-btn" title="历史对话摘要">🕒 对话摘要</button>
+            <button type="button" id="lib-add" class="sb-btn primary" title="手动录入一条记忆">＋ 添加记忆</button>
+          </div>
+        </header>
+        <div class="library-toolbar">
+          <div id="lib-cats" class="lib-cats" aria-label="类别筛选"></div>
+          <div class="lib-tools">
+            <input id="lib-search" type="search" placeholder="🔍 搜索记忆…" autocomplete="off">
+            <select id="lib-sort" title="排序">
+              <option value="created">最新录入</option>
+              <option value="event_time">发生时间</option>
+              <option value="importance">重要度</option>
+            </select>
+          </div>
+        </div>
+        <div id="lib-body" class="lib-body"></div>
+      </section>
+    </section>
+
+    <!-- ── 视图：待办事项 ── -->
+    <section id="view-todos" class="view" hidden>
+      <div class="todo-layout">
+        <section class="panel todo-editor" style="--i:1">
+          <header class="panel-head"><h2 class="panel-title"><span class="title-glyph" aria-hidden="true">✓</span><span id="todo-form-title">添加待办</span></h2></header>
+          <form id="todo-form" class="todo-form">
+            <input id="todo-edit-id" type="hidden">
+            <label>要做的事 <input id="todo-title" name="title" maxlength="180" required placeholder="例如：提交项目报告"></label>
+            <label>补充说明 <textarea id="todo-notes" name="notes" rows="3" maxlength="2000" placeholder="可选"></textarea></label>
+            <label>截止时间 <input id="todo-due" name="due_at" type="datetime-local"></label>
+            <div class="todo-form-row">
+              <label>优先级 <select id="todo-priority" name="priority"><option value="normal">普通</option><option value="high">高</option><option value="low">低</option></select></label>
+              <label>重复 <select id="todo-repeat" name="repeat"><option value="none">不重复</option><option value="daily">每天</option><option value="weekly">每周</option><option value="monthly">每月</option></select></label>
+            </div>
+            <div class="todo-attachments">
+              <span class="todo-attachments-title">附件 <small>PDF、Word、TXT、Excel、PPT、压缩包等；最多 10 个，满额可选择替换</small></span>
+              <div id="todo-attachment-list" class="todo-attachment-list" aria-live="polite"></div>
+              <label class="todo-add-file">＋ 添加文件<input id="todo-file" type="file" multiple hidden></label>
+            </div>
+            <p class="todo-hint">重复待办需要设置截止时间；完成后会自动生成下一次。应用打开时会提醒到期事项。</p>
+            <div class="todo-form-actions"><button type="submit" id="todo-save" class="sb-btn primary">保存待办</button><button type="button" id="todo-cancel" class="sb-btn" hidden>取消编辑</button></div>
+          </form>
+        </section>
+        <section class="panel todo-board" style="--i:2">
+          <header class="panel-head"><h2 class="panel-title"><span class="title-glyph" aria-hidden="true">☑</span>待办清单 <span class="panel-badge" id="todo-pending-count">0</span></h2></header>
+          <div class="todo-stats"><div><strong id="todo-stat-pending">0</strong><span>未完成</span></div><div><strong id="todo-stat-overdue">0</strong><span>已逾期</span></div><div><strong id="todo-stat-completed">0</strong><span>已完成</span></div></div>
+          <div class="todo-toolbar"><div id="todo-filters" class="todo-filters"><button type="button" data-status="pending" class="active">未完成</button><button type="button" data-status="completed">已完成</button><button type="button" data-status="all">全部</button></div><input id="todo-search" type="search" placeholder="搜索待办…" autocomplete="off"></div>
+          <div id="todo-list" class="todo-list" aria-live="polite"></div>
+        </section>
+      </div>
+    </section>
+
+    <!-- ── 视图：设置 ── -->
+    <section id="view-settings" class="view" hidden>
+      <div class="settings-layout">
+        <aside class="panel settings-side" style="--i:1">
+          <header class="panel-head"><h2 class="panel-title"><span class="title-glyph" aria-hidden="true">⚙</span>设置</h2></header>
+          <nav class="settings-tabs" id="settings-tabs">
+            <button type="button" class="st-item active" data-sblock="api"><span class="st-ico">🔑</span>模型 API</button>
+            <button type="button" class="st-item" data-sblock="backup"><span class="st-ico">📦</span>备份与恢复</button>
+          </nav>
+          <div class="settings-side-foot">
+            <div class="st-note">改动保存后<br>即时生效，无需重启</div>
+          </div>
+        </aside>
+
+        <div class="settings-body">
+          <!-- 块 1：模型 API 设置 -->
+          <section class="panel settings-block" data-block="api" style="--i:2">
+            <header class="panel-head"><h2 class="panel-title"><span class="title-glyph" aria-hidden="true">🔑</span>模型 API 设置</h2></header>
+            <div class="settings-body-pad">
+              <form id="settings-form" class="settings-form">
+                <fieldset>
+                  <legend>LLM · DeepSeek（OpenAI 兼容协议）</legend>
+                  <label>Base URL<input name="llm_base_url" placeholder="https://api.deepseek.com/v1"></label>
+                  <label>API Key<input name="llm_api_key" type="password" placeholder="sk-..."></label>
+                  <label>模型<input name="llm_model" placeholder="deepseek-chat"></label>
+                  <button type="button" id="test_llm" class="sb-btn">测试联通</button>
+                </fieldset>
+                <fieldset>
+                  <legend>Embedding · 语义检索（可选，缺失时退化为关键词）</legend>
+                  <label>Base URL<input name="embed_base_url" placeholder="https://api.siliconflow.cn/v1"></label>
+                  <label>API Key<input name="embed_api_key" type="password" placeholder="sk-..."></label>
+                  <label>模型<input name="embed_model" placeholder="Qwen/Qwen3-Embedding-4B"></label>
+                  <label>维度<input name="embed_dim" type="number" placeholder="自动"></label>
+                  <button type="button" id="test_embed" class="sb-btn">测试联通</button>
+                </fieldset>
+                <fieldset>
+                  <legend>生图模型 · 可选（学术PPT 概念配图）</legend>
+                  <label>Base URL<input name="image_base_url" placeholder="如 https://ark.cn-beijing.volces.com/api/v3（也支持完整生图接口地址）"></label>
+                  <label>API Key<input name="image_api_key" type="password" placeholder="sk-...（留空保持不变）"></label>
+                  <label>模型<input name="image_model" placeholder="填写图片生成模型名称"></label>
+                  <label>图片尺寸<input name="image_size" value="1536x1024" placeholder="按服务商支持的尺寸填写"></label>
+                  <button type="button" id="image_seedream_preset" class="sb-btn">填入 Seedream 5.0 lite 参数</button>
+                  <button type="button" id="test_image_gen" class="sb-btn">测试联通</button>
+                  <p class="modal-foot">Seedream 5.0 lite 请使用实际模型 ID 和 2K / 3K / 4K 尺寸；旧默认 1536x1024 将自动适配为 2K。测试不会保存设置。</p>
+                  <p class="modal-foot">测试会按当前尺寸生成 1 张图片，可能计费，通常需等待几十秒；只测试表单配置，不会自动保存。</p>
+                  <p id="image-test-result" class="modal-foot" role="status" aria-live="polite" hidden></p>
+                  <p class="modal-foot">不配置时仍可使用论文原图和可编辑结构图；生成 PPT 时可选择概念配图张数，保存后即时生效。</p>
+                </fieldset>
+                <fieldset>
+                  <legend>图片理解模型 · 可选（识别手动截图并匹配页面）</legend>
+                  <label class="vision-reuse"><input name="vision_reuse" type="checkbox">复用已保存的文字模型 API 地址与密钥</label>
+                  <label>Base URL<input name="vision_base_url" placeholder="https://api.deepseek.com/v1"></label>
+                  <label>API Key<input name="vision_api_key" type="password" placeholder="留空保持已保存密钥"></label>
+                  <label>图片理解型号<input name="vision_model" placeholder="例如 deepseek-flash 或 qwen3-vl-flash"></label>
+                  <p class="modal-foot">型号必须支持图片输入；复用密钥时也需单独填写型号。生成大纲时识别已选截图，成功结果会缓存；不配置时按文件名、图号和说明匹配。</p>
+                  <button type="button" id="test_vision" class="sb-btn">测试图片输入</button>
+                  <p class="modal-foot">测试会发送一张小型测试图并产生少量 API 用量；图片理解用于选图，生图用于创建新图片。</p>
+                </fieldset>
+                <div class="modal-actions">
+                  <button type="submit" class="primary">保存设置</button>
+                </div>
+                <p class="modal-foot">改动保存后即时生效，无需重启 · 数据存于 <code>backend/data/</code></p>
+              </form>
+            </div>
+          </section>
+
+          <!-- 块 2：备份与恢复 -->
+          <section class="panel settings-block" data-block="backup" style="--i:2" hidden>
+            <header class="panel-head"><h2 class="panel-title"><span class="title-glyph" aria-hidden="true">📦</span>备份与恢复</h2>
+              <div class="chat-actions"><span class="panel-sub">六类数据备份与恢复 · 旧版数据迁移</span></div>
+            </header>
+            <div class="settings-body-pad">
+              <div class="settings-form">
+                <section id="legacy-migration" class="legacy-migration">
+                  <h3 class="bk-sub">📂 迁移旧版数据</h3>
+                  <p class="bk-location-hint">旧版没有账号的数据可从本机目录直接导入，无需先导出ZIP；导入后该旧目录归属当前账号，原文件保留，迁移前备份使用当前账号密码加密。</p>
+                  <p id="legacy-target" class="bk-line"></p>
+                  <label class="bk-line">选择检测到的旧目录<select id="legacy-sources"><option value="">正在扫描本机旧数据…</option></select></label>
+                  <label class="bk-line">旧版数据目录<input type="text" id="legacy-source" placeholder="例如 H:\项目\personal-memory\backend\data，可粘贴绝对路径"></label>
+                  <div class="bk-actions"><button type="button" id="legacy-preview" class="sb-btn">🔍 预览旧数据</button></div>
+                  <div id="legacy-summary" hidden><div id="legacy-categories" class="bk-grid"></div><p id="legacy-details" class="bk-location-hint"></p></div>
+                  <label class="bk-line">当前账号密码（确认数据归属）<input type="password" id="legacy-password" autocomplete="current-password" placeholder="输入当前登录账号的密码"></label>
+                  <div class="bk-actions"><button type="button" id="legacy-import" class="sb-btn primary" disabled>合并导入当前账号</button></div>
+                  <div id="legacy-progress" class="legacy-progress" role="progressbar" aria-label="正在迁移旧数据" hidden><span></span></div>
+                  <p id="legacy-status" class="bk-location-hint" role="status" aria-live="polite">可选择检测到的目录，或粘贴旧目录路径后预览。</p>
+                </section>
+                <div class="bk-divider"></div>
+                <h3 class="bk-sub">⬇ 导出备份</h3>
+                <p id="bk-source-info" class="bk-location-hint" aria-live="polite">正在读取当前备份来源…</p>
+                <p class="bk-location-hint">备份只包含当前来源的数据；源码版与安装版使用独立数据目录，请从有记录的服务导出。</p>
+                <div class="bk-grid">
+                  <label class="bk-check"><input type="checkbox" id="bk-memory" checked> 记忆库（含附件）</label>
+                  <label class="bk-check"><input type="checkbox" id="bk-todos" checked> 待办事项</label>
+                  <label class="bk-check"><input type="checkbox" id="bk-resume" checked> AI 简历数据</label>
+                  <label class="bk-check"><input type="checkbox" id="bk-ppt" checked> 学术PPT数据</label>
+                  <label class="bk-check"><input type="checkbox" id="bk-llm" checked> 模型 API Key</label>
+                  <label class="bk-check"><input type="checkbox" id="bk-emb" checked> 嵌入模型</label>
+                </div>
+                <div class="bk-line">备份账号（其他账号需输入密码）</div><div id="bk-export-accounts"></div>
+                  <label class="bk-line">备份格式
+                  <select id="bk-export-format">
+                    <option value="encrypted">整包加密 ZIP（记忆和密钥均使用密码保护）</option>
+                    <option value="compatible">通用 ZIP（记忆可直接解压查看，模型密钥单独加密）</option>
+                  </select>
+                </label>
+                <p id="bk-format-hint" class="bk-location-hint">设置密码后整包采用 AES 加密，可由本应用恢复；解压需使用支持 AES 的工具。</p>
+                <label class="bk-line">备份密码（必填，保护账号凭据和密钥）<input type="password" id="bk-password" autocomplete="new-password" placeholder="≥4 位"></label>
+                <p class="bk-location-hint">导出时可选择保存文件夹并修改 ZIP 文件名；不支持“另存为”的浏览器会使用其下载设置。</p>
+                <div class="bk-actions"><button type="button" id="bk-export" class="sb-btn primary">⬇ 导出备份</button><button type="button" id="bk-export-cancel" class="sb-btn" hidden>取消打包</button></div>
+                <div id="bk-export-progress" class="bk-progress" role="status" aria-live="polite" hidden>
+                  <div class="bk-progress-head"><strong id="bk-export-stage">准备备份…</strong><span id="bk-export-percent">0%</span></div>
+                  <div id="bk-export-bar" class="bk-progress-track" role="progressbar" aria-label="备份导出进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span id="bk-export-fill"></span></div>
+                  <span id="bk-export-file" class="bk-progress-file"></span>
+                  <span id="bk-export-stats" class="bk-progress-eta"></span>
+                  <span id="bk-export-eta" class="bk-progress-eta">预计剩余时间：正在计算…</span>
+                </div>
+                <div class="bk-divider"></div>
+                <h3 class="bk-sub">📥 恢复备份</h3>
+                <div class="bk-line">备份文件（可从电脑任意位置选择）
+                  <div class="bk-file-row">
+                    <button type="button" id="bk-choose-file" class="sb-btn">📂 选择 ZIP 备份文件</button>
+                    <span id="bk-selected-file" aria-live="polite">尚未选择文件</span>
+                  </div>
+                  <input type="file" id="bk-file" accept=".zip,application/zip" class="bk-file-input" aria-label="选择 ZIP 备份文件">
+                </div>
+                <label class="bk-line">备份密码（加密包需要）<input type="password" id="bk-import-password" autocomplete="off"></label>
+                <div id="bk-preview-box" hidden></div>
+                <div id="bk-import-area">
+                    <p class="bk-location-hint">恢复账号：换设备先注册与备份相同的用户名和密码；多账号恢复会全部核对通过后再导入。</p><div id="bk-restore-accounts"></div>
+                  <div class="bk-grid">
+                    <label class="bk-check"><input type="radio" name="bk-mode" value="merge" checked> 合并去重</label>
+                    <label class="bk-check"><input type="radio" name="bk-mode" value="replace"> 覆盖替换</label>
+                  </div>
+                  <div class="bk-grid" id="bk-import-cats" hidden></div>
+                  <div class="bk-actions">
+                    <button type="button" id="bk-import" class="sb-btn primary" disabled>📥 开始导入</button>
+                    <button type="button" id="bk-preview" class="sb-btn" disabled>🔍 预览内容（可选）</button>
+                  </div>
+                  <p id="bk-import-status" class="bk-location-hint" role="status" aria-live="polite">请选择备份文件，加密包还需填写密码，再点击“开始导入”。</p>
+                  <p class="mcp-hint" id="bk-mode-hint">覆盖替换会先清空对应分类的现有数据，请谨慎选择。</p>
+                </div>
+                <div class="bk-divider"></div>
+                <div class="bk-actions"><button type="button" id="sb-quick-clear" class="sb-btn danger">🗑 清空全部记忆</button></div>
+              </div>
+            </div>
+          </section>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── 视图：统计 ── -->
+    <section id="view-stats" class="view" hidden>
+      <div class="stats-layout">
+        <section class="panel stats-panel" style="--i:1">
+          <header class="panel-head">
+            <h2 class="panel-title"><span class="title-glyph" aria-hidden="true">📊</span>记忆统计</h2>
+            <div class="chat-actions"><button type="button" id="stats-refresh" class="sb-btn">🔄 刷新</button></div>
+          </header>
+          <div class="stats-body">
+            <div class="stats-cards" id="stats-cards"></div>
+            <div class="stats-charts">
+              <div class="stats-chart-card">
+                <h4>📈 记忆增长</h4>
+                <svg id="chart-growth" viewBox="0 0 900 260" preserveAspectRatio="xMidYMid meet"></svg>
+              </div>
+              <div class="stats-chart-card">
+                <h4>🗂 类别分布</h4>
+                <div id="chart-cats"></div>
+              </div>
+              <div class="stats-chart-card">
+                <h4>🔥 访问热度 TOP8</h4>
+                <div id="chart-hot"></div>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </section>
+
+    <!-- ── 视图：AI 热点 ── -->
+    <section id="view-aihot" class="view" hidden>
+      <div class="aihot-layout">
+        <section class="panel aihot-panel" style="--i:1">
+          <header class="panel-head">
+            <h2 class="panel-title"><span class="title-glyph" aria-hidden="true">🔥</span>AI 热点
+              <span class="panel-badge" id="ah-count">0</span>
+            </h2>
+            <div class="chat-actions">
+              <span class="panel-sub" id="ah-updated"></span>
+              <button type="button" id="ah-refresh" class="sb-btn">🔄 刷新</button>
+            </div>
+          </header>
+          <div class="ah-toolbar">
+            <div class="ah-seg" id="ah-window">
+              <button type="button" data-w="24h" class="active">过去 24 小时</button>
+              <button type="button" data-w="7d">最近 7 天</button>
+              <button type="button" data-w="hot">当前最热</button>
+              <button type="button" data-w="daily">AI 日报</button>
+            </div>
+            <div class="ah-cats" id="ah-cats"></div>
+          </div>
+          <div class="ah-list" id="ah-list">
+            <div class="ah-loading">加载中…</div>
+          </div>
+          <div class="ah-credit">数据来源：<a href="https://aihot.news" target="_blank" rel="noopener noreferrer">AIHOT</a> · 时间均为北京时间，重要事实请回原文核对。</div>
+        </section>
+      </div>
+    </section>
+
+    <!-- ── 视图：导入 ── -->
+    <section id="view-import" class="view" hidden>
+      <div class="view-import-grid">
+        <section class="panel import-panel" style="--i:1">
+          <header class="panel-head">
+            <h2 class="panel-title">
+              <span class="title-glyph" aria-hidden="true">📥</span>批量导入
+              <span class="panel-badge" id="import-mode-badge">AI 拆条</span>
+            </h2>
+            <div class="import-mode-seg">
+              <button type="button" id="import-mode-docs" class="active">📄 文档拆条</button>
+              <button type="button" id="import-mode-files">🗂 文件存档</button>
+            </div>
+          </header>
+          <div class="import-body">
+
+            <!-- 模式一：文档拆条 -->
+            <div id="doc-mode-block">
+              <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="选择或拖入文件">
+                <span class="dz-ico">📄</span>
+                <b>选择或拖入资料文档</b>
+                <span class="dz-hint">支持 txt / md / docx / pdf / xlsx / csv · ≤30MB</span>
+                <span class="dz-hint">简历、荣誉列表、项目文档…AI 自动拆成记忆条目</span>
+              </div>
+              <input id="import-file" type="file" hidden
+                     accept=".txt,.md,.markdown,.docx,.pdf,.xlsx,.xlsm,.csv">
+            </div>
+
+            <!-- 模式二：文件存档 -->
+            <div id="file-mode-block" hidden>
+              <div id="dropzone-files" class="dropzone" tabindex="0" role="button" aria-label="选择或拖入文件存档">
+                <span class="dz-ico">🗂️</span>
+                <b>选择或拖入要存档的原文件（可多选）</b>
+                <span class="dz-hint">获奖证书、成绩单、毕业证、技能证书、项目文档…原件大小仅受本地空间限制</span>
+                <span class="dz-hint">每个文件存成一条记忆，原文件随时可查看下载</span>
+              </div>
+              <input id="import-files-input" type="file" multiple hidden
+                     accept=".png,.jpg,.jpeg,.webp,.gif,.pdf,.docx,.xlsx,.xlsm,.csv,.txt,.md">
+              <p class="dz-note">💡 图片类文件（扫描件/照片）AI 只能凭文件名识别，建议草稿里把标题改成奖项/证书的正式全称并补上年份，检索更准。</p>
+            </div>
+
+            <div id="import-status" class="import-status" hidden></div>
+            <div class="import-tips">
+              <h4>💡 使用建议</h4>
+              <ul>
+                <li><b>文档拆条</b>：荣誉/项目写清<b>年份、机构、级别</b>，一段一件事</li>
+                <li><b>文件存档</b>：适合证书照片、成绩单 PDF 这类<b>原文件</b>，入库后在对话里可直接问出来</li>
+                <li>解析后进入「预览草稿」，确认无误才会入库</li>
+              </ul>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel drafts-panel" style="--i:2">
+          <header class="panel-head">
+            <h2 class="panel-title">
+              <span class="title-glyph" aria-hidden="true">🧾</span>预览草稿
+              <span class="panel-badge" id="draft-count">0</span>
+            </h2>
+            <div class="chat-actions">
+              <button type="button" id="draft-select-all" class="sb-btn">全选</button>
+              <button type="button" id="draft-commit" class="sb-btn primary" disabled>✅ 确认入库</button>
+            </div>
+          </header>
+          <div id="draft-list" class="draft-list">
+            <div class="draft-empty">
+              <span class="big">🫧</span>
+              <b>还没有草稿</b>
+              <span>左侧上传文件后，AI 拆出的记忆条目会出现在这里，<br>编辑确认后再入库</span>
+            </div>
+          </div>
+        </section>
+      </div>
+    </section>
+
+    <!-- ── 视图：AI 简历（resume-app Vue 子应用，首次切换时加载） ── -->
+    <section id="view-resume" class="view" hidden>
+      <div class="view-resume-wrap">
+        <iframe id="resume-frame" class="resume-frame" title="AI 简历"
+                data-src="/resume/" loading="lazy"></iframe>
+      </div>
+    </section>
+
+    <!-- ── 视图：学术PPT（scholar-ppt-cn 方法论 · Route B 模板直出） ── -->
+    <section id="view-ppt" class="view" hidden>
+      <div class="view-ppt-grid">
+        <div class="ppt-col-main">
+          <div class="panel ppt-panel" style="--i:1">
+            <header class="panel-head"><h2 class="panel-title"><span class="title-glyph" aria-hidden="true">🎓</span>新建学术汇报</h2></header>
+            <div class="ppt-form">
+              <fieldset>
+                <legend>① 基本信息</legend>
+                <label>汇报标题（可留空，由大纲生成）
+                  <input id="ppt-title" type="text" placeholder="例：基于深度学习的目标检测研究进展" autocomplete="off">
+                </label>
+                <div class="ppt-row2">
+                  <label>汇报场景
+                    <select id="ppt-scenario"></select>
+                  </label>
+                  <label>篇幅
+                    <select id="ppt-pages"></select>
+                  </label>
+                </div>
+                <label>视觉主题
+                  <select id="ppt-theme"></select>
+                </label>
+                <div class="ppt-row2">
+                  <label>视觉版式<select id="ppt-design"><option value="editorial">学术期刊 · 推荐</option><option value="classic">经典版式</option></select></label>
+                  <label>AI 概念配图<select id="ppt-illustrations"><option value="0">关闭 · 使用论文原图与结构图</option><option value="auto">Auto · AI 按需决定（1～10 张）</option><option value="1">固定 1 张</option><option value="2">固定 2 张</option><option value="3">固定 3 张</option><option value="4">固定 4 张</option><option value="5">固定 5 张</option><option value="6">固定 6 张</option><option value="7">固定 7 张</option><option value="8">固定 8 张</option><option value="9">固定 9 张</option><option value="10">固定 10 张</option></select></label>
+                </div>
+                <p class="ppt-hint">优先使用已选论文图与截图，Auto在原图充足时生成1～3张、不足时按需增加至10张，数字选项固定数量；配图按内容需要安排，大纲可核对数量和对应页面。生图需配置 API，按服务商计费。</p>
+                <label>补充要求（可选）
+                  <textarea id="ppt-note" rows="2" placeholder="例：面向导师组会，重点讲实验结果；不要展开相关工作细节"></textarea>
+                </label>
+              </fieldset>
+              <fieldset>
+                <legend>② 素材</legend>
+                <label class="ppt-file-line">论文 / 报告（可多选，追加到当前素材组）
+                  <input id="ppt-file" type="file" multiple
+                         accept=".pdf,.docx,.md,.markdown,.txt,.csv,.png,.jpg,.jpeg,.webp,.gif,.bmp">
+                </label>
+                <div class="ppt-material-actions">
+                  <button type="button" id="ppt-upload-btn" class="sb-btn">上传论文</button>
+                  <button type="button" id="ppt-new-materials" class="sb-btn">新建素材组</button>
+                </div>
+                <div id="ppt-material-status" class="ppt-hint"></div>
+                <label>继续使用已保存的素材组<select id="ppt-material-select"><option value="">选择本机已有论文素材组</option></select></label>
+                <div class="ppt-material-actions"><button type="button" id="ppt-delete-materials" class="sb-btn danger" disabled>删除当前素材组</button></div>
+                <div id="ppt-upload-progress" class="ppt-upload-progress" aria-live="polite" hidden>
+                  <span id="ppt-upload-message"></span>
+                  <progress id="ppt-upload-bar" max="100" value="0" aria-label="素材上传进度"></progress>
+                  <span id="ppt-upload-detail"></span>
+                </div>
+                <div id="ppt-files-list" class="ppt-files-list"></div>
+                <div class="ppt-manual-import">
+                  <label class="ppt-file-line">手动论文截图（多张 PNG / JPG / WebP 等）
+                    <input id="ppt-image-files" type="file" multiple accept=".png,.jpg,.jpeg,.webp,.gif,.bmp">
+                  </label>
+                  <div class="ppt-material-actions">
+                    <button type="button" id="ppt-image-import" class="sb-btn">导入所选截图</button>
+                    <button type="button" id="ppt-image-folder-btn" class="sb-btn">从文件夹导入图片</button>
+                    <input id="ppt-image-folder" type="file" webkitdirectory directory multiple hidden>
+                  </div>
+                  <p class="ppt-hint">截图保存到当前论文素材组；可填写图号、说明与来源，生成大纲时自动匹配，同一论文图优先使用手动截图。单次最多 50 张，每张不超过 30 MB；一组最多 100 张。</p>
+                </div>
+                <div id="ppt-img-section" hidden>
+                  <label>配图素材（手动截图与自动提取的论文图，可取消选择）</label>
+                  <div class="ppt-material-actions">
+                    <button type="button" id="ppt-images-select-all" class="sb-btn">全选</button>
+                    <button type="button" id="ppt-images-select-none" class="sb-btn">取消全选</button>
+                  </div>
+                  <p id="ppt-img-summary" class="ppt-image-summary" aria-live="polite"></p>
+                  <div id="ppt-img-list" class="ppt-img-list"></div>
+                </div>
+                <label>记忆库素材（可选：把项目经历、进展记录作为素材）</label>
+                <div class="ppt-mem-row">
+                  <input id="ppt-mem-search" type="text" placeholder="搜索记忆，如：目标检测 项目" autocomplete="off">
+                  <button type="button" id="ppt-mem-search-btn" class="sb-btn">搜索</button>
+                </div>
+                <div id="ppt-mem-chips" class="ppt-mem-chips"></div>
+                <div id="ppt-mem-results" class="ppt-mem-results"></div>
+              </fieldset>
+              <fieldset>
+                <legend>③ 大纲与生成</legend>
+                <button type="button" id="ppt-outline-btn" class="sb-btn primary">生成大纲</button>
+                <div id="ppt-outline-list" class="ppt-outline-list"></div>
+                <div class="ppt-gen-row" id="ppt-gen-row" hidden>
+                  <button type="button" id="ppt-outline-add" class="sb-btn">＋ 添加一页</button>
+                  <button type="button" id="ppt-generate-btn" class="sb-btn primary">确认大纲，生成 PPT</button>
+                </div>
+              </fieldset>
+            </div>
+          </div>
+          <div class="panel ppt-panel" id="ppt-progress-panel" style="--i:2" hidden>
+            <header class="panel-head"><h2 class="panel-title"><span class="title-glyph" aria-hidden="true">⏳</span>生成进度</h2></header>
+            <div id="ppt-progress-body" class="ppt-progress-body"></div>
+          </div>
+          <div class="panel ppt-panel" id="ppt-result-panel" style="--i:3" hidden>
+            <header class="panel-head"><h2 class="panel-title"><span class="title-glyph" aria-hidden="true">📊</span>生成结果</h2></header>
+            <div id="ppt-result-body" class="ppt-result-body"></div>
+          </div>
+        </div>
+        <div class="ppt-col-side">
+          <div class="panel ppt-panel" style="--i:2">
+            <header class="panel-head"><h2 class="panel-title"><span class="title-glyph" aria-hidden="true">🗂</span>历史作品</h2></header>
+            <div id="ppt-history" class="ppt-history"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+    <!-- ── 视图：帮助 ── -->
+    <section id="view-help" class="view" hidden>
+      <div class="help-layout">
+        <section class="panel help-panel">
+          <header class="panel-head">
+            <h2 class="panel-title"><span class="title-glyph" aria-hidden="true">❓</span>使用帮助</h2>
+            <div class="chat-actions"><span class="panel-sub">三分钟上手个人记忆助手</span></div>
+          </header>
+          <div class="help-body">
+            <h3 class="help-h3">🚀 快速上手三步</h3>
+            <div class="help-steps">
+              <div class="help-step"><b>1</b><div><strong>喂存量资料</strong><span>到「导入」页上传简历 / 荣誉列表 / 项目文档，AI 自动拆条，预览确认后入库；证书、成绩单等原件走「文件存档」。</span></div></div>
+              <div class="help-step"><b>2</b><div><strong>聊天养记忆</strong><span>平时用「对话」说说近况，说过的荣誉、项目、经历会被自动记进记忆库；对话里还能建待办、调取文件原件。</span></div></div>
+              <div class="help-step"><b>3</b><div><strong>一键出成果</strong><span>「AI 简历」从记忆库一键生成简历初稿（支持 PDF / Word 导出）；「学术PPT」上传论文或勾选记忆，确认大纲后生成整套可编辑演示文稿。</span></div></div>
+            </div>
+
+            <h3 class="help-h3">🧭 功能速览</h3>
+            <div class="help-grid">
+              <div class="help-card"><b>💬 对话</b><span>有记忆的聊天：自动抽取记忆、检索增强问答、附件聊天、聊天建待办。</span></div>
+              <div class="help-card"><b>🗂 记忆库</b><span>按类别浏览 / 搜索 / 手动录入 / 编辑记忆，支持挂附件原件。</span></div>
+              <div class="help-card"><b>✅ 待办事项</b><span>独立待办清单：优先级、截止提醒、每天 / 每周 / 每月重复、每项可挂 10 个文件。</span></div>
+              <div class="help-card"><b>📊 统计</b><span>记忆增长曲线、类别分布、访问热度一目了然。</span></div>
+              <div class="help-card"><b>🔥 AI 热点</b><span>AIHOT 提供的 AI 资讯：过去 24 小时 / 近 7 天 / 最热 / 日报，匿名只读。</span></div>
+              <div class="help-card"><b>📥 导入</b><span>文档拆条（AI 拆成记忆条目）与文件存档（原件直接入库）两种模式。</span></div>
+              <div class="help-card"><b>📄 AI 简历</b><span>多简历管理、记忆库一键初稿、模板市场、AI 润色 / 深挖 / 模拟面试、PDF / Word 导出。</span></div>
+              <div class="help-card"><b>🎓 学术PPT</b><span>论文 / 记忆 → 大纲确认 → 整套可编辑 PPTX，附渲染预览与质检报告。</span></div>
+              <div class="help-card"><b>⚙ 设置</b><span>模型 API 配置（DeepSeek / Embedding）与备份恢复（六类数据可勾选打包）。</span></div>
+            </div>
+
+            <h3 class="help-h3">❔ 常见问题</h3>
+            <div class="help-faq">
+              <details class="help-qa"><summary>我的数据存在哪里？会上传吗？</summary><p>全部存在本机：源码版在 <code>backend/data/</code>，Windows 安装版在 <code>%LOCALAPPDATA%\PersonalMemory\data</code>。只有在调用模型 API 时相关文本才会发给你自己配置的服务；AI 热点为匿名只读查询。</p></details>
+              <details class="help-qa"><summary>怎么备份数据？</summary><p>「设置 → 备份与恢复」可勾选六类数据（记忆 / 待办 / 简历 / 学术PPT / 模型密钥 / 嵌入配置）打包加密 ZIP，换机或重装用同一页面恢复；应用每天首次打开也会自动备份到 <code>data/backups/</code>。</p></details>
+              <details class="help-qa"><summary>模型 API 怎么配置？</summary><p>「设置 → 模型 API」填入 OpenAI 兼容服务的地址与密钥（如 DeepSeek）。密钥保存在本机、不出后端；Embedding 未配置时自动退化为关键词检索。</p></details>
+              <details class="help-qa"><summary>学术PPT 生成的预览图为什么没有？</summary><p>预览图依赖本机安装 LibreOffice 与 poppler；缺省时 PPTX 本身照常生成，只是跳过渲染预览。装好后重新生成即可看到全稿预览。</p></details>
+              <details class="help-qa"><summary>证书照片能被识别吗？</summary><p>当前模型是纯文本模型，图片只按文件名识别。建议导入后在草稿里把标题改成奖项 / 证书的正式全称并补上年份，检索更准。</p></details>
+              <details class="help-qa"><summary>生成的记忆条目不对 / 有重复怎么办？</summary><p>记忆库支持逐条编辑、删除；导入的草稿在入库前都可以改。同一简历 / 条目重复时直接在记忆库删掉多余条目即可，不影响已生成的简历。</p></details>
+            </div>
+
+            <p class="help-foot">更多实现细节见项目内 <code>HANDOFF.md</code>（面向开发者）· 应用版本见左上角标题下方的说明或 <code>/health</code></p>
+          </div>
+        </section>
+      </div>
+    </section>
+  </main>
+  </div>
+  </div>
+
+  <!-- ══ 记忆详情抽屉 ══ -->
+  <div id="drawer-backdrop" class="drawer-backdrop"></div>
+  <aside id="memory-drawer" class="memory-drawer" aria-hidden="true" aria-label="记忆详情"></aside>
+
+  <!-- ══ 记忆录入 / 编辑弹窗 ══ -->
+  <div id="entry-modal" class="modal-wrap" hidden>
+    <div class="modal modal-entry" role="dialog" aria-modal="true" aria-label="录入记忆">
+      <header class="modal-head">
+        <h3 id="entry-modal-title">✍️ 添加记忆</h3>
+        <button id="entry-close" class="icon-btn" type="button" aria-label="关闭">×</button>
+      </header>
+      <div class="modal-body">
+        <form id="entry-form" class="entry-form">
+          <div class="ef-row">
+            <label>类别
+              <select name="category" id="ef-category"></select>
+            </label>
+            <label>发生时间
+              <input name="event_time" id="ef-event-time" placeholder="如 2024-06 / 大三下学期（可空）">
+            </label>
+          </div>
+          <label>标题
+            <input name="title" id="ef-title" placeholder="如：国家奖学金 / 校园二手交易平台">
+          </label>
+          <label>内容
+            <textarea name="text" id="ef-text" rows="5" required
+                      placeholder="完整描述：荣誉写清颁发机构、级别；项目写清角色、职责、成果…"></textarea>
+          </label>
+          <label>标签
+            <input name="tags" id="ef-tags" placeholder="逗号分隔，如：奖学金, 国家级">
+          </label>
+          <div class="ef-attach">
+            <span class="ef-label">附件 · 最多 10 个，满额可替换</span>
+            <div id="ef-attach-list" class="ef-attach-list"></div>
+            <label class="ef-add-file">
+              ＋ 添加附件
+              <input type="file" id="ef-file" multiple hidden>
+            </label>
+          </div>
+          <div class="modal-actions">
+            <button type="submit" class="primary" id="entry-save">保存到记忆库</button>
+            <button type="button" id="entry-cancel">取消</button>
+          </div>
+        </form>
+        <p class="modal-foot">保存后立即建向量索引，可在「对话」里直接提问验证</p>
+      </div>
+    </div>
+  </div>
+
+
+  <div id="toast-root" class="toast-root"></div>
+
+  <!-- ThreeUI 运行时依赖映射（React + three.165 共享单实例；CDN 失败时自动降级为纯 CSS 背景） -->
+  <script type="importmap">
+  {
+    "imports": {
+      "react": "https://esm.sh/react@18.3.1",
+      "react/": "https://esm.sh/react@18.3.1/",
+      "react/jsx-runtime": "https://esm.sh/react@18.3.1/jsx-runtime",
+      "react-dom": "https://esm.sh/react-dom@18.3.1",
+      "react-dom/": "https://esm.sh/react-dom@18.3.1/",
+      "react-dom/client": "https://esm.sh/react-dom@18.3.1/client",
+      "scheduler": "https://esm.sh/scheduler@0.23.2",
+      "three": "https://esm.sh/three@0.165.0",
+      "three/": "https://esm.sh/three@0.165.0/"
+    }
+  }
+  </script>
+  <script type="module" src="/static/app.js?v=pm42"></script>
+</body>
+</html>

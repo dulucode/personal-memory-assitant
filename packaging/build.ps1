@@ -1,0 +1,115 @@
+param(
+    [string]$Python = "packaging\.venv\Scripts\python.exe",
+    [string]$InnoCompiler = "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe",
+    [string]$LibreOffice = 'C:\Program Files\LibreOffice'
+)
+
+$ErrorActionPreference = 'Stop'
+$root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+Set-Location $root
+
+if (-not (Test-Path -LiteralPath $Python)) {
+    python -m venv packaging\.venv
+    if ($LASTEXITCODE -ne 0) { throw "创建打包环境失败：$Python" }
+}
+if (-not (Test-Path -LiteralPath $InnoCompiler)) { throw "找不到 Inno Setup 编译器：$InnoCompiler" }
+
+& $Python -m pip install -q -r backend\requirements.txt -r packaging\requirements-build.txt
+if ($LASTEXITCODE -ne 0) { throw '依赖安装失败' }
+& $Python packaging\make_assets.py
+if ($LASTEXITCODE -ne 0) { throw '安装界面素材生成失败' }
+& powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File packaging\test_shortcuts.ps1
+if ($LASTEXITCODE -ne 0) { throw '快捷方式图标修复检查失败' }
+
+Push-Location resume-app
+try {
+    & npm.cmd run build
+    if ($LASTEXITCODE -ne 0) { throw '简历子应用构建失败' }
+} finally { Pop-Location }
+Copy-Item resume-app\dist\* frontend\resume -Recurse -Force
+
+$runtimeFrontend = Join-Path $root 'build\runtime-frontend'
+if (Test-Path -LiteralPath $runtimeFrontend) {
+    $resolved = (Resolve-Path -LiteralPath $runtimeFrontend).Path
+    if (-not $resolved.StartsWith((Join-Path $root 'build') + '\', [StringComparison]::OrdinalIgnoreCase)) {
+        throw "拒绝清理工作区外目录：$resolved"
+    }
+    Remove-Item -LiteralPath $resolved -Recurse -Force
+}
+New-Item -ItemType Directory -Path $runtimeFrontend -Force | Out-Null
+Copy-Item frontend\index.html,frontend\app.js,frontend\styles.css -Destination $runtimeFrontend
+Copy-Item frontend\components,frontend\assets -Destination $runtimeFrontend -Recurse
+Copy-Item resume-app\dist -Destination (Join-Path $runtimeFrontend 'resume') -Recurse
+
+# Stage only program resources. Never include backend/data, account records,
+# settings, uploads, local backups, test fixtures or development media.
+$runtimeTools = Join-Path $root 'build\runtime-tools'
+if (Test-Path -LiteralPath $runtimeTools) {
+    $resolved = (Resolve-Path -LiteralPath $runtimeTools).Path
+    if (-not $resolved.StartsWith((Join-Path $root 'build') + '\', [StringComparison]::OrdinalIgnoreCase)) { throw "拒绝清理：$resolved" }
+    Remove-Item -LiteralPath $resolved -Recurse -Force
+}
+New-Item -ItemType Directory -Path (Join-Path $runtimeTools 'node'),(Join-Path $runtimeTools 'LibreOffice') -Force | Out-Null
+$nodeExecutable = (Get-Command node.exe -ErrorAction Stop).Source
+Copy-Item -LiteralPath $nodeExecutable -Destination (Join-Path $runtimeTools 'node\node.exe')
+foreach ($folder in @('program','share','presets','readmes')) {
+    $source = Join-Path $LibreOffice $folder
+    if (-not (Test-Path -LiteralPath $source)) { throw "缺少PPT渲染资源：$source" }
+    Copy-Item -LiteralPath $source -Destination (Join-Path $runtimeTools 'LibreOffice') -Recurse
+}
+Copy-Item -LiteralPath tools\poppler-24.08.0 -Destination $runtimeTools -Recurse
+& npm.cmd ci --prefix backend\pptgen\assets --omit=dev
+if ($LASTEXITCODE -ne 0) { throw 'PPT渲染依赖安装失败' }
+
+# Pin Python's own OpenSSL pair. PDF tools can contain identically named DLLs
+# with a different ABI; those must stay inside their own tool directories.
+$tlsJson = & $Python -c "import json,sys; from pathlib import Path; roots=[Path(sys.base_prefix)/'Library'/'bin',Path(sys.base_prefix)/'DLLs',Path(sys.base_prefix)]; pairs=[(r/a,r/b) for r in roots for a,b in [('libssl-3-x64.dll','libcrypto-3-x64.dll'),('libssl-3.dll','libcrypto-3.dll')] if (r/a).is_file() and (r/b).is_file()]; assert pairs, 'Python OpenSSL DLLs not found'; print(json.dumps({'ssl':str(pairs[0][0]),'crypto':str(pairs[0][1])}))"
+if ($LASTEXITCODE -ne 0) { throw '无法确定Python的TLS运行库' }
+$tls = $tlsJson | ConvertFrom-Json
+$tlsJson | Set-Content -LiteralPath (Join-Path $root 'build\python-tls.json') -Encoding utf8
+
+& $Python -m PyInstaller --noconfirm --clean --onedir --windowed `
+    --name PersonalMemory `
+    --icon packaging\assets\app.ico `
+    --add-binary "$($tls.ssl);." `
+    --add-binary "$($tls.crypto);." `
+    --add-data "build\runtime-frontend;frontend" `
+    --add-data "packaging\assets\app.png;packaging\assets" `
+    --add-data "build\runtime-tools;tools" `
+    --add-data "backend\pptgen\assets;backend\pptgen\assets" `
+    --collect-submodules docx `
+    --collect-submodules pypdf `
+    --collect-submodules openpyxl `
+    --collect-submodules pyzipper `
+    --collect-submodules Cryptodome `
+    packaging\launcher.py
+if ($LASTEXITCODE -ne 0) { throw '程序打包失败' }
+& $Python packaging\audit_bundle.py
+if ($LASTEXITCODE -ne 0) { throw '安装资源检查未通过，停止制作安装包' }
+
+$smokeHome = Join-Path $env:TEMP ('personal-memory-packaged-smoke-' + [guid]::NewGuid().ToString('N'))
+$smoke = Join-Path $smokeHome 'result.json'
+$previousAppHome = $env:PM_APP_HOME
+$previousDataDir = $env:PM_DATA_DIR
+$previousLocalAppData = $env:LOCALAPPDATA
+try {
+    $env:PM_APP_HOME = $smokeHome
+    $env:PM_DATA_DIR = Join-Path $smokeHome 'data'
+    $env:LOCALAPPDATA = $smokeHome
+    $process = Start-Process -FilePath (Join-Path $root 'dist\PersonalMemory\PersonalMemory.exe') `
+        -ArgumentList @('--smoke-result', $smoke) -Wait -PassThru -WindowStyle Hidden
+} finally {
+    $env:PM_APP_HOME = $previousAppHome
+    $env:PM_DATA_DIR = $previousDataDir
+    $env:LOCALAPPDATA = $previousLocalAppData
+}
+if ($process.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $smoke)) { throw '安装版启动检查失败' }
+$result = Get-Content -LiteralPath $smoke -Raw | ConvertFrom-Json
+if (-not $result.ok) { throw "安装版健康检查失败：$($result.error)" }
+Copy-Item -LiteralPath $smoke -Destination (Join-Path $root 'build\packaged-smoke-1.0.13.json') -Force
+
+& $InnoCompiler packaging\personal-memory.iss
+if ($LASTEXITCODE -ne 0) { throw '安装包编译失败' }
+& $Python packaging\verify_icons.py
+if ($LASTEXITCODE -ne 0) { throw '程序或安装包未嵌入新图标' }
+Write-Host "安装包已生成：$root\dist\installer\PersonalMemory-Setup-1.0.13.exe"

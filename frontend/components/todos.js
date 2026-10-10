@@ -1,0 +1,252 @@
+// 独立待办页：本地清单、编辑、完成历史和重复任务。
+import { esc, toast, fileIcon, fmtSize } from './ui.js';
+import { MAX_ATTACHED_FILES, chooseAttachmentReplacement, uploadAttachment, uploadProgressHTML } from './file-upload.js?v=pm13';
+
+const $ = (id) => document.getElementById(id);
+const labels = { low: '低优先级', normal: '普通', high: '高优先级' };
+const repeats = { none: '', daily: '每天重复', weekly: '每周重复', monthly: '每月重复' };
+let status = 'pending';
+let items = [];
+let attachments = [];
+let uploading = false;
+let saving = false;
+let uploadController = null;
+let uploadProgress = null;
+const reminded = new Set();
+
+function fileLinks(attachment) {
+  const url = '/api/attachments/' + encodeURIComponent(attachment.file_id);
+  const mime = attachment.mime || '';
+  const previewable = mime === 'application/pdf' || mime === 'text/plain' || (mime.startsWith('image/') && mime !== 'image/svg+xml');
+  const name = esc(attachment.filename);
+  const label = `${fileIcon(attachment.filename, mime)} ${name}`;
+  if (!previewable) return `<a href="${url}" target="_blank" rel="noopener" title="下载 ${name}">${label} ↓</a>`;
+  return `<a href="${url}?inline=true" target="_blank" rel="noopener" title="查看 ${name}">${label}</a>`
+    + `<a class="todo-download" href="${url}" title="下载 ${name}" aria-label="下载 ${name}">↓</a>`;
+}
+
+async function remindDueTodos() {
+  try {
+    const pending = await api('/api/todos?status=pending');
+    const now = new Date();
+    const local = [now.getFullYear(), String(now.getMonth() + 1).padStart(2, '0'), String(now.getDate()).padStart(2, '0')].join('-');
+    const minute = local + 'T' + String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
+    const newlyDue = pending.filter(item => item.due_at && (item.due_at.includes('T') ? item.due_at <= minute : item.due_at <= local) && !reminded.has(item.id));
+    newlyDue.forEach(item => reminded.add(item.id));
+    if (newlyDue.length) toast(`${newlyDue.length} 项待办已到期，可在「待办事项」查看`, 'warn');
+  } catch { /* 提醒失败不影响页面操作 */ }
+}
+
+async function api(path, options) {
+  const response = await fetch(path, options);
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const detail = data.detail;
+    throw new Error(typeof detail === 'string' ? detail : '请求失败（HTTP ' + response.status + '）');
+  }
+  return data;
+}
+
+function resetForm() {
+  $('todo-form').reset();
+  $('todo-due').dataset.originalRaw = '';
+  $('todo-edit-id').value = '';
+  $('todo-form-title').textContent = '添加待办';
+  $('todo-save').textContent = '保存待办';
+  $('todo-cancel').hidden = true;
+  attachments = [];
+  renderAttachments();
+}
+
+function renderAttachments() {
+  const box = $('todo-attachment-list');
+  if (!box) return;
+  box.innerHTML = attachments.map(a => `<span class="todo-attachment-chip">
+    <a href="/api/attachments/${encodeURIComponent(a.file_id)}" target="_blank" rel="noopener" title="${esc(a.filename)} · ${fmtSize(a.size)}">${fileIcon(a.filename, a.mime)} ${esc(a.filename)}</a>
+    <button type="button" data-file-id="${esc(a.file_id)}" aria-label="移除 ${esc(a.filename)}" ${uploading || saving ? 'disabled' : ''}>×</button>
+  </span>`).join('') || (uploading ? '' : '<span class="todo-attachment-empty">未添加附件</span>');
+  if (uploadProgress) box.insertAdjacentHTML('beforeend', uploadProgressHTML(uploadProgress.name, uploadProgress.percent, uploadProgress.loaded, uploadProgress.total));
+  const fileInput = $('todo-file');
+  const disabled = uploading || saving;
+  fileInput.disabled = disabled;
+  fileInput.closest('label')?.classList.toggle('disabled', disabled);
+}
+
+async function addAttachments(files) {
+  if (!files.length) return;
+  if (uploading || saving) { toast('请等当前操作完成', 'warn'); return; }
+  uploading = true;
+  renderAttachments();
+  try {
+    for (const file of files) {
+      let replaceIndex = null;
+      if (attachments.length >= MAX_ATTACHED_FILES) {
+        replaceIndex = await chooseAttachmentReplacement(attachments, file.name);
+        if (replaceIndex === null) continue;
+      }
+      uploadController = new AbortController();
+      uploadProgress = { name: file.name, percent: 0, loaded: 0, total: file.size };
+      renderAttachments();
+      try {
+        const saved = await uploadAttachment(file, {
+          signal: uploadController.signal,
+          onProgress: (percent, loaded, total) => {
+            uploadProgress = { name: file.name, percent, loaded, total: total || file.size };
+            renderAttachments();
+          },
+        });
+        if (replaceIndex === null) attachments.push(saved);
+        else attachments.splice(replaceIndex, 1, saved);
+      } catch (error) {
+        if (error.name === 'AbortError') { toast('上传已取消', 'warn'); break; }
+        toast(`附件上传失败：${error.message}`, 'err');
+      } finally {
+        uploadController = null;
+        uploadProgress = null;
+      }
+      renderAttachments();
+    }
+  } finally {
+    uploading = false;
+    renderAttachments();
+  }
+}
+
+function render() {
+  const list = $('todo-list');
+  if (!items.length) {
+    list.innerHTML = '<div class="todo-empty"><span>✓</span><b>这里还没有待办</b><small>在左侧添加，或在对话里说「记住明天提交报告」</small></div>';
+    return;
+  }
+  list.innerHTML = items.map(item => {
+    const due = item.due_at ? item.due_at.replace('T', ' ') : '未设截止时间';
+    const files = item.attachments || [];
+    return `<article class="todo-card${item.status === 'completed' ? ' completed' : ''}${item.overdue ? ' overdue' : ''}" data-id="${esc(item.id)}">
+      <div class="todo-check">${item.status === 'pending' ? `<button type="button" data-action="complete" aria-label="完成 ${esc(item.title)}" title="标记完成">○</button>` : '<span title="已完成">✓</span>'}</div>
+      <div class="todo-main"><h3>${esc(item.title)}</h3>${item.notes ? `<p>${esc(item.notes)}</p>` : ''}
+        <div class="todo-meta"><span class="due${item.overdue ? ' late' : ''}">${item.overdue ? '逾期 · ' : ''}${esc(due)}</span><span class="priority ${esc(item.priority)}">${esc(labels[item.priority] || '普通')}</span>${item.repeat !== 'none' ? `<span class="repeat">↻ ${esc(repeats[item.repeat])}</span>` : ''}${item.status === 'completed' ? '<span>已完成</span>' : ''}</div>
+        ${files.length ? `<div class="todo-files">${files.map(fileLinks).join('')}</div>` : ''}
+      </div><div class="todo-actions"><button type="button" data-action="edit" title="编辑">编辑</button><button type="button" data-action="delete" title="删除">删除</button></div>
+    </article>`;
+  }).join('');
+}
+
+export async function refreshTodos() {
+  if (!$('todo-list')) return;
+  try {
+    const q = $('todo-search').value.trim();
+    const [list, stats] = await Promise.all([
+      api('/api/todos?status=' + encodeURIComponent(status) + '&q=' + encodeURIComponent(q)),
+      api('/api/todos/stats'),
+    ]);
+    items = list;
+    $('todo-stat-pending').textContent = stats.pending;
+    $('todo-stat-overdue').textContent = stats.overdue;
+    $('todo-stat-completed').textContent = stats.completed;
+    $('todo-pending-count').textContent = stats.pending;
+    render();
+  } catch (error) {
+    $('todo-list').innerHTML = `<div class="todo-empty"><b>加载待办失败</b><small>${esc(error.message)}</small></div>`;
+  }
+}
+
+export function initTodos() {
+  const form = $('todo-form');
+  if (!form) return;
+  $('todo-filters').addEventListener('click', event => {
+    const button = event.target.closest('[data-status]');
+    if (!button) return;
+    status = button.dataset.status;
+    $('todo-filters').querySelectorAll('button').forEach(node => node.classList.toggle('active', node === button));
+    refreshTodos();
+  });
+  $('todo-search').addEventListener('input', refreshTodos);
+  $('todo-file').addEventListener('change', event => {
+    const files = [...event.target.files || []];
+    event.target.value = '';
+    addAttachments(files);
+  });
+  $('todo-attachment-list').addEventListener('click', event => {
+    if (event.target.closest('[data-upload-cancel]')) { uploadController?.abort(); return; }
+    const button = event.target.closest('button[data-file-id]');
+    if (!button || uploading || saving) return;
+    attachments = attachments.filter(a => a.file_id !== button.dataset.fileId);
+    renderAttachments();
+  });
+  $('todo-cancel').addEventListener('click', () => {
+    if (uploading || saving) { toast('请等当前操作完成', 'warn'); return; }
+    resetForm();
+  });
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (uploading || saving) { toast('请等当前操作完成', 'warn'); return; }
+    const id = $('todo-edit-id').value;
+    const payload = {
+      title: $('todo-title').value.trim(), notes: $('todo-notes').value.trim(),
+      due_at: $('todo-due').value || null, priority: $('todo-priority').value,
+      repeat: $('todo-repeat').value, attachments: [...attachments],
+    };
+    const originalDue = $('todo-due').dataset.originalRaw;
+    if (originalDue?.length === 10 && payload.due_at === originalDue + 'T23:59') payload.due_at = originalDue;
+    if (payload.repeat !== 'none' && !payload.due_at) {
+      toast('重复待办需要设置截止时间', 'warn'); return;
+    }
+    saving = true;
+    $('todo-save').disabled = true;
+    renderAttachments();
+    try {
+      await api(id ? '/api/todos/' + encodeURIComponent(id) : '/api/todos', {
+        method: id ? 'PATCH' : 'POST',
+        headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload),
+      });
+      toast(id ? '待办已更新' : '待办已添加', 'ok');
+      resetForm();
+      await refreshTodos();
+    } catch (error) { toast(error.message, 'err'); }
+    finally { saving = false; $('todo-save').disabled = false; renderAttachments(); }
+  });
+  $('todo-list').addEventListener('click', async event => {
+    const button = event.target.closest('[data-action]');
+    const card = button?.closest('[data-id]');
+    if (!button || !card) return;
+    const item = items.find(row => row.id === card.dataset.id);
+    if (!item) return;
+    if (button.dataset.action === 'edit') {
+      if (uploading || saving) { toast('请等当前操作完成', 'warn'); return; }
+      $('todo-edit-id').value = item.id;
+      $('todo-title').value = item.title;
+      $('todo-notes').value = item.notes;
+      $('todo-due').value = item.due_at?.length > 10 ? item.due_at : (item.due_at ? item.due_at + 'T23:59' : '');
+      $('todo-due').dataset.originalRaw = item.due_at || '';
+      $('todo-priority').value = item.priority;
+      $('todo-repeat').value = item.repeat;
+      attachments = [...(item.attachments || [])];
+      renderAttachments();
+      $('todo-form-title').textContent = '编辑待办';
+      $('todo-save').textContent = '保存修改';
+      $('todo-cancel').hidden = false;
+      $('todo-title').focus();
+      return;
+    }
+    if (button.dataset.action === 'delete' && !window.confirm(`确定删除「${item.title}」吗？关联的记忆块，以及没有被其他条目引用的附件文件，也会一并删除。`)) return;
+    button.disabled = true;
+    try {
+      if (button.dataset.action === 'complete') {
+        const result = await api('/api/todos/' + encodeURIComponent(item.id) + '/complete', { method: 'POST' });
+        toast(result.next ? '已完成，下一次待办已生成' : '已标记完成', 'ok');
+      } else {
+        await api('/api/todos/' + encodeURIComponent(item.id), { method: 'DELETE' });
+        toast('待办已删除', 'ok');
+        if ($('todo-edit-id').value === item.id) resetForm();
+      }
+      await refreshTodos();
+    } catch (error) { button.disabled = false; toast(error.message, 'err'); }
+  });
+  renderAttachments();
+  refreshTodos();
+  remindDueTodos();
+  window.setInterval(remindDueTodos, 60_000);
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) remindDueTodos();
+  });
+}

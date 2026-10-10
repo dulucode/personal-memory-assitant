@@ -1,0 +1,338 @@
+"""Windows 安装版入口：本机服务、独立应用窗口与托盘退出。"""
+from __future__ import annotations
+
+import argparse
+import ctypes
+import json
+import logging
+import os
+import shutil
+import socket
+import subprocess
+import sys
+import threading
+import time
+import urllib.request
+import webbrowser
+from pathlib import Path
+
+
+APP_HOME = Path(os.environ.get("PM_APP_HOME") or
+                (Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local") / "PersonalMemory"))
+DATA_HOME = Path(os.environ.get("PM_DATA_DIR") or APP_HOME / "data")
+PORT_FILE = APP_HOME / "port.json"
+MUTEX_NAME = "Local\\PersonalMemorySingleton"
+
+
+def _notify_error(message: str) -> None:
+    logging.error(message)
+    if sys.platform == "win32":
+        ctypes.windll.user32.MessageBoxW(0, message, "个人记忆助手", 0x10)
+    else:
+        print(message, file=sys.stderr)
+
+
+def _edge_path() -> str | None:
+    candidates = [shutil.which("msedge")]
+    for key in ("PROGRAMFILES(X86)", "PROGRAMFILES", "LOCALAPPDATA"):
+        root = os.environ.get(key)
+        if root:
+            candidates.append(str(Path(root) / "Microsoft" / "Edge" / "Application" / "msedge.exe"))
+    return next((p for p in candidates if p and Path(p).is_file()), None)
+
+
+def open_window(port: int) -> None:
+    url = f"http://127.0.0.1:{port}/"
+    edge = _edge_path()
+    if edge:
+        subprocess.Popen([edge, f"--app={url}", "--new-window"], close_fds=True)
+    else:
+        webbrowser.open(url)
+
+
+def _available_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        return int(sock.getsockname()[1])
+
+
+def _health(port: int) -> bool:
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=2) as response:
+            body = json.load(response)
+        return body.get("status") == "ok" and body.get("version") == "1.0.13"
+    except (OSError, ValueError, KeyError):
+        return False
+
+
+def _existing_port() -> int | None:
+    try:
+        port = int(json.loads(PORT_FILE.read_text(encoding="utf-8"))["port"])
+        return port if _health(port) else None
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def _mutex():
+    if sys.platform != "win32":
+        return None, False
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.CreateMutexW.argtypes = (ctypes.c_void_p, ctypes.c_bool, ctypes.c_wchar_p)
+    kernel.CreateMutexW.restype = ctypes.c_void_p
+    kernel.ReleaseMutex.argtypes = (ctypes.c_void_p,)
+    kernel.CloseHandle.argtypes = (ctypes.c_void_p,)
+    handle = kernel.CreateMutexW(None, True, MUTEX_NAME)
+    if not handle:
+        raise OSError("无法创建程序互斥锁")
+    return handle, ctypes.get_last_error() == 183
+
+
+def _tray_icon(port: int, stop: threading.Event):
+    import pystray
+    from PIL import Image
+
+    asset = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[1])) / "packaging" / "assets" / "app.png"
+    icon = Image.open(asset)
+
+    def quit_app(tray, _item):
+        stop.set()
+        tray.stop()
+
+    return pystray.Icon(
+        "personal-memory", icon, "个人记忆助手",
+        menu=pystray.Menu(
+            pystray.MenuItem("打开个人记忆助手", lambda _tray, _item: open_window(port), default=True),
+            pystray.MenuItem("退出", quit_app),
+        ),
+    )
+
+
+def _auto_backup() -> None:
+    """每天首次打开自动打包备份（独立线程，失败静默）。"""
+    def _run():
+        try:
+            from backend.api.backup import auto_backup as _ab
+            from backend.accounts import remembered
+            from backend.runtime_paths import account_scope
+            record, _ = remembered()
+            if not record:
+                return
+            with account_scope(record['id']):
+                r = _ab()
+            if r:
+                print(f"[auto-backup] {r['file']} ({r['size']} bytes)")
+        except Exception as exc:
+            print(f"[auto-backup] skipped: {exc}")
+    threading.Thread(target=_run, daemon=True).start()
+
+
+def _smoke_backup(port: int) -> None:
+    """Validate the real packaged HTTP service using synthetic isolated accounts."""
+    import io
+    import httpx
+    import pyzipper
+    import zipfile
+    base = f"http://127.0.0.1:{port}"
+    password = 'packaged-backup-smoke'
+    categories = ['memory','todos','resumes','presentations','llm_key','embedding']
+    with httpx.Client(base_url=base, timeout=60) as client:
+        if client.get('/api/todos').status_code != 401:
+            raise RuntimeError('未登录数据接口没有被保护')
+        r = client.post('/api/auth/register',json={'username':'Packaging QA Alice','password':password})
+        r.raise_for_status()
+        alice = r.json()['account']['id']
+        if client.get('/api/todos').headers.get('cache-control') != 'no-store':
+            raise RuntimeError('个人数据响应缺少账号隔离缓存控制')
+        client.post('/api/todos',json={'title':'Packaged isolated task'}).raise_for_status()
+        for path, marker in [('/', 'bk-export-accounts'),('/static/components/accounts.js','initAccountGate'),
+                             ('/resume/', '/resume/assets/'),('/static/components/settings.js','showSaveFilePicker')]:
+            resource = client.get(path)
+            resource.raise_for_status()
+            if marker not in resource.text:
+                raise RuntimeError('安装版缺少功能资源：' + path)
+        started = client.post('/api/backup/export/jobs',json={'categories':categories,'password':password})
+        started.raise_for_status()
+        job = started.json()['job_id']
+        deadline = time.monotonic() + 60
+        while time.monotonic() < deadline:
+            status = client.get('/api/backup/export/jobs/' + job).json()
+            if status['state'] == 'failed':
+                raise RuntimeError(status.get('error','备份失败'))
+            if status['state'] == 'ready':
+                break
+            time.sleep(.1)
+        else:
+            raise RuntimeError('备份超时')
+        if status['percent'] != 100:
+            raise RuntimeError('备份进度没有达到100%')
+        archive = client.get('/api/backup/export/jobs/' + job + '/download')
+        archive.raise_for_status()
+        compatible = client.post('/api/backup/export',json={'categories':categories,'password':password,'archive_format':'compatible'})
+        compatible.raise_for_status()
+        with zipfile.ZipFile(io.BytesIO(compatible.content)) as z:
+            if z.testzip() or any(i.flag_bits & 1 for i in z.infolist()):
+                raise RuntimeError('通用ZIP外层无法正常读取')
+            if 'protected-account.zip' not in z.namelist():
+                raise RuntimeError('账号凭据没有随备份保存')
+        for data in (archive.content,compatible.content):
+            files = {'file':('smoke.zip',data,'application/zip')}
+            preview = client.post('/api/backup/preview',files=files,data={'password':password})
+            preview.raise_for_status()
+            if {c['key'] for c in preview.json()['categories']} != set(categories):
+                raise RuntimeError('备份分类遗漏')
+            restored = client.post('/api/backup/import',files=files,data={'password':password,'categories':json.dumps(categories)})
+            restored.raise_for_status()
+        client.post('/api/auth/register',json={'username':'Packaging QA Bob','password':password}).raise_for_status()
+        if client.get('/api/todos').json():
+            raise RuntimeError('新账号读取到了其他账号的数据')
+        wrong = client.post('/api/backup/import',files={'file':('smoke.zip',archive.content)},data={'password':password,'categories':'["todos"]'})
+        if wrong.status_code != 403:
+            raise RuntimeError('不匹配账号被允许恢复备份')
+        client.post('/api/auth/login',json={'username':'Packaging QA Alice','password':password}).raise_for_status()
+        if client.get('/api/todos').json()[0]['title'] != 'Packaged isolated task':
+            raise RuntimeError('切换账号后原数据丢失')
+        # The migration source lives in this smoke test's private temp root.
+        from backend.todos import TodoItem
+        old_todo = TodoItem(title='Packaged legacy data')
+        original = json.dumps([old_todo.model_dump(mode='json')]).encode()
+        (DATA_HOME/'todos.json').write_bytes(original)
+        legacy = client.post('/api/backup/legacy/preview',json={'source':str(DATA_HOME)})
+        legacy.raise_for_status()
+        migrated = client.post('/api/backup/legacy/import',json={'source':str(DATA_HOME),
+            'source_token':legacy.json()['source_token'],'target_account_id':alice,
+            'password':password,'categories':['todos']})
+        migrated.raise_for_status()
+        if len(client.get('/api/todos').json()) != 2 or (DATA_HOME/'todos.json').read_bytes() != original:
+            raise RuntimeError('旧数据迁移失败或修改了源文件')
+        client.cookies.clear()
+        if not client.get('/api/auth/session').json()['authenticated']:
+            raise RuntimeError('默认登录失效')
+        client.post('/api/auth/logout').raise_for_status()
+        if client.get('/api/auth/session').json()['authenticated']:
+            raise RuntimeError('退出后仍自动登录')
+    # Toolchain checks run without paid model calls or user data.
+    from backend.pptgen.pipeline import detect_tools
+    tools = detect_tools()
+    if not all(tools.values()):
+        raise RuntimeError('缺少PPT预览工具链')
+    runtime = Path(getattr(sys,'_MEIPASS',Path(__file__).resolve().parents[1]))
+    node = runtime / 'tools' / 'node' / 'node.exe'
+    assets = runtime / 'backend' / 'pptgen' / 'assets'
+    from backend.external_programs import run_program
+    result = run_program([str(node),'-e',"require('pptxgenjs'); console.log('ready')"],cwd=str(assets),capture_output=True,timeout=30,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+    if result.returncode or b'ready' not in result.stdout:
+        raise RuntimeError('PPT写入工具不可用')
+    import tempfile
+    from backend.pptgen.pipeline import _run_node_renderer, _render_previews, _run_qa
+    from backend.pptgen.spec import DeckSpec, DeckSlide
+    with tempfile.TemporaryDirectory(prefix='pm-packaged-render-') as folder:
+        pdir = Path(folder)
+        spec = DeckSpec(scenario='literature', qa_profile='group-meeting', title='安装版功能检查',
+            slides=[DeckSlide(layout='cover', title='安装版功能检查'),
+                    DeckSlide(layout='bullets', title='本地账号隔离', bullets=['账号独立保存', '备份核对后恢复'])])
+        _run_node_renderer(spec, pdir)
+        montage = _render_previews(pdir, tools)
+        if not montage or not montage.is_file() or len(list((pdir/'previews').glob('slide-*.png'))) != 2:
+            raise RuntimeError('安装版PPT实际预览渲染失败')
+        _run_qa(pdir,'group-meeting')
+        if not (pdir/'qa-note.md').exists():
+            raise RuntimeError('安装版质检说明未生成')
+
+
+
+def run(smoke_result: Path | None = None) -> int:
+    APP_HOME.mkdir(parents=True, exist_ok=True)
+    DATA_HOME.mkdir(parents=True, exist_ok=True)
+    os.environ["PM_DATA_DIR"] = str(DATA_HOME)
+    logging.basicConfig(
+        filename=str(APP_HOME / "app.log"),
+        level=logging.INFO,
+        format="%(asctime)s [%(levelname)s] %(message)s",
+        encoding="utf-8",
+    )
+
+    handle = None
+    if smoke_result is None:
+        handle, exists = _mutex()
+        if exists:
+            if handle:
+                ctypes.WinDLL("kernel32", use_last_error=True).CloseHandle(ctypes.c_void_p(handle))
+            port = _existing_port()
+            if port is not None:
+                _auto_backup()
+                open_window(port)
+                return 0
+            _notify_error("程序似乎正在启动，请稍后重试。")
+            return 1
+
+    server = None
+    try:
+        import uvicorn
+        from backend.main import app
+
+        port = _available_port()
+        server = uvicorn.Server(uvicorn.Config(
+            app, host="127.0.0.1", port=port,
+            access_log=False, log_config=None,
+        ))
+        thread = threading.Thread(target=server.run, name="personal-memory-server", daemon=True)
+        thread.start()
+        for _ in range(150):
+            if server.started and _health(port):
+                break
+            if not thread.is_alive():
+                break
+            time.sleep(0.1)
+        else:
+            raise RuntimeError("本地服务启动超时")
+        if not server.started or not _health(port):
+            raise RuntimeError("本地服务启动失败，请查看 AppData 中的 app.log")
+
+        if smoke_result is not None:
+            _smoke_backup(port)
+            smoke_result.parent.mkdir(parents=True, exist_ok=True)
+            smoke_result.write_text(json.dumps({"ok": True, "version": app.version,
+                                               "port": port, "data_dir": str(DATA_HOME),
+                                               "backup_export_verified": True,
+                                               "backup_restore_verified": True,
+                                               "backup_compatible_zip_verified": True,
+                                               "backup_live_progress_verified": True,
+                                               "backup_file_choices_verified": True,
+                                               "local_accounts_verified": True,
+                                               "account_isolation_verified": True,
+                                               "legacy_migration_verified": True,
+                                               "resume_resources_verified": True,
+                                               "ppt_toolchain_verified": True}), encoding="utf-8")
+            return 0
+
+        PORT_FILE.write_text(json.dumps({"port": port}), encoding="utf-8")
+        _auto_backup()
+        open_window(port)
+        stop = threading.Event()
+        tray = _tray_icon(port, stop)
+        tray.run()
+        return 0
+    except Exception as exc:
+        logging.exception("启动失败")
+        if smoke_result is not None:
+            smoke_result.parent.mkdir(parents=True, exist_ok=True)
+            smoke_result.write_text(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False), encoding="utf-8")
+        else:
+            _notify_error(f"启动失败：{exc}")
+        return 1
+    finally:
+        if server is not None:
+            server.should_exit = True
+        if smoke_result is None:
+            PORT_FILE.unlink(missing_ok=True)
+        if handle:
+            kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+            kernel.ReleaseMutex(ctypes.c_void_p(handle))
+            kernel.CloseHandle(ctypes.c_void_p(handle))
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--smoke-result", type=Path, help="无界面启动并写入健康检查结果")
+    args = parser.parse_args()
+    raise SystemExit(run(args.smoke_result))
