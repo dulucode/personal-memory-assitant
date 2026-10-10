@@ -5,7 +5,7 @@
 
 ## 当前交接入口（2026-10-10）
 
-- **当前阶段**：产品宣传片制作（HANDOFF §46），编辑与复现见[宣传片工程](frontend/promo/studio-2026/README.md)；此前已完成私有GitHub上传（§45）、圆角图标与完整交接（§44）。§42旧目录迁移、§41账号隔离和既有功能保留。先读HANDOFF §0与对应段落，再读[运行手册](docs/OPERATIONS.md)、[技术难点](docs/PROJECT_TECHNICAL_GUIDE.md)、[展示说明](docs/PROJECT_PRESENTATION.md)。
+- **当前阶段**：产品宣传片动态改版（HANDOFF §47），73.4秒、连续操作与PPT立体展示，编辑与复现见[新版宣传片工程](frontend/promo/studio-motion-2026/README.md)；§46原60秒版独立保留。此前已完成私有GitHub上传（§45）、圆角图标与完整交接（§44）。§42旧目录迁移、§41账号隔离和既有功能保留。先读HANDOFF §0与对应段落，再读[运行手册](docs/OPERATIONS.md)、[技术难点](docs/PROJECT_TECHNICAL_GUIDE.md)、[展示说明](docs/PROJECT_PRESENTATION.md)。
 - **版本**：源码与Windows安装包 **v1.0.13**；构建自动带入新Vue产物、Node/LibreOffice/Poppler并检查不含个人数据。
 - **git**：用户已于2026-10-10授权上传完整项目到私有GitHub。`origin` = `https://github.com/123dulu123/personal-memory-assitant.git`，开发分支 `main`；本地裸备份远端 `backup` = `H:\buffer\personal-memory-backup.git`。GitHub从当前源码快照开始，旧开发历史保存在本地 `master` 及 `backup`，含旧个人样例，不向GitHub推送 `master`、`--all` 或 `--mirror`。私有仓库也不提交真实账号、数据、密钥和构建产物，维护见[GitHub说明](docs/GITHUB.md)。
 - **功能全景**：主应用八选项卡（对话/记忆库/待办/统计/AI热点/导入/AI简历/设置）+ 奶油猫主题；AI 简历子应用（`resume-app/`，Vue 3）：多简历管理（§21.3）、记忆库一键初稿（第一人称文风）、模板市场（6 套内置 + 导入模板包/他人简历生成空白模板 + 通用渲染器）、AI 润色/深挖/模拟面试（走本地后端流式代理）、PDF/Word 双导出、对话附简历文件直达生成模板。
