@@ -1,5 +1,7 @@
 # Personal Memory promo
 
+The current cream/orange **2026 product film** is documented in [`studio-2026/README.md`](studio-2026/README.md): 60 seconds, 1920×1080, beat-synced clicks, perspective camera moves, current app UI with synthetic data, and actual resume/PPT renderer output. Its finished file is `personal-memory-product-film-2026.mp4`; edit `studio-2026/film.js` and export using `node frontend/promo/studio-2026/render.cjs --qa --export`. The older cuts below remain separate.
+
 Three editable cuts share `three-orbit.js`, the existing `3-strikes.mp3`, and the local rendering libraries:
 
 | Cut | Editable source | Beat grid | Finished MP4 |
