@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;700;800&family=Manrope:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/styles.css?v=pm46">
+  <link rel="stylesheet" href="/static/styles.css?v=pm47">
   <!-- ThreeUI 官方组件样式（CloudField 3D 背景） -->
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@designcodeio/threeui@1.2.0/lib-dist/style.css" media="print" onload="this.media='all'">
 </head>
@@ -526,6 +526,7 @@
         <aside class="agent-sidebar">
           <form id="interview-form" class="agent-card">
             <span class="agent-eyebrow">INTERVIEW AGENT</span><h2>开始一场模拟面试</h2>
+            <div id="interview-backend-notice" class="agent-notice" role="status" hidden><p id="interview-backend-message">正在检查面试后台…</p><button id="interview-backend-retry" class="sb-btn" type="button">重新检查后台</button></div>
             <p>结合岗位和经历逐题追问，根据回答调整后续问题。</p>
             <label>岗位来源<select id="interview-job" name="job_task_id"><option value="">手动填写岗位</option></select></label>
             <div id="interview-manual">
@@ -772,6 +773,6 @@
     }
   }
   </script>
-  <script type="module" src="/static/app.js?v=pm46"></script>
+  <script type="module" src="/static/app.js?v=pm47"></script>
 </body>
 </html>

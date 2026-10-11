@@ -64,8 +64,12 @@ class ExecutionTests(unittest.IsolatedAsyncioTestCase):
         row, _ = await self.run_outputs(task(),[decision('ask_question',question='请解释异常处理策略？',topic='异常处理')])
         self.assertEqual(row['status'],'waiting_input')
         row['turns'][-1]['answer'] = ANSWER; row['status'] = 'running'
-        row, model = await self.run_outputs(row,[decision('evaluate_answer'),json.dumps(review()),
-                                               decision('ask_question',question='异常如何分类并验证？',difficulty='intermediate')])
+        row, model = await self.run_outputs(row,[decision('evaluate_answer'),json.dumps(review())])
+        self.assertEqual(row['status'],'waiting_review')
+        self.assertEqual(len(row['turns']),1)
+        self.assertEqual(model.await_count,2)
+        row['status'] = 'running'
+        row, model = await self.run_outputs(row,[decision('ask_question',question='异常如何分类并验证？',difficulty='intermediate')])
         self.assertEqual(row['status'],'waiting_input')
         self.assertEqual(row['turns'][1]['difficulty'],'intermediate')
         context = json.loads(model.call_args_list[-1].args[0][-1]['content'])
@@ -79,7 +83,8 @@ class ExecutionTests(unittest.IsolatedAsyncioTestCase):
         outputs = [decision('evaluate_answer'),json.dumps(wrong),decision('ask_question',question='不能跳过反馈吗？'),
                    decision('evaluate_answer'),json.dumps(review()),decision('ask_question',question='如何验证超时场景？')]
         row, _ = await self.run_outputs(row,outputs)
-        self.assertEqual(row['status'],'waiting_input')
+        self.assertEqual(row['status'],'waiting_review')
+        self.assertEqual(len(row['turns']),1)
         self.assertNotIn('一百万',json.dumps(row['turns']))
         self.assertTrue(any(e['tool']=='validation' for e in row['events']))
 
@@ -228,6 +233,33 @@ class EndpointTests(unittest.TestCase):
         self.register('InterviewConfig')
         self.assertEqual(self.client.post('/api/interview-agent/tasks',json={'title':'后端','jd':JD}).status_code,400)
         self.assertEqual(self.client.post('/api/interview-agent/tasks',json={'rounds':100}).status_code,422)
+
+    def test_review_gate_next_followup_and_round_limit(self):
+        identity = self.register('InterviewGate'); row = task()
+        row.update(status='waiting_review',turns=[turn(1,True,True)])
+        base = self.seed(identity,row)
+        self.assertTrue(self.client.get('/api/interview-agent/capabilities').json()['review_gate'])
+        with patch.object(agent,'launch',side_effect=lambda store,t:store.save({**t,'status':'running'})):
+            self.assertEqual(self.client.post(base+'/next',json={'mode':'follow_up'}).status_code,202)
+            self.assertEqual(self.client.post(base+'/next',json={}).status_code,409)
+        with account_scope(identity):
+            saved = jobs.TaskStore().get(row['id'])
+            self.assertEqual(saved['next_preference'],'follow_up')
+            saved.update(status='waiting_review',turns=[turn(i,True,True) for i in range(1,4)])
+            jobs.TaskStore().save(saved)
+        self.assertEqual(self.client.post(base+'/next',json={'mode':'follow_up'}).status_code,409)
+        with patch.object(agent,'launch') as launch:
+            self.assertEqual(self.client.post(base+'/next',json={'mode':'next'}).status_code,202)
+            launch.assert_called_once()
+
+    def test_recovered_review_waits_without_model_call(self):
+        identity = self.register('InterviewReviewRecovery'); row = task()
+        row.update(status='interrupted',turns=[turn(1,True,True)])
+        base = self.seed(identity,row)
+        with patch.object(agent,'launch') as launch:
+            result = self.client.post(base+'/continue',json={})
+        self.assertEqual(result.json()['status'],'waiting_review')
+        launch.assert_not_called()
 
 
 if __name__ == '__main__': unittest.main()

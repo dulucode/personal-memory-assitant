@@ -508,6 +508,7 @@ INTERVIEW_CONTROL_PROMPT = """你是中文模拟面试 Agent 的规划器。只�
 没有经历证据时用假设场景提问，不要声称候选人做过某事。仅有待补充素材不代表经历完整或真实。
 有未评估回答必须 evaluate_answer；达到轮次或用户提前结束时 finish。reason 简短说明选择依据。
 question 为实际中文题目，topic 为主题，difficulty 为 basic/intermediate/advanced。
+next_preference=follow_up 时针对上一题反馈中的不足提出一个深入追问；next 时可转到新的岗位能力主题。追问也占用一题，不突破轮次上限。
 """
 
 INTERVIEW_REVIEW_PROMPT = """你是中文模拟面试评估员。只返回符合 schema 的 JSON，不输出 Markdown。

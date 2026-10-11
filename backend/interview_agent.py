@@ -108,6 +108,7 @@ async def run(store, identity):
             context = {'job': task['input'], 'allowed_tools': tools,
                        'sources': list(task['sources'].values()), 'turns': task['turns'],
                        'end_requested': task.get('end_requested', False),
+                       'next_preference': task.get('next_preference', 'next'),
                        'recent_observations': task['events'][-6:], 'schema': Decision.model_json_schema()}
             task['calls'] += 1
             store.save(task)
@@ -144,6 +145,8 @@ async def run(store, identity):
                         {'role': 'user', 'content': json.dumps(payload, ensure_ascii=False)}],
                         temperature=0.1, max_tokens=4000)
                     turn['review'] = checked_review(parse_json(output), turn['answer'])
+                    if not task.get('end_requested'):
+                        task.update(status='waiting_review', question='')
                     message = f'第 {turn["number"]} 题反馈已生成并核对回答引文'
                 else:
                     task['report'] = report(task)
