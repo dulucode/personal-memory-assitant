@@ -59,7 +59,7 @@ MEMORY_FILES = [
     "vectors.npy",
     "index.json",
 ]
-VALID_CATEGORIES = {"memory", "todos", "llm_key", "embedding", "resumes", "presentations"}
+VALID_CATEGORIES = {"memory", "todos", "llm_key", "embedding", "resumes", "presentations", "agents"}
 # 已压缩的媒体/压缩包再次 DEFLATE 通常收益很小；ZIP_STORED 仍会使用 AES 加密。
 STORED_SUFFIXES = {".mp4", ".mkv", ".mov", ".avi", ".webm", ".mp3", ".aac", ".ogg",
                    ".jpg", ".jpeg", ".png", ".webp", ".zip", ".7z", ".rar", ".gz",
@@ -248,6 +248,14 @@ def _export_entries(cats: list[str], password: str, archive_format: str = "encry
                         entries.append((f"presentations/{sub.name}/{f.relative_to(sub).as_posix()}", f))
                 n_pres += sub.name!='_uploads'
         manifest["counts"]["presentations"] = {"items": n_pres}
+
+    if 'agents' in cats:
+        from ..job_agent import TaskStore
+        store = TaskStore()
+        rows = store.all() if store.path.exists() else []
+        # Logical snapshot avoids copying an SQLite file during a write transaction.
+        entries.append(('agents/tasks.json', json.dumps(rows, ensure_ascii=False).encode('utf-8')))
+        manifest['counts']['agents'] = {'items': len(rows)}
 
     for p in atts:
         if progress:
@@ -674,6 +682,14 @@ async def backup_preview(file: UploadFile = File(...), password: str = Form(""),
     if "presentations" in declared or pres_ids:
         preview["categories"].append({"key": "presentations", "label": "学术PPT数据",
                                       "items": len(pres_ids), 'material_groups':len(material_ids)})
+    if 'agents' in declared or 'agents/tasks.json' in entries:
+        try:
+            rows = json.loads(entries.get('agents/tasks.json', b'[]'))
+            if not isinstance(rows, list):
+                raise ValueError()
+        except (ValueError, TypeError):
+            raise HTTPException(400, 'Agent 任务备份格式无效') from None
+        preview['categories'].append({'key': 'agents', 'label': '求职 Agent 任务', 'items': len(rows)})
     return preview
 
 
@@ -730,6 +746,19 @@ def _write_import_file(entries, key, target):
 
 
 async def _import_entries(entries, wanted, mode, *, rebuild_vectors=True, preserve_empty_vectors=False):
+    agent_rows = None
+    if 'agents' in wanted and 'agents/tasks.json' in entries:
+        from ..job_agent import ACTIVE, TaskStore, prepare_restore
+        store = TaskStore()
+        if any(key[0] == str(store.path.resolve()) for key in ACTIVE):
+            raise HTTPException(409, '请先完成或取消求职 Agent 任务，再恢复备份')
+        try:
+            agent_rows = json.loads(entries['agents/tasks.json'])
+            if not isinstance(agent_rows, list):
+                raise ValueError()
+            prepare_restore(agent_rows)
+        except (ValueError, TypeError, KeyError, AttributeError):
+            raise HTTPException(400, 'Agent 任务备份格式无效') from None
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     result = {"mode": mode, "imported": {}, "skipped": {}}
 
@@ -951,6 +980,12 @@ async def _import_entries(entries, wanted, mode, *, rebuild_vectors=True, preser
         if pres_skipped:
             result["skipped"]["presentations_existing"] = pres_skipped
 
+    if agent_rows is not None:
+        try:
+            result['imported']['agents'] = store.restore(agent_rows, mode)
+        except (ValueError, KeyError, TypeError):
+            raise HTTPException(400, 'Agent 任务记录无效') from None
+
     # ---- 模型 API Key / 嵌入模型 ----
     for cat, key, name in [("llm_key", "llm", "settings/llm.json"),
                            ('llm_key','vision','settings/vision.json'),
@@ -992,7 +1027,7 @@ def auto_backup() -> dict | None:
             return None
     # 打包六类全量（不含密码：本地文件由用户自行保管）
     req = ExportRequest(categories=["memory", "todos", "llm_key", "embedding", "resumes",
-                                    "presentations"], password="")
+                                    "presentations", "agents"], password="")
     import asyncio
     try:
         loop = asyncio.get_event_loop()
@@ -1044,6 +1079,12 @@ def auto_backup() -> dict | None:
             entries.append((f'settings/{key}.json',json.dumps(config.settings.get(key,{}),ensure_ascii=False,indent=2).encode('utf-8')))
     if "embedding" in cats:
         entries.append(("settings/embedding.json", json.dumps(config.get_embed_cfg(), ensure_ascii=False, indent=2).encode("utf-8")))
+    if 'agents' in cats:
+        from ..job_agent import TaskStore
+        store = TaskStore()
+        rows = store.all() if store.path.exists() else []
+        entries.append(('agents/tasks.json', json.dumps(rows, ensure_ascii=False).encode('utf-8')))
+        counts['agents'] = {'items': len(rows)}
     stamp = _dt.now().strftime("%Y%m%d-%H%M")
     manifest = {"app": "personal-memory", "version": 1, "type": "auto",
                 "created_at": _dt.now().isoformat(timespec="seconds"), "categories": cats, "counts": counts}

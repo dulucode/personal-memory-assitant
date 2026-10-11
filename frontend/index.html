@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;700;800&family=Manrope:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/styles.css?v=pm42">
+  <link rel="stylesheet" href="/static/styles.css?v=pm43">
   <!-- ThreeUI 官方组件样式（CloudField 3D 背景） -->
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@designcodeio/threeui@1.2.0/lib-dist/style.css" media="print" onload="this.media='all'">
 </head>
@@ -56,6 +56,7 @@
         <button type="button" class="side-item" data-view="aihot"><img class="nav-ico" src="/static/assets/icons/flame.svg" alt=""><span>AI 热点</span></button>
         <button type="button" class="side-item" data-view="import"><img class="nav-ico" src="/static/assets/icons/import.svg" alt=""><span>导入</span></button>
         <button type="button" class="side-item" data-view="resume"><img class="nav-ico" src="/static/assets/icons/resume.svg" alt=""><span>AI 简历</span></button>
+        <button type="button" class="side-item" data-view="agent"><img class="nav-ico" src="/static/assets/icons/tasks.svg" alt=""><span>求职 Agent</span></button>
         <button type="button" class="side-item" data-view="ppt"><img class="nav-ico" src="/static/assets/icons/cap.svg" alt=""><span>学术PPT</span></button>
         <span class="side-sep" aria-hidden="true"></span>
         <button type="button" class="side-item" data-view="settings"><img class="nav-ico" src="/static/assets/icons/gear.svg" alt=""><span>设置</span></button>
@@ -309,6 +310,7 @@
                   <label class="bk-check"><input type="checkbox" id="bk-todos" checked> 待办事项</label>
                   <label class="bk-check"><input type="checkbox" id="bk-resume" checked> AI 简历数据</label>
                   <label class="bk-check"><input type="checkbox" id="bk-ppt" checked> 学术PPT数据</label>
+                  <label class="bk-check"><input type="checkbox" id="bk-agent" checked> 求职 Agent 任务</label>
                   <label class="bk-check"><input type="checkbox" id="bk-llm" checked> 模型 API Key</label>
                   <label class="bk-check"><input type="checkbox" id="bk-emb" checked> 嵌入模型</label>
                 </div>
@@ -499,6 +501,25 @@
     </section>
 
     <!-- ── 视图：AI 简历（resume-app Vue 子应用，首次切换时加载） ── -->
+    <section id="view-agent" class="view" hidden>
+      <div class="agent-workspace">
+        <aside class="agent-sidebar">
+          <form id="agent-form" class="agent-card">
+            <span class="agent-eyebrow">PERSONAL MEMORY AGENT</span><h2>准备下一份申请</h2>
+            <p>结合你的真实经历，分析岗位、整理简历素材与面试计划。</p>
+            <label>岗位名称<input name="title" maxlength="100" required placeholder="例如：Python 后端工程师"></label>
+            <label>岗位要求<textarea id="agent-jd" name="jd" rows="9" minlength="20" maxlength="16000" required placeholder="粘贴岗位职责、必备技能和加分条件"></textarea></label>
+            <label class="agent-file-label">或从岗位文档提取文字<input id="agent-jd-file" type="file" accept=".txt,.md,.docx,.pdf"></label>
+            <label>准备目标<input name="goal" maxlength="1000" value="准备岗位简历、匹配分析和一周面试计划"></label>
+            <label>简历方向<select name="direction"><option value="ai-app">AI 应用 / 后端工程</option><option value="algorithm">算法工程</option></select></label>
+            <button id="agent-start" class="sb-btn primary" type="submit">开始准备</button>
+            <small>任务和资料保存在本机；岗位与相关记忆会发送给你配置的模型。关闭窗口后，本机后台仍运行时任务可继续。</small>
+          </form>
+          <div class="agent-card"><div class="agent-section-heading"><h3>申请任务</h3><button id="agent-refresh" class="sb-btn" type="button">刷新</button></div><div id="agent-history"></div></div>
+        </aside>
+        <div id="agent-detail" class="agent-card agent-detail" aria-live="polite"><div class="agent-empty"><h2>从一个真实岗位开始</h2><p>Agent 会检索记忆、生成材料、核对引文，并在需要时向你询问。</p><p>完成后可以保存独立简历、添加准备待办和下载执行记录。</p></div></div>
+      </div>
+    </section>
     <section id="view-resume" class="view" hidden>
       <div class="view-resume-wrap">
         <iframe id="resume-frame" class="resume-frame" title="AI 简历"
@@ -729,6 +750,6 @@
     }
   }
   </script>
-  <script type="module" src="/static/app.js?v=pm42"></script>
+  <script type="module" src="/static/app.js?v=pm43"></script>
 </body>
 </html>

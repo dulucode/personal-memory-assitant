@@ -998,3 +998,20 @@ backups/auto-*.zip               自动备份（每日首次启动，保留 10 �
 - `docs/build_learning_guide.py` 用 python-docx/Pillow 从同一 Markdown 确定性生成两图及 Word；输出 `dist/learning/个人记忆助手项目开发学习指南.docx`。默认字体为 Windows 微软雅黑，A4、黑色标题、深蓝表头、重复跨页表头、页码和可点击官方链接。文档生产用 Codex 主运行时 Python 3.12.14 / python-docx 1.2.0，不能把它当作应用运行依赖版本。
 - Word 经文档技能渲染器、Windows 已安装 LibreOffice 与主运行时 Poppler 渲染为 22 页；逐页检查文字、图示、表格和跨页衔接，去除模板默认标题横线后再渲染，最终第二至二十二页与已审阅画面逐字节相同，第一页重新审阅。Markdown/Word 内容与链接、图片和分页证据见 `build/learning-guide/verification.json`，QA 图和临时 PDF 在 `build/learning-guide/qa-final/`。生成物保留本地，Markdown、脚本、两图和导航随 Git 源码保存。
 - 本轮为文档工作，软件仍 v1.0.13，未修改业务代码、安装包、真实账号、模型配置或用户资料，模型调用零；既有业务测试沿用§44，不声称重新运行 243 项或重新验收真实模型质量。文档及导航本地提交并推 `backup main`，不将旧开发历史推向 GitHub。
+
+
+## 49. 求职 Agent 第一阶段（2026-10-11）
+
+用户经十五项需求澄清确认个人使用、学习与面试展示、目标拆解、自检、持续任务、外部工具意向和发送/发布/删除前确认，数据只存本机；本轮授权开始此前建议的第一阶段。
+
+源码新增侧栏「求职 Agent」与 `backend/job_agent.py` / `backend/api/job_agent.py` / `frontend/components/job-agent.js`。岗位文本或5MB内TXT/Markdown/DOCX/文字PDF → 模型选择受限检索、生成、核对、询问、交付工具 → 匹配依据、原文简历素材、缺口、面试题和七天准备计划。详情见 `docs/JOB_AGENT.md`。
+
+账号内 `agents/tasks.sqlite3` 保存任务与检查点（标准库SQLite；本轮用户接受架构和本地存储调整，覆盖旧文档“无数据库”对该模块的限制）。保留原记忆JSONL/npy、原生主前端和现有简历子应用。后台任务继承账号作用域并由 `track_task` 占用；每账号一个执行、每轮18次规划、任务累计90次、连续3次无效输出停止，取消与服务停止留检查点，重启需手动继续。首版没有定时调度与外部发送工具。
+
+个人事实仅引用档案层与用户补充材料；岗位条件和简历摘录逐字核对来源，匹配判断与练习计划仍是模型建议。保存为新简历沿用项目完整性门槛，缺事实项目进入pendingProjects；保存简历重试不覆盖人工修改，待办按稳定source_id去重。未自动发送、发布或删除，也未自动回写任务补充到记忆库。
+
+备份新增agents分类，事务一致JSON快照避免直接复制SQLite。恢复预校验、运行时拒绝恢复任务分类、merge跳过已有、replace事务替换；恢复任务标记interrupted并清除生成材料/验证/输出关联，手动继续后重新验证。既有每日本地自动ZIP也含任务，未加密行为不在本轮改变。
+
+验证使用新隔离PM_DATA_DIR与合成账号；新增15项Agent测试和既有243项后端测试，最终结果以 `build/job-agent-regression-final.log` 为准。模拟模型浏览器覆盖文档输入、完整链路、保存独立简历、重复待办、下载、补充继续、取消及1600/1100/700px布局，报告 `build/job-agent-browser-report.json`；真实模型调用0。测试辅助脚本与日志在忽略的build目录，长期回归在backend/tests/test_job_agent.py。
+
+本轮未操作真实账号/记忆/密钥，未重启真实程序，未构建或更新Windows安装包；软件版本标签仍1.0.13，功能通过当前源码运行。源码与文档本地提交并推backup main，不向GitHub发布本轮改动。

@@ -25,6 +25,7 @@ from .api.ppt import router as ppt_router
 from .api.resume import router as resume_router
 from .api.settings import router as settings_router
 from .api.todos import router as todos_router
+from .api.job_agent import router as job_agent_router
 
 
 BASE_DIR = Path(__file__).parent.parent
@@ -92,6 +93,7 @@ app.include_router(settings_router, prefix="/api")
 app.include_router(todos_router, prefix="/api")
 app.include_router(resume_router, prefix="/api")
 app.include_router(ppt_router, prefix="/api")
+app.include_router(job_agent_router, prefix="/api")
 
 
 @app.get("/health")

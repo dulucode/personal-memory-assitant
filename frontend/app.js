@@ -17,6 +17,7 @@ import { initAihot, loadAihot } from './components/aihot.js';
 import { initStats, loadStats } from './components/stats.js';
 import { initResumeView, loadResumeView } from './components/resume.js';
 import { initPptView, loadPptView } from './components/ppt.js?v=pm42';
+import { initJobAgent, loadJobAgent } from './components/job-agent.js?v=pm43';
 
 import { initAccountGate, initBackupAccounts } from './components/accounts.js?v=pm42';
 await initAccountGate();
@@ -39,6 +40,7 @@ initStats();
 initTodos();
 initResumeView();
 initPptView();
+initJobAgent();
 
 // 跨组件刷新入口（录入表单 / 导入入库后调用）
 window.refreshLibrary = refreshLibrary;
@@ -61,6 +63,7 @@ function switchView(name) {
   if (name === 'todos') refreshTodos();
   if (name === 'resume') loadResumeView();
   if (name === 'ppt') loadPptView();
+  if (name === 'agent') loadJobAgent();
 }
 
 tabsBox.addEventListener('click', (e) => {

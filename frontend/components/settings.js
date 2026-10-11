@@ -313,9 +313,9 @@ function initBackupUI() {
 
   // 导出
   document.getElementById('bk-export')?.addEventListener('click', async () => {
-    const categories = ['bk-memory', 'bk-todos', 'bk-resume', 'bk-ppt', 'bk-llm', 'bk-emb']
+    const categories = ['bk-memory', 'bk-todos', 'bk-resume', 'bk-ppt', 'bk-agent', 'bk-llm', 'bk-emb']
       .map(id => document.getElementById(id)?.checked)
-      .map((on, i) => (on ? ['memory', 'todos', 'resumes', 'presentations', 'llm_key', 'embedding'][i] : null))
+      .map((on, i) => (on ? ['memory', 'todos', 'resumes', 'presentations', 'agents', 'llm_key', 'embedding'][i] : null))
       .filter(Boolean);
     if (!categories.length) { toast('请至少选择一类数据', 'err'); return; }
     const password = document.getElementById('bk-password')?.value || '';
@@ -642,13 +642,14 @@ function renderExportProgress({ stage, percent, eta_seconds, error = '', indeter
 
 function renderPreview(preview) {
   const box = document.getElementById('bk-preview-box');
-  const icon = { memory: '🗂', todos: '✅', resumes: '📄', presentations: '🎓', llm_key: '🔑', embedding: '🧭' };
+  const icon = { memory: '🗂', todos: '✅', resumes: '📄', presentations: '🎓', agents: '🤖', llm_key: '🔑', embedding: '🧭' };
   box.innerHTML = preview.categories.map(c => {
     let detail = '';
     if (c.key === 'memory') detail = `${c.semantic} 条档案 · ${c.episodic} 条摘要 · ${c.working || 0} 条对话 · ${c.attachments} 个附件`;
     else if (c.key === 'todos') detail = `${c.items} 条待办`;
     else if (c.key === 'resumes') detail = c.items ? '1 份简历数据' : '空数据';
     else if (c.key === 'presentations') detail = `${c.items} 份学术PPT作品${c.material_groups ? ` · ${c.material_groups} 组论文与截图素材` : ''}`;
+    else if (c.key === 'agents') detail = `${c.items} 个申请任务（恢复后需手动继续）`;
     else detail = '配置 + 密钥';
     return `<div class="bk-prev">
       <b>${icon[c.key] || '📦'} ${c.label}</b>

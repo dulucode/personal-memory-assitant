@@ -28,6 +28,8 @@
 
 打开「AI 热点」页时，应用会向 AIHOT 发送匿名 GET 请求；不发送个人记忆、附件或模型密钥。页面数据仅在后端内存中短暂缓存，刷新按钮可重新查询。AIHOT 的个人非商业、公益非商业和组织内部使用免费；面向外部的商业用途需先取得[书面授权](https://aihot.news/terms)。
 
+源码新增 **求职 Agent**：岗位要求 → 记忆检索 → 匹配与简历素材 → 引文核对 → 面试准备计划；支持补充后继续、独立简历、待办和本地任务备份。当前安装包未更新，使用与边界见[求职 Agent 说明](docs/JOB_AGENT.md)。
+
 ## Windows 安装版
 
 运行 `PersonalMemory-Setup-1.0.13.exe`，按中文安装向导选择位置与桌面快捷方式，首次启动注册本机账号。升级前先备份并从托盘退出旧版，沿用原安装位置；安装包不含用户账号、数据或密钥，升级和卸载不删除数据。安装完成后从桌面或开始菜单打开，系统托盘可再次打开窗口或退出。安装版自带Python、Node和PPT预览工具；电脑有Microsoft Edge时以无地址栏窗口显示，没有时使用默认浏览器。
@@ -59,7 +61,7 @@ powershell -ExecutionPolicy Bypass -File packaging\build.ps1
 | LLM | **DeepSeek**（OpenAI 兼容协议，对话 + 记忆抽取 + 导入拆条） |
 | Embedding | 任意 OpenAI 兼容服务（如硅基流动）；**未配置时自动退化为关键词检索** |
 | 实时通信 | SSE（事件流：写入 / 检索 / 摘要 / 导入进度） |
-| 持久化 | npy 向量 + JSONL 原文 + attachments 附件目录（无数据库） |
+| 持久化 | npy 向量 + JSONL 原文 + attachments 附件目录；求职 Agent 任务使用账号内本地 SQLite |
 | 检索 | numpy 余弦相似度 + 重要度加权；类别/标签/时间过滤 |
 
 **记忆模型**（三层）：
