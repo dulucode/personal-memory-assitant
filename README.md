@@ -171,6 +171,8 @@ personal-memory/
 
 ## 隐私
 
+求职材料准备后可进入「模拟面试」，结合岗位、可选简历和记忆逐题练习、获得回答反馈并保存练习待办；使用与运行边界见 [模拟面试 Agent](docs/INTERVIEW_AGENT.md)。
+
 - 记忆原文、向量、附件只存本机数据目录；源码版为 `backend/data/`，安装版为 `%LOCALAPPDATA%\PersonalMemory\data`
 - 对话、抽取、导入、简历/PPT内容生成可能外发相关文本；视觉理解与生图按启用功能发送相关图片或提示
 - `settings.json` 含 API Key，已被 .gitignore 排除，不要提交或外传

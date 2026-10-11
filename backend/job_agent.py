@@ -85,7 +85,17 @@ def prepare_restore(rows):
         if not isinstance(row, dict) or not re.fullmatch(r'[a-f0-9]{32}', str(row.get('id', ''))) or row['id'] in seen:
             raise ValueError('Agent 任务 ID 无效或重复')
         seen.add(row['id'])
-        row['input'] = AgentInput.model_validate(row['input']).model_dump()
+        if row.get('kind') not in (None, 'interview'):
+            raise ValueError('未知 Agent 类型')
+        if row.get('kind') == 'interview':
+            from .interview_agent import InterviewInput, validate_turns
+            row['input'] = InterviewInput.model_validate(row['input']).model_dump()
+            validate_turns(row.get('turns'))
+            if type(row.get('searches')) is not int or not 0 <= row['searches'] <= 3:
+                raise ValueError('面试检索次数无效')
+            row.update(report=None, end_requested=False)
+        else:
+            row['input'] = AgentInput.model_validate(row['input']).model_dump()
         datetime.fromisoformat(row['created_at'])
         datetime.fromisoformat(row['updated_at'])
         if not isinstance(row.get('events'), list) or not isinstance(row.get('sources'), dict):

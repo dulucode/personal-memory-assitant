@@ -1033,3 +1033,11 @@ backups/auto-*.zip               自动备份（每日首次启动，保留 10 �
 新增backend/llm/transport.py共享POST连接逻辑，文字模型、Embedding与设置页文字/Embedding测试使用：优先保留代理；仅ConnectError/ProxyError且存在代理配置时直连重试一次，HTTP错误、读写超时与已开始返回的请求不重放。新增6项测试，全量264项隔离回归通过（build/model-proxy-regression.log）。真实模型验证仅合成规划输入，返回合法search_memory/query；实际8000服务test_llm返回ok，无个人记忆外发。
 
 确认无运行中的Agent后重启当前源码后台加载修复；重启前后working2/semantic55/episodic3/todo1/resume4相同，6个持久文件哈希全部不变。失败任务保留；页面刷新后可直接点击继续执行，无需补充经历。JS缓存pm45、样式pm44。安装版未更新。
+# 52. 模拟面试 Agent（2026-10-11）
+
+- 用户授权在现有求职 Agent 基础上开发模拟面试。新增侧栏「模拟面试」与已完成求职任务中的「用此岗位模拟面试」入口；可手动岗位、选任务、选本账号简历，3/5/8/12题。根据岗位、来源、上轮回答和反馈调整问题、主题与难度；回答先保存，逐字核对反馈引文后才能继续下一题。至少回答一题可提前结束，未答题不评估。示范思路明确为练习建议，回答不自动写记忆/简历；计划需点击才加入待办，稳定来源 ID 去重。
+- `backend/interview_agent.py`、`api/interview_agent.py`、集中提示词、原生 `components/interview-agent.js`；复用账号 ContextVar、文字模型/代理回退、检索、SQLite TaskStore 与 ACTIVE/track_task，新增kind=interview并隔离两个API历史和类型。最多3次检索、10次规划/执行、120次累计，三次格式/引文失败停止；失败可复用已保存回答重试，未答题恢复不额外调用模型。简历职业字段快照不修改原文件，不含个人联系方式字段/待补充项目。
+- 共用agents备份类别，逻辑JSON包含面试问答；恢复预验证轮次与引文，报告和已保存待办标识清空，导入中断后手动恢复。桌面双栏独立滚动/窄窗单栏沿用已修好的布局；保留视图切换时未提交回答，刷新可恢复已保存题目。缓存pm46；源码仍1.0.13，安装版和安装包没有更新。
+- 验证：新增14项面试回归，全新绝对PM_DATA_DIR全套278项通过（build/interview-regression.log），Node语法及diff检查通过。Edge隔离8787完整验证岗位联动、简历快照、3题/提前结束、逐题反馈、未提交输入保留、刷新、失败重试、取消、下载、待办重复保存、1280/1100/700真实视口按钮可达，无页面异常；build/interview-browser-report.json。缩放测试最初失败是重复focus同一个元素未触发滚动，改为先blur后focus后通过，产品无需额外改动。
+- 真实模型冒烟仅合成岗位/来源/回答、临时数据库，4次规划及1次评估成功，提问→反馈引文核对→动态追问→提前完成（build/interview-real-model-report.json）；没有发送真实记忆或写用户资料。正常用户服务8000仍健康、原60条记忆/1待办/4简历；9个资料/设置文件哈希快照于build/interview-live-before.json。
+- 运行限制：尝试核对无运行中的求职/PPT任务及数据哈希后自动重启8000，被工具自动审批拒绝（仅给blocked by policy，无更多原因），未改用其他方式绕过。原源码后台PID11452/父40456未被停止，8000尚未加载面试API，用户需手动关闭并按源码启动命令重新启动，随后刷新页面。不能声称当前真实后台已更新。交付说明docs/INTERVIEW_AGENT.md；本地提交推backup，不推GitHub。

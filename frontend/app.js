@@ -8,7 +8,7 @@ import { initLibrary, refreshLibrary, refreshStats } from './components/memory-b
 import { initEntryForm } from './components/memory-form.js';
 import { initDrawer } from './components/memory-detail.js';
 import { initImporter } from './components/importer.js';
-import { initSettings, loadSettingsView } from './components/settings.js?v=pm42';
+import { initSettings, loadSettingsView } from './components/settings.js?v=pm46';
 import { toast } from './components/ui.js';
 import { initThreeBg } from "./components/three-bg.js";
 import { initTodos, refreshTodos } from './components/todos.js';
@@ -17,7 +17,8 @@ import { initAihot, loadAihot } from './components/aihot.js';
 import { initStats, loadStats } from './components/stats.js';
 import { initResumeView, loadResumeView } from './components/resume.js';
 import { initPptView, loadPptView } from './components/ppt.js?v=pm42';
-import { initJobAgent, loadJobAgent } from './components/job-agent.js?v=pm45';
+import { initJobAgent, loadJobAgent } from './components/job-agent.js?v=pm46';
+import { initInterviewAgent, loadInterviewAgent } from './components/interview-agent.js?v=pm46';
 
 import { initAccountGate, initBackupAccounts } from './components/accounts.js?v=pm42';
 await initAccountGate();
@@ -41,6 +42,7 @@ initTodos();
 initResumeView();
 initPptView();
 initJobAgent();
+initInterviewAgent();
 
 // 跨组件刷新入口（录入表单 / 导入入库后调用）
 window.refreshLibrary = refreshLibrary;
@@ -64,6 +66,7 @@ function switchView(name) {
   if (name === 'resume') loadResumeView();
   if (name === 'ppt') loadPptView();
   if (name === 'agent') loadJobAgent();
+  if (name === 'interview') loadInterviewAgent();
 }
 
 tabsBox.addEventListener('click', (e) => {

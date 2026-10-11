@@ -46,7 +46,7 @@ function render(task) {
       ${task.pending_projects?.length ? `<h3>导出前需要补齐的项目</h3>${task.pending_projects.map(p => `<article class="agent-point"><strong>${esc(p.title)}</strong>${lines(p.missing)}</article>`).join('')}` : ''}
       <h3>面试练习</h3>${lines(materials.interview_questions)}
       <h3>一周准备计划</h3><p class="agent-caption">日期以任务创建当天为第 1 天；这些是准备建议，不代表已有经历。</p><div class="agent-plan">${materials.preparation.map(p => `<article><span>第 ${Number(p.day)} 天</span><strong>${esc(p.title)}</strong><p>${esc(p.notes)}</p></article>`).join('')}</div>
-      ${completed ? `<div class="agent-save"><button class="sb-btn primary" data-action="resume">${task.resume_id ? '简历已保存 · 再次核对' : '保存为独立简历'}</button><button class="sb-btn" data-action="todos">${task.todo_ids.length ? '待办已保存 · 再次核对' : '将计划加入待办'}</button><p>不完整的项目会进入简历工坊的待补充清单，补齐后再导出。</p></div>` : ''}</div>` : ''}
+      ${completed ? `<div class="agent-save"><button class="sb-btn primary" data-action="resume">${task.resume_id ? '简历已保存 · 再次核对' : '保存为独立简历'}</button><button class="sb-btn" data-action="todos">${task.todo_ids.length ? '待办已保存 · 再次核对' : '将计划加入待办'}</button><button class="sb-btn" data-action="interview">用此岗位模拟面试</button><p>不完整的项目会进入简历工坊的待补充清单，补齐后再导出。</p></div>` : ''}</div>` : ''}
     <details class="agent-sources"><summary>查看 ${Object.keys(task.sources).length} 条来源材料</summary>${Object.values(task.sources).map(s => `<article><h4>${esc(s.title)}</h4><pre>${esc(s.text)}</pre></article>`).join('')}</details>`;
   box.querySelectorAll('[data-action]').forEach(button => { button.disabled = busy; });
   $('agent-answer-form')?.addEventListener('submit', async event => {
@@ -86,6 +86,7 @@ async function refreshList() {
 
 async function action(name, payload = {}) {
   if (busy || !selected) return;
+  if (name === 'interview') { window.dispatchEvent(new CustomEvent('start-job-interview', {detail:{id:selected}})); return; }
   busy = true;
   const id = selected;
   $('agent-detail').querySelectorAll('button').forEach(button => { button.disabled = true; });

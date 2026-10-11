@@ -689,7 +689,7 @@ async def backup_preview(file: UploadFile = File(...), password: str = Form(""),
                 raise ValueError()
         except (ValueError, TypeError):
             raise HTTPException(400, 'Agent 任务备份格式无效') from None
-        preview['categories'].append({'key': 'agents', 'label': '求职 Agent 任务', 'items': len(rows)})
+        preview['categories'].append({'key': 'agents', 'label': '求职与面试 Agent 任务', 'items': len(rows)})
     return preview
 
 
@@ -751,7 +751,7 @@ async def _import_entries(entries, wanted, mode, *, rebuild_vectors=True, preser
         from ..job_agent import ACTIVE, TaskStore, prepare_restore
         store = TaskStore()
         if any(key[0] == str(store.path.resolve()) for key in ACTIVE):
-            raise HTTPException(409, '请先完成或取消求职 Agent 任务，再恢复备份')
+            raise HTTPException(409, '请先完成或取消 Agent 任务，再恢复备份')
         try:
             agent_rows = json.loads(entries['agents/tasks.json'])
             if not isinstance(agent_rows, list):

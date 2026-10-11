@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;700;800&family=Manrope:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/styles.css?v=pm44">
+  <link rel="stylesheet" href="/static/styles.css?v=pm46">
   <!-- ThreeUI 官方组件样式（CloudField 3D 背景） -->
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@designcodeio/threeui@1.2.0/lib-dist/style.css" media="print" onload="this.media='all'">
 </head>
@@ -57,6 +57,7 @@
         <button type="button" class="side-item" data-view="import"><img class="nav-ico" src="/static/assets/icons/import.svg" alt=""><span>导入</span></button>
         <button type="button" class="side-item" data-view="resume"><img class="nav-ico" src="/static/assets/icons/resume.svg" alt=""><span>AI 简历</span></button>
         <button type="button" class="side-item" data-view="agent"><img class="nav-ico" src="/static/assets/icons/tasks.svg" alt=""><span>求职 Agent</span></button>
+        <button type="button" class="side-item" data-view="interview"><img class="nav-ico" src="/static/assets/icons/chat.svg" alt=""><span>模拟面试</span></button>
         <button type="button" class="side-item" data-view="ppt"><img class="nav-ico" src="/static/assets/icons/cap.svg" alt=""><span>学术PPT</span></button>
         <span class="side-sep" aria-hidden="true"></span>
         <button type="button" class="side-item" data-view="settings"><img class="nav-ico" src="/static/assets/icons/gear.svg" alt=""><span>设置</span></button>
@@ -310,7 +311,7 @@
                   <label class="bk-check"><input type="checkbox" id="bk-todos" checked> 待办事项</label>
                   <label class="bk-check"><input type="checkbox" id="bk-resume" checked> AI 简历数据</label>
                   <label class="bk-check"><input type="checkbox" id="bk-ppt" checked> 学术PPT数据</label>
-                  <label class="bk-check"><input type="checkbox" id="bk-agent" checked> 求职 Agent 任务</label>
+                  <label class="bk-check"><input type="checkbox" id="bk-agent" checked> 求职与面试 Agent 任务</label>
                   <label class="bk-check"><input type="checkbox" id="bk-llm" checked> 模型 API Key</label>
                   <label class="bk-check"><input type="checkbox" id="bk-emb" checked> 嵌入模型</label>
                 </div>
@@ -518,6 +519,27 @@
           <div class="agent-card"><div class="agent-section-heading"><h3>申请任务</h3><button id="agent-refresh" class="sb-btn" type="button">刷新</button></div><div id="agent-history"></div></div>
         </aside>
         <div id="agent-detail" class="agent-card agent-detail" aria-live="polite"><div class="agent-empty"><h2>从一个真实岗位开始</h2><p>Agent 会检索记忆、生成材料、核对引文，并在需要时向你询问。</p><p>完成后可以保存独立简历、添加准备待办和下载执行记录。</p></div></div>
+      </div>
+    </section>
+    <section id="view-interview" class="view" hidden>
+      <div class="agent-workspace">
+        <aside class="agent-sidebar">
+          <form id="interview-form" class="agent-card">
+            <span class="agent-eyebrow">INTERVIEW AGENT</span><h2>开始一场模拟面试</h2>
+            <p>结合岗位和经历逐题追问，根据回答调整后续问题。</p>
+            <label>岗位来源<select id="interview-job" name="job_task_id"><option value="">手动填写岗位</option></select></label>
+            <div id="interview-manual">
+              <label>岗位名称<input id="interview-title" name="title" maxlength="100" required placeholder="例如：Agent 开发实习生"></label>
+              <label>岗位要求<textarea id="interview-jd" name="jd" rows="6" minlength="20" maxlength="16000" required placeholder="填写岗位职责与技能要求"></textarea></label>
+            </div>
+            <label>参考简历（可选）<select id="interview-resume" name="resume_id"><option value="">不选简历，使用岗位和相关记忆</option></select></label>
+            <label>面试题数<select name="rounds"><option value="3">3 题 · 快速练习</option><option value="5" selected>5 题 · 标准练习</option><option value="8">8 题 · 深入练习</option><option value="12">12 题 · 完整练习</option></select></label>
+            <button id="interview-start" class="sb-btn primary" type="submit">开始面试</button>
+            <small>面试记录保存在本机；岗位、相关经历和回答会发送给你配置的模型。反馈是练习建议，回答不会自动写入个人记忆。</small>
+          </form>
+          <div class="agent-card"><div class="agent-section-heading"><h3>面试记录</h3><button id="interview-refresh" class="sb-btn" type="button">刷新</button></div><div id="interview-history"></div></div>
+        </aside>
+        <div id="interview-detail" class="agent-card agent-detail" aria-live="polite"><div class="agent-empty"><h2>把经历讲清楚，把技术讲深入</h2><p>每次回答一个问题，面试官会结合你的回答继续追问。</p><p>结束后查看逐题反馈，并将练习计划加入待办。</p></div></div>
       </div>
     </section>
     <section id="view-resume" class="view" hidden>
@@ -750,6 +772,6 @@
     }
   }
   </script>
-  <script type="module" src="/static/app.js?v=pm45"></script>
+  <script type="module" src="/static/app.js?v=pm46"></script>
 </body>
 </html>
