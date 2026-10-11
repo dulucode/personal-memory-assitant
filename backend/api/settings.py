@@ -8,6 +8,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from ..config import config
+from ..llm.transport import post_model_json
 
 
 log = logging.getLogger(__name__)
@@ -165,10 +166,9 @@ async def test_llm(req: TestConfigRequest | None = None):
     headers = {"authorization": f"Bearer {api_key}", "content-type": "application/json"}
     body = {"model": s.get("model", "deepseek-chat"), "messages": [{"role": "user", "content": "ping"}], "max_tokens": 5}
     try:
-        async with httpx.AsyncClient(timeout=20) as c:
-            r = await c.post(url, headers=headers, json=body)
-            if r.status_code >= 400:
-                raise HTTPException(502, f"HTTP {r.status_code}: {r.text[:200]}")
+        r = await post_model_json(url, headers=headers, json=body, timeout=20)
+        if r.status_code >= 400:
+            raise HTTPException(502, f"HTTP {r.status_code}: {r.text[:200]}")
         return {"ok": True}
     except HTTPException:
         raise
@@ -190,11 +190,10 @@ async def test_embed(req: TestConfigRequest | None = None):
     headers = {"authorization": f"Bearer {api_key}", "content-type": "application/json"}
     body = {"model": s.get("model", ""), "input": "ping"}
     try:
-        async with httpx.AsyncClient(timeout=20) as c:
-            r = await c.post(url, headers=headers, json=body)
-            if r.status_code >= 400:
-                raise HTTPException(502, f"HTTP {r.status_code}: {r.text[:200]}")
-            data = r.json()
+        r = await post_model_json(url, headers=headers, json=body, timeout=20)
+        if r.status_code >= 400:
+            raise HTTPException(502, f"HTTP {r.status_code}: {r.text[:200]}")
+        data = r.json()
         vec = data.get("data", [{}])[0].get("embedding", [])
         dim = len(vec)
         if not dim:

@@ -14,6 +14,7 @@ import re
 import httpx
 
 from ..config import config
+from .transport import post_model_json
 
 
 log = logging.getLogger(__name__)
@@ -68,10 +69,9 @@ class OpenAICompatClient:
             "temperature": temperature,
             "max_tokens": max_tokens,
         }
-        async with httpx.AsyncClient(timeout=90) as client:
-            r = await client.post(url, headers=headers, json=body)
-            r.raise_for_status()
-            data = r.json()
+        r = await post_model_json(url, headers=headers, json=body, timeout=90)
+        r.raise_for_status()
+        data = r.json()
         return _strip_think(data["choices"][0]["message"]["content"])
 
     async def embed(self, text: str) -> tuple[list[float] | None, int]:
@@ -94,10 +94,9 @@ class OpenAICompatClient:
         }
         body = {"model": model, "input": text}
         try:
-            async with httpx.AsyncClient(timeout=60) as client:
-                r = await client.post(url, headers=headers, json=body)
-                r.raise_for_status()
-                data = r.json()
+            r = await post_model_json(url, headers=headers, json=body, timeout=60)
+            r.raise_for_status()
+            data = r.json()
             vec = data["data"][0]["embedding"]
             return vec, len(vec)
         except Exception as e:

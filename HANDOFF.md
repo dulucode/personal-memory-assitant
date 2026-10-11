@@ -1024,3 +1024,12 @@ backups/auto-*.zip               自动备份（每日首次启动，保留 10 �
 仅对agent视图约束body为100dvh，桌面workspace占剩余高度，左侧表单/历史与右侧结果分别纵向滚动；1000px以内改为整块内容统一滚动，覆盖旧全局1240px以下body自动增高造成的滚动链问题。stylesheet缓存版本pm44；当前8000源码服务直接提供新静态资源，无需重启后端。
 
 隔离合成账号服务验证1600×900、1280×720、1280×600、1100×720、2048×957和700×700：真实滚轮到达开始按钮、70段长结果底部操作，键盘聚焦可见、无横向溢出、无页面异常。普通视口截图与报告在build/agent-scroll-after-*.png及build/agent-scroll-after-report.json；不使用fullPage截图代替可达性检查。真实资料未修改，测试服务验证后关闭，实际8000源码服务保持运行。
+
+
+## 51. 模型连接受环境代理影响的修复（2026-10-11）
+
+用户已保存DeepSeek配置但求职Agent第一次规划失败。脱敏诊断确认base/model/key存在且地址正确；继承HTTP_PROXY/HTTPS_PROXY指向127.0.0.1:7897，默认httpx连接失败，同一配置trust_env=False直连HTTP200。没有修改用户密钥、模型地址或系统代理。
+
+新增backend/llm/transport.py共享POST连接逻辑，文字模型、Embedding与设置页文字/Embedding测试使用：优先保留代理；仅ConnectError/ProxyError且存在代理配置时直连重试一次，HTTP错误、读写超时与已开始返回的请求不重放。新增6项测试，全量264项隔离回归通过（build/model-proxy-regression.log）。真实模型验证仅合成规划输入，返回合法search_memory/query；实际8000服务test_llm返回ok，无个人记忆外发。
+
+确认无运行中的Agent后重启当前源码后台加载修复；重启前后working2/semantic55/episodic3/todo1/resume4相同，6个持久文件哈希全部不变。失败任务保留；页面刷新后可直接点击继续执行，无需补充经历。JS缓存pm45、样式pm44。安装版未更新。

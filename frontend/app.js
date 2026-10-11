@@ -17,7 +17,7 @@ import { initAihot, loadAihot } from './components/aihot.js';
 import { initStats, loadStats } from './components/stats.js';
 import { initResumeView, loadResumeView } from './components/resume.js';
 import { initPptView, loadPptView } from './components/ppt.js?v=pm42';
-import { initJobAgent, loadJobAgent } from './components/job-agent.js?v=pm43';
+import { initJobAgent, loadJobAgent } from './components/job-agent.js?v=pm45';
 
 import { initAccountGate, initBackupAccounts } from './components/accounts.js?v=pm42';
 await initAccountGate();

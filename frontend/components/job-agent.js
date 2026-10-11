@@ -36,7 +36,7 @@ function render(task) {
     ${pending ? `<form id="agent-answer-form" class="agent-answer"><h3>${esc(task.question || '检查执行记录后继续')}</h3>
       <label>补充真实经历（${task.status === 'waiting_input' ? '必填' : '可选'}）<textarea name="answer" rows="4" maxlength="6000" ${task.status === 'waiting_input' ? 'required' : ''}></textarea></label>
       <div class="agent-answer-options"><label>材料名称<input name="source_title" maxlength="100" value="用户补充材料"></label><label>材料类别<select name="category"><option value="project">项目经历</option><option value="work">工作经历</option><option value="skill">技能</option><option value="honor">荣誉</option><option value="info">个人信息</option></select></label></div>
-      <button class="sb-btn primary" type="submit">补充并继续</button><small>补充内容仅保存在本任务；会随任务发送给你配置的模型。</small></form>` : ''}
+      <button class="sb-btn primary" type="submit">${task.status === 'waiting_input' ? '补充并继续' : '继续执行'}</button><small>补充内容仅保存在本任务；会随任务发送给你配置的模型。</small></form>` : ''}
     <div class="agent-events"><h3>执行记录</h3><ol>${task.events.slice(-16).map(e => `<li><span>${esc(tools[e.tool] || e.tool)}</span><div>${esc(e.message)}${e.reason ? `<small>${esc(e.reason)}</small>` : ''}</div></li>`).join('')}</ol></div>
     ${materials ? `<div class="agent-materials"><div class="agent-section-heading"><h3>岗位匹配分析</h3><span class="agent-badge">${checked ? '引文核对通过' : '草稿 · 引文待核对'}</span></div>
       <p class="agent-caption">引文可追溯到材料；匹配程度是模型建议，仍需你核对。</p>
