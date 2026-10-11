@@ -3111,8 +3111,11 @@ body {
 .legacy-progress>span { display:block; width:35%; height:100%; background:#ffae3d; animation:legacy-progress 1.5s ease-in-out infinite alternate; }
 @keyframes legacy-progress { to { transform:translateX(185%); } }
 @media (prefers-reduced-motion:reduce) { .legacy-progress>span { animation:none; width:100%; } }
-.agent-workspace { display:grid; grid-template-columns:minmax(260px,340px) minmax(0,1fr); gap:22px; align-items:start; }
-.agent-sidebar { display:grid; gap:18px; }
+body[data-view="agent"] { height:100vh; height:100dvh; overflow:hidden; }
+#view-agent { height:100%; min-height:0; overflow:hidden; }
+.agent-workspace { height:100%; min-height:0; display:grid; grid-template-columns:minmax(260px,340px) minmax(0,1fr); gap:22px; align-items:start; overflow:hidden; }
+.agent-sidebar { height:100%; min-height:0; display:grid; gap:18px; align-content:start; overflow-y:auto; overscroll-behavior:contain; scrollbar-gutter:stable; padding-right:4px; }
+.agent-detail { max-height:100%; min-height:0; overflow-y:auto; overscroll-behavior:contain; scrollbar-gutter:stable; }
 .agent-card { background:#fffcf6ed; border:1px solid #eadcc8; border-radius:22px; padding:24px; box-shadow:0 8px 28px #936c2310; min-width:0; }
 .agent-card h2 { font-size:23px; margin:10px 0; color:#47362a; }
 .agent-card h3 { margin:20px 0 12px; font-size:17px; color:#59442e; }
@@ -3156,5 +3159,5 @@ body {
 .agent-answer-options { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
 .agent-sources { margin-top:20px; }.agent-sources summary { cursor:pointer; color:#94723e; }
 .agent-sources pre { white-space:pre-wrap; overflow-wrap:anywhere; font:inherit; font-size:13px; background:#fff8ed; padding:14px; border-radius:10px; }
-@media(max-width:1000px) { .agent-workspace { grid-template-columns:1fr; }.agent-empty { padding:30px 10px; } }
+@media(max-width:1000px) { #view-agent { overflow-y:auto; overscroll-behavior:contain; }.agent-workspace { height:auto; overflow:visible; grid-template-columns:1fr; }.agent-sidebar { height:auto; overflow:visible; scrollbar-gutter:auto; padding-right:0; }.agent-detail { max-height:none; overflow:visible; scrollbar-gutter:auto; }.agent-empty { padding:30px 10px; } }
 @media(max-width:600px) { .agent-card { padding:16px; }.agent-answer-options { grid-template-columns:1fr; } }
