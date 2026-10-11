@@ -72,11 +72,46 @@ def validate_turns(turns):
             checked_review(turn['review'], turn['answer'])
 
 
+def round_limit(task):
+    return 1 if task.get('practice_only') else task['input']['rounds']
+
+
+def validate_practice(task):
+    if not task.get('practice_only'):
+        return
+    origin = task.get('practice_origin')
+    if not isinstance(origin, dict) or not isinstance(origin.get('task_id'), str):
+        raise ValueError('重答来源无效')
+    baseline = origin.get('turn')
+    if not isinstance(baseline, dict) or type(baseline.get('number')) is not int or not 1 <= baseline['number'] <= 12:
+        raise ValueError('重答题目无效')
+    normalized = {**baseline, 'number': 1}
+    validate_turns([normalized])
+    if not normalized.get('review') or not normalized['answer']:
+        raise ValueError('重答缺少原反馈')
+    if len(task['turns']) != 1 or task['turns'][0]['question'] != baseline['question']:
+        raise ValueError('重答问题与原题不一致')
+
+
+def comparison(task):
+    if not task.get('practice_only') or not task['turns'][0].get('review'):
+        return None
+    validate_practice(task)
+    before = task['practice_origin']['turn']
+    after = task['turns'][0]
+    checked_review(after['review'], after['answer'])
+    return {'original_round': before['number'], 'question': before['question'],
+            'before_answer': before['answer'], 'after_answer': after['answer'],
+            'before_review': before['review'], 'after_review': after['review'],
+            'dimensions': [{'dimension': k, 'before': before['review'][k], 'after': after['review'][k]}
+                           for k in ('clarity', 'correctness', 'depth')]}
+
+
 def available(task):
     turns = task['turns']
     if turns and turns[-1]['answer'] and not turns[-1]['review']:
         return ['evaluate_answer']
-    if task.get('end_requested') or len(turns) >= task['input']['rounds']:
+    if task.get('end_requested') or len(turns) >= round_limit(task):
         return ['finish']
     tools = ['ask_question']
     if task.get('searches', 0) < 3:
@@ -90,10 +125,47 @@ def report(task):
         raise ValueError('至少完成一题后才能生成反馈')
     for turn in reviewed:
         checked_review(turn['review'], turn['answer'])
-    return {'reviewed_rounds': len(reviewed), 'planned_rounds': task['input']['rounds'],
-            'early_end': len(reviewed) < task['input']['rounds'],
-            'practice': [{'round': t['number'], 'title': t['review']['practice_title'],
-                          'notes': t['review']['practice_notes']} for t in reviewed]}
+    strengths, gaps, practice = [], [], []
+    for t in reviewed:
+        r = t['review']
+        good = [k for k in ('clarity', 'correctness', 'depth') if r[k] == 'good']
+        weak = [k for k in ('clarity', 'correctness', 'depth') if r[k] != 'good']
+        evidence = [{'quote': f['quote'], 'comment': f['comment']} for f in r['findings']]
+        base = {'round': t['number'], 'topic': t['topic'] or '综合表达', 'question': t['question']}
+        if good:
+            strengths.append({**base, 'dimensions': good, 'evidence': evidence})
+        if weak:
+            gaps.append({**base, 'dimensions': weak, 'evidence': evidence, 'improvement': r['improvement']})
+        priority = 'high' if r['correctness'] == 'needs_work' else 'medium' if weak else 'advanced'
+        practice.append({'round': t['number'], 'title': r['practice_title'], 'notes': r['practice_notes'],
+                         'priority': priority, 'topic': base['topic']})
+    practice.sort(key=lambda p: {'high': 0, 'medium': 1, 'advanced': 2}[p['priority']])
+    return {'reviewed_rounds': len(reviewed), 'planned_rounds': round_limit(task),
+            'early_end': len(reviewed) < round_limit(task), 'strengths': strengths, 'gaps': gaps,
+            'practice': practice, 'comparison': comparison(task)}
+
+
+def retry(store, task, number):
+    if task['status'] not in ('completed', 'waiting_review', 'waiting_input', 'paused', 'failed', 'interrupted'):
+        raise ValueError('请等待当前处理完成后重答')
+    if any(key[0] == str(store.path.resolve()) for key in jobs.ACTIVE):
+        raise ValueError('当前账号还有 Agent 正在执行')
+    if not 1 <= number <= len(task['turns']):
+        raise ValueError('题目不存在')
+    baseline = json.loads(json.dumps(task['turns'][number - 1]))
+    if not baseline.get('review'):
+        raise ValueError('请先完成本题反馈')
+    checked_review(baseline['review'], baseline['answer'])
+    child = json.loads(json.dumps(task))
+    child.update(id=uuid4().hex, created_at=jobs.stamp(), updated_at=jobs.stamp(), status='waiting_input',
+                 turns=[{**baseline, 'number': 1, 'answer': '', 'review': None}],
+                 events=[], answers=[], calls=0, question=baseline['question'], error='',
+                 report=None, comparison=None, materials=None, verification=None, todo_ids=[], resume_id=None,
+                 consecutive_errors=0, end_requested=False, searches=3, next_preference='next',
+                 practice_only=True, practice_origin={'task_id': task['id'], 'turn': baseline})
+    jobs.event(child, 'retry', f'针对原面试第 {number} 题创建独立重答练习，原记录保留')
+    store.save(child)
+    return child
 
 
 async def run(store, identity):
@@ -240,7 +312,8 @@ def create(payload, job_task_id='', resume_id=''):
 
 def save_todos(task):
     checked = report(task)
-    ids = [todo_store.create(TodoInput(title=p['title'], notes=p['notes']), source='manual',
+    ids = [todo_store.create(TodoInput(title=p['title'], notes=p['notes'],
+                            priority={'high':'high', 'medium':'normal', 'advanced':'low'}[p['priority']]), source='manual',
                             source_id=f'interview-agent:{task["id"]}:{p["round"]}').id
            for p in checked['practice']]
     task['todo_ids'] = ids

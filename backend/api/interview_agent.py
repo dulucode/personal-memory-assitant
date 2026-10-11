@@ -28,9 +28,13 @@ class NextInput(BaseModel):
     mode: str = Field(pattern='^(next|follow_up)$', default='next')
 
 
+class RetryInput(BaseModel):
+    round: int = Field(ge=1, le=12)
+
+
 @router.get('/capabilities')
 async def capabilities():
-    return {'version': 2, 'review_gate': True, 'follow_up': True}
+    return {'version': 3, 'review_gate': True, 'follow_up': True, 'retry': True, 'summary': True}
 
 
 def get_task(identity):
@@ -38,7 +42,11 @@ def get_task(identity):
     task = store.get(identity)
     if not task or task.get('kind') != 'interview':
         raise HTTPException(404, '面试不存在')
-    return store, jobs.recovered(store, task)
+    task = jobs.recovered(store, task)
+    if task['status'] == 'completed':
+        task['report'] = agent.report(task)
+    task['comparison'] = agent.comparison(task)
+    return store, task
 
 
 def idle(store, task):
@@ -64,7 +72,8 @@ async def create(payload: CreateInput):
 async def list_tasks():
     store = jobs.TaskStore()
     rows = [jobs.recovered(store, t) for t in store.all() if t.get('kind') == 'interview']
-    return {'tasks': [{k: t[k] for k in ('id', 'input', 'status', 'created_at', 'error')} for t in rows]}
+    return {'tasks': [{**{k: t[k] for k in ('id', 'input', 'status', 'created_at', 'error')},
+                       'practice_only': bool(t.get('practice_only'))} for t in rows]}
 
 
 @router.get('/tasks/{identity}')
@@ -110,12 +119,21 @@ async def next_question(identity: str, payload: NextInput):
     idle(store, task)
     if task['status'] != 'waiting_review' or not task['turns'] or not task['turns'][-1].get('review'):
         raise HTTPException(409, '请先完成当前回答的反馈，再继续')
-    if payload.mode == 'follow_up' and len(task['turns']) >= task['input']['rounds']:
+    if payload.mode == 'follow_up' and len(task['turns']) >= agent.round_limit(task):
         raise HTTPException(409, '已达到题数上限，请生成总结或创建新面试')
     task['next_preference'] = payload.mode
     jobs.event(task, 'next', '用户选择针对本题追问' if payload.mode == 'follow_up' else '用户选择继续面试')
     agent.launch(store, task)
     return task
+
+
+@router.post('/tasks/{identity}/retry', status_code=201)
+async def retry(identity: str, payload: RetryInput):
+    store, task = get_task(identity)
+    try:
+        return agent.retry(store, task, payload.round)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from None
 
 
 @router.post('/tasks/{identity}/finish', status_code=202)

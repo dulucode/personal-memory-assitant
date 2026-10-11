@@ -168,6 +168,62 @@ class ExecutionTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(ValueError): store.restore([bad],'replace')
             self.assertEqual(store.get(row['id'])['turns'],restored['turns'])
 
+    async def test_retry_preserves_parent_and_evaluates_only_fixed_question(self):
+        store = jobs.TaskStore(); parent = task()
+        parent.update(status='completed',turns=[turn(1,True,True)])
+        store.save(parent); before = store.get(parent['id'])
+        child = agent.retry(store,parent,1)
+        self.assertEqual(store.get(parent['id']),before)
+        self.assertNotEqual(child['id'],parent['id'])
+        self.assertEqual(child['turns'][0]['question'],parent['turns'][0]['question'])
+        self.assertEqual(child['turns'][0]['answer'],'')
+        self.assertEqual(agent.round_limit(child),1)
+        improved = '我会列出空值、非法类型和超限输入，分别断言返回码并核对异常日志。'
+        child['turns'][0]['answer'] = improved; child['status'] = 'running'
+        new_review = review(improved); new_review.update(correctness='good',depth='good')
+        child, _ = await self.run_outputs(child,[decision('evaluate_answer'),json.dumps(new_review)])
+        self.assertEqual(child['status'],'waiting_review')
+        comparison = agent.comparison(child)
+        self.assertEqual(comparison['before_answer'],ANSWER)
+        self.assertEqual(comparison['after_answer'],improved)
+        self.assertEqual(comparison['dimensions'][1],{'dimension':'correctness','before':'partial','after':'good'})
+        self.assertEqual(agent.available(child),['finish'])
+        child['status'] = 'running'
+        child, _ = await self.run_outputs(child,[decision('finish')])
+        self.assertEqual(child['report']['planned_rounds'],1)
+        self.assertFalse(child['report']['early_end'])
+        self.assertEqual(store.get(parent['id']),before)
+
+    async def test_summary_priorities_link_to_checked_answers(self):
+        row = task(); row['turns'] = [turn(i,True,True) for i in range(1,4)]
+        row['turns'][0]['review'].update(clarity='good',correctness='good',depth='good')
+        row['turns'][2]['review']['correctness'] = 'needs_work'
+        result = agent.report(row)
+        self.assertEqual([p['round'] for p in result['practice']],[3,2,1])
+        self.assertEqual([p['priority'] for p in result['practice']],['high','medium','advanced'])
+        self.assertEqual(result['gaps'][0]['round'],2)
+        with account_scope('summary-priorities'):
+            ids = agent.save_todos(row)
+            saved = {t.id: t.priority for t in agent.todo_store.list('all')}
+            self.assertEqual([saved[i] for i in ids],['high','normal','low'])
+        for entry in result['strengths'] + result['gaps']:
+            for evidence in entry['evidence']:
+                self.assertIn(evidence['quote'],row['turns'][entry['round']-1]['answer'])
+        row['turns'][1]['review']['findings'][0]['quote']='虚构的回答依据'
+        with self.assertRaises(ValueError): agent.report(row)
+
+    async def test_practice_backup_checks_baseline_and_fixed_question(self):
+        parent = task(); parent.update(status='waiting_review',turns=[turn(1,True,True)])
+        store = jobs.TaskStore(); store.save(parent)
+        child = agent.retry(store,parent,1)
+        restored = jobs.prepare_restore([child])[0]
+        self.assertEqual(restored['practice_origin']['turn']['answer'],ANSWER)
+        self.assertEqual(restored['status'],'interrupted')
+        bad = copy.deepcopy(child); bad['practice_origin']['turn']['review']['findings'][0]['quote']='错误原文'
+        with self.assertRaises(ValueError): jobs.prepare_restore([bad])
+        bad = copy.deepcopy(child); bad['turns'][0]['question']='擅自修改的题目？'
+        with self.assertRaises(ValueError): jobs.prepare_restore([bad])
+
 
 class EndpointTests(unittest.TestCase):
     def setUp(self):
@@ -260,6 +316,24 @@ class EndpointTests(unittest.TestCase):
             result = self.client.post(base+'/continue',json={})
         self.assertEqual(result.json()['status'],'waiting_review')
         launch.assert_not_called()
+
+    def test_retry_endpoint_is_local_isolated_and_gated(self):
+        identity = self.register('InterviewRetry'); row = task()
+        row.update(status='completed',turns=[turn(1,True,True)])
+        base = self.seed(identity,row)
+        with patch.object(agent.llm_client,'chat') as model:
+            response = self.client.post(base+'/retry',json={'round':1})
+            self.assertEqual(response.status_code,201)
+            model.assert_not_called()
+        child = response.json()
+        self.assertEqual(child['status'],'waiting_input')
+        self.assertTrue(child['practice_only'])
+        self.assertEqual(self.client.post(base+'/retry',json={'round':2}).status_code,409)
+        old = self.client.get(base).json()
+        self.assertEqual(old['turns'][0]['answer'],ANSWER)
+        self.assertIn('strengths',old['report'])
+        self.register('InterviewRetryOther')
+        self.assertEqual(self.client.get('/api/interview-agent/tasks/'+child['id']).status_code,404)
 
 
 if __name__ == '__main__': unittest.main()

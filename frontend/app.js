@@ -8,7 +8,7 @@ import { initLibrary, refreshLibrary, refreshStats } from './components/memory-b
 import { initEntryForm } from './components/memory-form.js';
 import { initDrawer } from './components/memory-detail.js';
 import { initImporter } from './components/importer.js';
-import { initSettings, loadSettingsView } from './components/settings.js?v=pm47';
+import { initSettings, loadSettingsView } from './components/settings.js?v=pm48';
 import { toast } from './components/ui.js';
 import { initThreeBg } from "./components/three-bg.js";
 import { initTodos, refreshTodos } from './components/todos.js';
@@ -17,8 +17,8 @@ import { initAihot, loadAihot } from './components/aihot.js';
 import { initStats, loadStats } from './components/stats.js';
 import { initResumeView, loadResumeView } from './components/resume.js';
 import { initPptView, loadPptView } from './components/ppt.js?v=pm42';
-import { initJobAgent, loadJobAgent } from './components/job-agent.js?v=pm47';
-import { initInterviewAgent, loadInterviewAgent } from './components/interview-agent.js?v=pm47';
+import { initJobAgent, loadJobAgent } from './components/job-agent.js?v=pm48';
+import { initInterviewAgent, loadInterviewAgent } from './components/interview-agent.js?v=pm48';
 
 import { initAccountGate, initBackupAccounts } from './components/accounts.js?v=pm42';
 await initAccountGate();

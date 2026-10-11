@@ -88,9 +88,12 @@ def prepare_restore(rows):
         if row.get('kind') not in (None, 'interview'):
             raise ValueError('未知 Agent 类型')
         if row.get('kind') == 'interview':
-            from .interview_agent import InterviewInput, validate_turns
+            from .interview_agent import InterviewInput, validate_turns, validate_practice
             row['input'] = InterviewInput.model_validate(row['input']).model_dump()
             validate_turns(row.get('turns'))
+            if 'practice_only' in row and type(row['practice_only']) is not bool:
+                raise ValueError('重答任务类型无效')
+            validate_practice(row)
             if type(row.get('searches')) is not int or not 0 <= row['searches'] <= 3:
                 raise ValueError('面试检索次数无效')
             row.update(report=None, end_requested=False)
