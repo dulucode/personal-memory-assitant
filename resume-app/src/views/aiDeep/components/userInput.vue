@@ -5,6 +5,7 @@ import { CarryOutOutlined, FolderOpenOutlined, FileTextOutlined, CopyOutlined } 
 import { useResumeStore } from "../../../store";
 import { toRef } from "vue";
 const resume = toRef(useResumeStore());
+const embedded = window.parent !== window;
 
 interface ExperienceOption {
   label: string;
@@ -20,6 +21,10 @@ const experienceOptions = computed<ExperienceOption[]>(() => [
     label: '工作：' + item.company,
     value: '公司名称：' + item.company + '\n职位：' + item.position + '\n工作内容：' + item.description,
   })),
+  ...resume.value.customSections.flatMap(section => section.items.filter(item => item.title.trim()).map(item => ({
+    label: section.title + '：' + item.title,
+    value: '经历名称：' + item.title + '\n时间：' + item.date + '\n经历描述：' + item.description,
+  }))),
 ]);
 const selectedExperience = ref<string>();
 watch(experienceOptions, options => {
@@ -45,7 +50,7 @@ const copyText = async (value: string | undefined) => {
       <div class="input-header"><CarryOutOutlined class="field-icon" /><label for="deep-jd">岗位 JD</label><span class="field-note">（岗位要求）</span>
         <button type="button" class="copy-button" aria-label="复制岗位要求" title="复制岗位要求" :disabled="!jd?.trim()" @click="copyText(jd)"><CopyOutlined /></button>
       </div>
-      <a-textarea id="deep-jd" v-model:value="jd" placeholder="请输入岗位 JD…" class="custom-textarea" />
+      <a-textarea id="deep-jd" v-model:value="jd" :readonly="embedded" :placeholder="embedded ? '岗位要求在工作台中统一填写' : '请输入岗位 JD…'" class="custom-textarea" />
     </div>
     <!-- 选项框-用户可以选择一段经历来进行问答 -->
     <div class="select-section">

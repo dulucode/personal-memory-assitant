@@ -85,8 +85,14 @@ def prepare_restore(rows):
         if not isinstance(row, dict) or not re.fullmatch(r'[a-f0-9]{32}', str(row.get('id', ''))) or row['id'] in seen:
             raise ValueError('Agent 任务 ID 无效或重复')
         seen.add(row['id'])
-        if row.get('kind') not in (None, 'interview', 'conversation'):
+        if row.get('kind') not in (None, 'interview', 'conversation', 'career'):
             raise ValueError('未知 Agent 类型')
+        if row.get('kind') == 'career':
+            from .career import restore as restore_career
+            datetime.fromisoformat(row['created_at'])
+            datetime.fromisoformat(row['updated_at'])
+            prepared.append(restore_career(row))
+            continue
         if row.get('kind') == 'conversation':
             from .conversation_agent import prepare_restore as restore_conversation
             row = restore_conversation(row)
@@ -109,7 +115,7 @@ def prepare_restore(rows):
         if len(row['sources']) > 100 or sum(len(s['text']) for s in row['sources'].values()) > 100000:
             raise ValueError('Agent 来源材料过大')
         for sid, source in row['sources'].items():
-            categories=('info','project','work','skill','honor','other') if row.get('kind')=='conversation' else ('info','project','work','skill','honor')
+            categories=('info','project','work','skill','honor','other')
             if not isinstance(source, dict) or source.get('id') != sid or source.get('category') not in categories:
                 raise ValueError('Agent 来源材料格式无效')
             for key in ('title','text','event_time'):

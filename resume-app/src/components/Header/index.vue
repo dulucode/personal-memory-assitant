@@ -3,16 +3,16 @@
     <!-- 多简历切换器：与导航同视觉家族 -->
     <a-dropdown :trigger="['click']" @openChange="refreshSwitcher">
       <button type="button" class="resume-switcher" title="切换 / 管理简历">
-        📄 <span class="sw-name">{{ resumeMeta.currentName }}</span>
+        📄 <span class="sw-name">{{ embedded ? '管理版本' : resumeMeta.currentName }}</span>
         <down-outlined class="sw-arrow" />
       </button>
       <template #overlay>
         <a-menu>
-          <a-menu-item v-for="r in resumeMeta.list" :key="r.id" @click="resumeMeta.switchTo(r.id).catch(() => {})">
+          <a-menu-item v-for="r in (embedded ? [] : resumeMeta.list)" :key="r.id" @click="resumeMeta.switchTo(r.id).catch(() => {})">
             <span class="mi-name">{{ r.name }}</span>
             <check-outlined v-if="r.id === resumeMeta.currentId" class="mi-check" />
           </a-menu-item>
-          <a-menu-divider />
+          <a-menu-divider v-if="!embedded" />
           <a-menu-item @click="openCreate">➕ 新建简历</a-menu-item>
           <a-menu-item @click="openRename">✏️ 重命名当前简历</a-menu-item>
           <a-menu-item danger :disabled="resumeMeta.list.length <= 1" @click="openDelete">🗑 删除当前简历</a-menu-item>
@@ -32,11 +32,11 @@
           </router-link></li>
         <li><router-link to="/aiDeep">
             <SvgIcon iconName="ai" />
-            AI深度交流
+            经历深挖
           </router-link></li>
       </ul>
     </nav>
-    <div class="draft-box" ref="draftBtn">
+    <div v-if="!embedded" class="draft-box" ref="draftBtn">
       <a-button type="primary" class="draft-btn" @click="onDraftConfirm">🪪 按岗位生成简历</a-button>
     </div>
   </header>
@@ -73,6 +73,10 @@ import type { TourProps } from 'ant-design-vue';
 
 const store = useResumeStore();
 const resumeMeta = useResumeMeta();
+const embedded = window.parent !== window;
+function changed(action: string, jobId = (window as any).pmCareerJobId || '') {
+  if (embedded) window.parent.postMessage({type: 'pm:resume-mutated', action, resumeId: resumeMeta.currentId, jobId}, location.origin);
+}
 async function refreshSwitcher(open: boolean) {
   if (!open) return;
   try { await resumeMeta.refreshList(); }
@@ -101,7 +105,9 @@ async function doCreate() {
   const name = createName.value.trim();
   if (!name) { message.warning('请填写简历名称'); return; }
   try {
+    const jobId = (window as any).pmCareerJobId || '';
     await resumeMeta.createResume(name);
+    changed('created', jobId);
     createOpen.value = false;
     message.success(`已创建「${name}」并切换`);
   } catch (e) {
@@ -118,6 +124,7 @@ async function doRename() {
   if (!name) { message.warning('请填写简历名称'); return; }
   try {
     await resumeMeta.renameResume(resumeMeta.currentId, name);
+    changed('renamed');
     renameOpen.value = false;
     message.success('已重命名');
   } catch (e) {
@@ -130,6 +137,7 @@ async function doDelete() {
   try {
     const name = resumeMeta.currentName;
     await resumeMeta.removeResume(resumeMeta.currentId);
+    changed('deleted');
     deleteOpen.value = false;
     message.success(`已删除「${name}」`);
   } catch (e: any) {

@@ -8,6 +8,7 @@ import { InfoCircleFilled, SearchOutlined, CommentOutlined, SendOutlined, BulbFi
 import { message as notice } from 'ant-design-vue';
 import catNotes from '../../../assets/imgs/ai-deep/cat-notes.png';
 import catCloud from '../../../assets/imgs/ai-deep/cat-cloud.png';
+import { getCurrentResumeId } from '../../../store/currentResume';
 
 
 const jd = inject<Ref<string>>("jd", ref(""));
@@ -29,6 +30,10 @@ const messages = ref<DialogueHistory>([])
 //用户选择扩展还是模拟面试
 const choose = (isExtend: boolean) => {
   if (isLoading.value) return;
+  if (!isExtend && window.parent !== window) {
+    window.parent.postMessage({type: 'pm:career-action', action: 'interview', resumeId: getCurrentResumeId()}, location.origin);
+    return;
+  }
   if (!resumeProject.value.trim()) {
     notice.warning('请先在右侧填写或选择一段经历，再开始交流。');
     return;
@@ -169,7 +174,7 @@ const restart = () => {
       <!-- 让用户选择是经历扩展还是模拟面试 -->
       <a-space wrap class="button-group" v-if="userChoose === undefined || userChoose === null" id="ai-choose-content">
         <a-button class="mode-button mode-primary" type="primary" @click="choose(true)"><SearchOutlined />经历深挖</a-button>
-        <a-button class="mode-button mode-secondary" @click="choose(false)"><CommentOutlined />模拟面试</a-button>
+        <a-button class="mode-button mode-secondary" @click="choose(false)"><CommentOutlined />前往工作台面试</a-button>
       </a-space>
       <div v-else class="active-mode"><span class="mode-dot"></span>{{ userChoose ? '经历深挖' : '模拟面试' }}<span>逐步提问，一起完善表达</span><button type="button" class="tour-button" :disabled="isLoading" @click="restart">重新开始</button></div>
       <div v-if="userChoose === undefined || userChoose === null" class="chat-welcome">

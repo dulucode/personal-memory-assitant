@@ -24,7 +24,7 @@ class ContinueInput(BaseModel):
 def get_task(identity):
     store = agent.TaskStore()
     task = agent.recovered(store, store.get(identity))
-    if not task or task.get('kind') in ('interview','conversation'):
+    if not task or task.get('kind') is not None:
         raise HTTPException(404, '任务不存在')
     return store, task
 
@@ -43,7 +43,7 @@ async def create(payload: agent.AgentInput):
 @router.get('/tasks')
 async def list_tasks():
     store = agent.TaskStore()
-    tasks = [agent.recovered(store, task) for task in store.all() if task.get('kind') not in ('interview','conversation')]
+    tasks = [agent.recovered(store, task) for task in store.all() if task.get('kind') is None]
     return {'tasks': [{k: t[k] for k in ('id', 'input', 'status', 'created_at', 'updated_at', 'error', 'resume_id', 'todo_ids')} for t in tasks]}
 
 

@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;700;800&family=Manrope:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/styles.css?v=pm52">
+  <link rel="stylesheet" href="/static/styles.css?v=pm53">
   <!-- ThreeUI 官方组件样式（CloudField 3D 背景） -->
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@designcodeio/threeui@1.2.0/lib-dist/style.css" media="print" onload="this.media='all'">
 </head>
@@ -55,9 +55,7 @@
         <button type="button" class="side-item" data-view="stats"><img class="nav-ico" src="/static/assets/icons/stats.svg" alt=""><span>统计</span></button>
         <button type="button" class="side-item" data-view="aihot"><img class="nav-ico" src="/static/assets/icons/flame.svg" alt=""><span>AI 热点</span></button>
         <button type="button" class="side-item" data-view="import"><img class="nav-ico" src="/static/assets/icons/import.svg" alt=""><span>导入</span></button>
-        <button type="button" class="side-item" data-view="resume"><img class="nav-ico" src="/static/assets/icons/resume.svg" alt=""><span>AI 简历</span></button>
-        <button type="button" class="side-item" data-view="agent"><img class="nav-ico" src="/static/assets/icons/tasks.svg" alt=""><span>求职 Agent</span></button>
-        <button type="button" class="side-item" data-view="interview"><img class="nav-ico" src="/static/assets/icons/chat.svg" alt=""><span>模拟面试</span></button>
+        <button type="button" class="side-item" data-view="career"><img class="nav-ico" src="/static/assets/icons/resume.svg" alt=""><span>求职工作台</span></button>
         <button type="button" class="side-item" data-view="skills"><img class="nav-ico" src="/static/assets/icons/gear.svg" alt=""><span>Skill 管理</span></button>
         <button type="button" class="side-item" data-view="ppt"><img class="nav-ico" src="/static/assets/icons/cap.svg" alt=""><span>学术PPT</span></button>
         <span class="side-sep" aria-hidden="true"></span>
@@ -512,48 +510,29 @@
       </div>
     </section>
 
-    <!-- ── 视图：AI 简历（resume-app Vue 子应用，首次切换时加载） ── -->
-    <section id="view-agent" class="view" hidden>
-      <div class="agent-workspace">
-        <aside class="agent-sidebar">
-          <form id="agent-form" class="agent-card">
-            <span class="agent-eyebrow">PERSONAL MEMORY AGENT</span><h2>准备下一份申请</h2>
-            <p>结合你的真实经历，分析岗位、整理简历素材与面试计划。</p>
-            <label>岗位名称<input name="title" maxlength="100" required placeholder="例如：Python 后端工程师"></label>
-            <label>岗位要求<textarea id="agent-jd" name="jd" rows="9" minlength="20" maxlength="16000" required placeholder="粘贴岗位职责、必备技能和加分条件"></textarea></label>
-            <label class="agent-file-label">或从岗位文档提取文字<input id="agent-jd-file" type="file" accept=".txt,.md,.docx,.pdf"></label>
-            <label>准备目标<input name="goal" maxlength="1000" value="准备岗位简历、匹配分析和一周面试计划"></label>
-            <label>简历方向<select name="direction"><option value="ai-app">AI 应用 / 后端工程</option><option value="algorithm">算法工程</option></select></label>
-            <button id="agent-start" class="sb-btn primary" type="submit">开始准备</button>
-            <small>任务和资料保存在本机；岗位与相关记忆会发送给你配置的模型。关闭窗口后，本机后台仍运行时任务可继续。</small>
-          </form>
-          <div class="agent-card"><div class="agent-section-heading"><h3>申请任务</h3><button id="agent-refresh" class="sb-btn" type="button">刷新</button></div><div id="agent-history"></div></div>
-        </aside>
-        <div id="agent-detail" class="agent-card agent-detail" aria-live="polite"><div class="agent-empty"><h2>从一个真实岗位开始</h2><p>Agent 会检索记忆、生成材料、核对引文，并在需要时向你询问。</p><p>完成后可以保存独立简历、添加准备待办和下载执行记录。</p></div></div>
-      </div>
-    </section>
-    <section id="view-interview" class="view" hidden>
-      <div class="agent-workspace">
-        <aside class="agent-sidebar">
-          <form id="interview-form" class="agent-card">
-            <span class="agent-eyebrow">INTERVIEW AGENT</span><h2>开始一场模拟面试</h2>
-            <div id="interview-backend-notice" class="agent-notice" role="status" hidden><p id="interview-backend-message">正在检查面试后台…</p><button id="interview-backend-retry" class="sb-btn" type="button">重新检查后台</button></div>
-            <p>结合岗位和经历逐题追问，根据回答调整后续问题。</p>
-            <label>岗位来源<select id="interview-job" name="job_task_id"><option value="">手动填写岗位</option></select></label>
-            <div id="interview-manual">
-              <label>岗位名称<input id="interview-title" name="title" maxlength="100" required placeholder="例如：Agent 开发实习生"></label>
-              <label>岗位要求<textarea id="interview-jd" name="jd" rows="6" minlength="20" maxlength="16000" required placeholder="填写岗位职责与技能要求"></textarea></label>
+    <!-- ── 求职工作台：岗位共享，四分区；简历子应用懒加载 ── -->
+    <section id="view-career" class="view" hidden>
+      <div class="career-shell">
+        <header class="career-masthead"><div><span class="agent-eyebrow">YOUR NEXT CHAPTER</span><h1>求职工作台</h1><p>围绕一个岗位，整理经历、打磨简历、练习面试。</p></div><div class="agent-actions"><button id="career-refresh" class="sb-btn">刷新</button><button id="career-new" class="sb-btn primary">＋ 新建岗位</button></div></header>
+        <div id="career-notice" class="agent-notice" role="status" hidden></div>
+        <div class="career-body">
+          <aside class="career-rail"><div class="career-rail-heading"><strong>我的岗位</strong><span id="career-job-count"></span></div><div id="career-job-list"></div><details class="career-library"><summary>未关联的历史简历 <span id="career-unlinked-count"></span></summary><div id="career-unlinked-list"></div></details><p class="agent-caption">资料与记录保存在本机；使用 AI 时，岗位和相关经历会发送给已配置的模型。</p></aside>
+          <div class="career-main">
+            <header id="career-context" class="career-context"></header>
+            <nav class="career-tabs" aria-label="求职工作台分区"><button data-career-tab="overview" class="active">总览</button><button data-career-tab="analysis">岗位分析</button><button data-career-tab="resume">简历</button><button data-career-tab="interview">面试</button></nav>
+            <div class="career-content">
+              <section id="career-pane-overview" class="career-pane"><div id="career-overview"></div></section>
+              <section id="career-pane-analysis" class="career-pane" hidden><div class="agent-card"><div class="agent-section-heading"><h2>岗位与素材，一次核对</h2><button class="sb-btn" data-career-action="edit">编辑岗位要求</button></div><details><summary>查看本岗位职责</summary><pre id="career-jd-preview"></pre></details><label>加入已有简历素材（可选）<select id="career-analysis-resume"></select></label><div class="agent-actions career-actions"><button id="career-analyze" class="sb-btn primary">分析岗位与素材</button><button id="career-research" class="sb-btn" hidden>不补充，调查岗位要求</button></div><div id="career-role-review"></div></div>
+                <details class="career-advanced agent-card"><summary>深入准备与执行记录</summary><p class="agent-caption">需要自动检索、补问经历和生成一周计划时，从这里继续。</p><button id="career-prepare" class="sb-btn">开始深入准备</button><div class="career-record-layout"><aside><div class="agent-section-heading"><h3>准备记录</h3><button id="agent-refresh" class="sb-btn">刷新</button></div><div id="agent-history"></div></aside><div id="agent-detail" class="agent-card agent-detail"><p class="agent-caption">暂无准备记录，可以直接制作简历或开始面试。</p></div></div></details>
+              </section>
+              <section id="career-pane-resume" class="career-pane career-resume-pane" hidden><div class="career-resume-toolbar"><label>简历版本<select id="career-resume-version" aria-label="简历版本"></select></label><button id="career-resume-generate" class="sb-btn primary">制作岗位版</button><button id="career-resume-clone" class="sb-btn">复制为新版本</button><span class="agent-caption">编辑自动保存；导出、排版与经历深挖在下方。</span></div><div id="career-resume-empty" class="agent-empty" hidden><h2>本岗位还没有简历版本</h2><p>可以先新建空白简历手工编辑，或到岗位分析中生成相关经历；历史简历也能从左侧关联。</p><button id="career-resume-blank" class="sb-btn primary">新建空白简历</button></div><div class="view-resume-wrap"><iframe id="resume-frame" class="resume-frame" title="求职工作台 · 简历编辑" data-src="/resume/" loading="lazy"></iframe></div></section>
+              <section id="career-pane-interview" class="career-pane" hidden><div class="agent-card career-interview-controls"><div><h2>为这个岗位练一次</h2><p class="agent-caption">自动复用岗位与经历；每题反馈后由你决定是否继续。</p></div><label>参考版本<select id="interview-resume"></select></label><label>题数<select id="career-rounds"><option value="3">3 题 · 快速练习</option><option value="5" selected>5 题 · 标准练习</option><option value="8">8 题 · 深入练习</option><option value="12">12 题 · 完整练习</option></select></label><button id="interview-start" class="sb-btn primary">开始面试</button></div><div id="interview-backend-notice" class="agent-notice" role="status" hidden><p id="interview-backend-message"></p><button id="interview-backend-retry" class="sb-btn">重新检查后台</button></div><div class="career-record-layout"><aside class="agent-card"><div class="agent-section-heading"><h3>本岗位面试</h3><button id="interview-refresh" class="sb-btn">刷新</button></div><div id="interview-history"></div></aside><div id="interview-detail" class="agent-card agent-detail"><div class="agent-empty"><h2>把经历讲清楚，把思路讲深入</h2><p>选择参考版本开始练习，或打开历史面试继续。</p></div></div></div><div id="career-feedback" class="agent-card" hidden></div></section>
             </div>
-            <label>参考简历（可选）<select id="interview-resume" name="resume_id"><option value="">不选简历，使用岗位和相关记忆</option></select></label>
-            <label>面试题数<select name="rounds"><option value="3">3 题 · 快速练习</option><option value="5" selected>5 题 · 标准练习</option><option value="8">8 题 · 深入练习</option><option value="12">12 题 · 完整练习</option></select></label>
-            <button id="interview-start" class="sb-btn primary" type="submit">开始面试</button>
-            <small>面试记录保存在本机；岗位、相关经历和回答会发送给你配置的模型。反馈是练习建议，回答不会自动写入个人记忆。</small>
-          </form>
-          <div class="agent-card"><div class="agent-section-heading"><h3>面试记录</h3><button id="interview-refresh" class="sb-btn" type="button">刷新</button></div><div id="interview-history"></div></div>
-        </aside>
-        <div id="interview-detail" class="agent-card agent-detail" aria-live="polite"><div class="agent-empty"><h2>把经历讲清楚，把技术讲深入</h2><p>每次回答一个问题，面试官会结合你的回答继续追问。</p><p>结束后查看逐题反馈，并将练习计划加入待办。</p></div></div>
+          </div>
+        </div>
       </div>
     </section>
+    <dialog id="career-job-dialog" class="resume-role-dialog agent-card"><form id="career-job-form"><span class="agent-eyebrow">ONE ROLE, ONE WORKSPACE</span><h2 id="career-dialog-title">新建岗位</h2><label>具体岗位名称<input name="title" maxlength="100" required placeholder="例如：智科学院实验室助管"></label><label>岗位职责与要求<textarea name="jd" rows="7" maxlength="16000" placeholder="粘贴招聘通知；暂时不补充时，可以保存后选择公开调查"></textarea></label><label>从岗位文档提取文字<input id="career-jd-file" type="file" accept=".txt,.md,.docx,.pdf"></label><label>技术项目整理偏好<select name="direction"><option value="ai-app">AI 应用 / 后端工程</option><option value="algorithm">算法工程</option></select></label><label>准备目标<input name="goal" maxlength="1000" value="准备岗位简历、匹配分析和一周面试计划"></label><p class="agent-caption">学生工作、管理岗位可独立制作简历；技术偏好仅用于实际采用的技术项目。</p><div class="agent-actions"><button class="sb-btn primary" type="submit">保存岗位</button><button id="career-dialog-cancel" class="sb-btn" type="button">取消</button></div><p id="career-dialog-error" role="status" hidden></p></form></dialog>
     <section id="view-skills" class="view" hidden>
       <div class="agent-workspace">
         <aside class="agent-sidebar"><div class="agent-card"><h2>项目 Skill</h2><p id="skills-directory" class="agent-caption"></p><div class="agent-actions"><button id="skill-new" class="sb-btn primary">新建</button><button id="skill-refresh" class="sb-btn">刷新</button></div><div id="skill-list"></div></div>
@@ -561,12 +540,6 @@
         <div class="agent-card agent-detail"><form id="skill-form" class="agent-answer"><h2>编辑 Skill</h2><label>名称<input id="skill-name" maxlength="64" pattern="[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}" required></label><label>SKILL.md<textarea id="skill-instructions" rows="15" maxlength="30000" required></textarea></label><label><input id="skill-enabled" type="checkbox" checked>启用</label><div class="agent-actions"><button type="submit" class="sb-btn primary">保存 Skill</button><button type="button" id="skill-delete" class="sb-btn">删除</button><a id="skill-export" class="sb-btn" download hidden>导出技能包</a></div></form>
           <details class="agent-sources"><summary>参考文件与脚本</summary><label>已有文件<select id="skill-files"></select></label><label>文件相对路径<input id="skill-file-path" placeholder="scripts/main.py 或 references/guide.md"></label><label>UTF-8 文本内容<textarea id="skill-file-content" rows="12"></textarea></label><button id="skill-file-save" class="sb-btn">保存文件</button></details>
           <p class="agent-caption">回到对话输入 / 选择技能；“完全访问”允许技能脚本使用本机用户权限联网、安装依赖及访问项目之外的文件，默认“需要批准”。简历草稿与PPT大纲始终先确认。</p></div>
-      </div>
-    </section>
-    <section id="view-resume" class="view" hidden>
-      <div class="view-resume-wrap">
-        <iframe id="resume-frame" class="resume-frame" title="AI 简历"
-                data-src="/resume/" loading="lazy"></iframe>
       </div>
     </section>
 
@@ -793,6 +766,6 @@
     }
   }
   </script>
-  <script type="module" src="/static/app.js?v=pm52"></script>
+  <script type="module" src="/static/app.js?v=pm53"></script>
 </body>
 </html>

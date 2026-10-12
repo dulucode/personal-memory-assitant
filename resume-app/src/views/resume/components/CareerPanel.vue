@@ -11,7 +11,7 @@
       <a-checkbox :checked="store.resumeSetting.singleShowAvatar !== false" @update:checked="setAvatarVisible">显示右上角头像</a-checkbox>
       <small>头像在「个人信息」中上传；强调色用于项目名称、章节线条和页边装饰。</small>
     </div>
-    <details><summary>岗位职责与要求</summary><a-textarea v-model:value="store.career.jd" :maxlength="16000" :auto-size="{ minRows: 3, maxRows: 6 }" placeholder="粘贴具体岗位职责；岗位版本按职责筛选所有经历板块" aria-label="岗位要求" /></details>
+    <details v-if="!embedded"><summary>岗位职责与要求</summary><a-textarea v-model:value="store.career.jd" :maxlength="16000" :auto-size="{ minRows: 3, maxRows: 6 }" placeholder="粘贴具体岗位职责；岗位版本按职责筛选所有经历板块" aria-label="岗位要求" /></details>
     <div class="career-actions"><a-button @click="openMaterials">分析岗位并选择素材</a-button><a-button v-if="store.projects.length" :loading="ranking" @click="rank">调整技术项目排序</a-button></div>
     <p class="career-help">内容以具体岗位职责为准；学生工作与实验室管理可独立展示，不要求填写技术项目。单页模式优先控制篇幅，内容超页时可调整板块或改用多页。</p>
     <p v-for="gap in store.career.gaps || []" :key="gap" class="career-help">待补充：{{ gap }}</p>
@@ -28,6 +28,7 @@ import { getCurrentResumeId } from '../../../store/currentResume';
 import { resumeForOutput } from '../../../utils/projectStructure';
 import { singleAccent } from '../../../utils/singleAppearance';
 const store = useResumeStore();
+const embedded = window.parent !== window;
 const output = computed(() => resumeForOutput(store.$state));
 const colors = [{ name: '深蓝', value: '#1F4E79' }, { name: '墨绿', value: '#23645A' }, { name: '石墨', value: '#46556B' }];
 const accent = computed(() => singleAccent(store.resumeSetting.singleAccent));

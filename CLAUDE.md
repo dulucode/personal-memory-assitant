@@ -5,6 +5,8 @@
 
 ## 当前交接入口（2026-10-12）
 
+- **求职工作台整合**：HANDOFF §60及[工作台说明](docs/CAREER_WORKSPACE.md)；三侧栏入口合并为总览/岗位分析/简历/面试，岗位一次填写、一次素材确认，历史按来源ID/唯一完整JD关联，空白/复制/反馈版本，统一计划待办；对话/Skill旧结果定位兼容。工作台kind=career在原SQLite并纳入agents备份，恢复须重新分析；主缓存pm53。379项后端检查378通过1权限跳过，26项隔离浏览器通过；真实8000仍无career接口需手动重启，安装包未更新。
+
 - **岗位简历筛选**：HANDOFF §59及[按岗位制作简历](docs/RESUME_ROLES.md)；AI简历、对话、求职Agent统一先分析素材并确认取舍，再保存独立岗位版。管理经历不套技术指标，other类素材可用；公开调查无匹配则要求补通知，不能假称官方JD。对话capabilities version3，主缓存pm52；360项后端检查359通过1权限跳过，15项隔离浏览器通过，真实8000尚无role_selection需要手动重启。
 
 - **对话热点与通知待办**：HANDOFF §58及[对话Agent说明](docs/CONVERSATION_AGENT.md)；query_ai_news/create_todos，普通对话同样支持，批量原子保存、批准前编辑、阶段期限不编造日期。capabilities version2，缓存pm51；真实后台若仍version1需手动重启，不能把静态前端更新当作后台已加载。

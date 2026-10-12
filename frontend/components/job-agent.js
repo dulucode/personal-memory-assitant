@@ -1,5 +1,4 @@
 import { esc, toast } from './ui.js';
-import { showRoleReview } from './resume-role-review.js';
 
 const $ = id => document.getElementById(id);
 const statuses = {running:'执行中', completed:'材料已准备', waiting_input:'需要补充材料', failed:'执行失败', interrupted:'运行已中断', paused:'已暂停', cancelled:'已取消', created:'已创建'};
@@ -9,6 +8,7 @@ let selected = null;
 let timer = null;
 let busy = false;
 let sequence = 0;
+let allowed = [];
 
 async function api(path, body) {
   const response = await fetch('/api/job-agent' + path, body === undefined ? {} : {
@@ -47,7 +47,7 @@ function render(task) {
       ${task.pending_projects?.length ? `<details><summary>技术项目素材待补充 · ${task.pending_projects.length} 项</summary><p>仅当本岗位需要并选择纳入技术项目时，才需完善这些栏目；管理经历可以独立展示。</p>${task.pending_projects.map(p => `<article class="agent-point"><strong>${esc(p.title)}</strong>${lines(p.missing)}</article>`).join('')}</details>` : ''}
       <h3>面试练习</h3>${lines(materials.interview_questions)}
       <h3>一周准备计划</h3><p class="agent-caption">日期以任务创建当天为第 1 天；这些是准备建议，不代表已有经历。</p><div class="agent-plan">${materials.preparation.map(p => `<article><span>第 ${Number(p.day)} 天</span><strong>${esc(p.title)}</strong><p>${esc(p.notes)}</p></article>`).join('')}</div>
-      ${completed ? `<div class="agent-save"><button class="sb-btn primary" data-action="resume">${task.resume_id ? '简历已保存 · 制作新岗位版' : '选择素材并生成岗位简历'}</button><button class="sb-btn" data-action="todos">${task.todo_ids.length ? '待办已保存 · 再次核对' : '将计划加入待办'}</button><button class="sb-btn" data-action="interview">用此岗位模拟面试</button><p>先核对拟采用、补充和排除的素材，再保存独立简历；只需完善本岗位实际采用的经历。</p></div>` : ''}</div>` : ''}
+      ${completed ? `<div class="agent-save"><button class="sb-btn primary" data-action="resume">${task.resume_id ? '简历已保存 · 制作新岗位版' : '选择素材并生成岗位简历'}</button><button class="sb-btn" data-action="todos">${task.todo_ids.length ? '待办已保存 · 再次核对' : '将计划加入待办'}</button><button class="sb-btn" data-action="interview">用此岗位模拟面试</button><p>岗位分析中核对一次素材后即可保存独立简历；只需完善本岗位实际采用的经历。</p></div>` : ''}</div>` : ''}
     <details class="agent-sources"><summary>查看 ${Object.keys(task.sources).length} 条来源材料</summary>${Object.values(task.sources).map(s => `<article><h4>${esc(s.title)}</h4><pre>${esc(s.text)}</pre></article>`).join('')}</details>`;
   box.querySelectorAll('[data-action]').forEach(button => { button.disabled = busy; });
   $('agent-answer-form')?.addEventListener('submit', async event => {
@@ -81,65 +81,28 @@ async function refreshDetail() {
 
 async function refreshList() {
   const data = await api('/tasks');
+  data.tasks = data.tasks.filter(t => allowed.includes(t.id));
   $('agent-history').innerHTML = data.tasks.length ? data.tasks.map(t => `<button type="button" class="agent-history-item ${selected === t.id ? 'selected' : ''}" data-task="${esc(t.id)}"><strong>${esc(t.input.title)}</strong><span>${esc(statuses[t.status] || t.status)}</span><small>${esc(t.created_at.slice(0, 16).replace('T', ' '))}</small></button>`).join('') : '<p class="agent-caption">创建第一个申请任务，执行记录会保存在这台电脑。</p>';
   return data.tasks;
 }
 
 async function action(name, payload = {}) {
   if (busy || !selected) return;
+  if (name === 'resume') { window.dispatchEvent(new CustomEvent('career-request-analysis', {detail:{id:selected}})); return; }
   if (name === 'interview') { window.dispatchEvent(new CustomEvent('start-job-interview', {detail:{id:selected}})); return; }
   busy = true;
   const id = selected;
   $('agent-detail').querySelectorAll('button').forEach(button => { button.disabled = true; });
   try {
-    if (name === 'resume') {
-      let plan;
-      try { plan = await api(`/tasks/${encodeURIComponent(id)}/resume-plan`, {}); }
-      catch (error) { throw new Error(error.message === 'Not Found' ? '后台尚未加载岗位筛选功能，请重启后台后刷新' : error.message); }
-      const selection = await showRoleReview(plan);
-      if (!selection) return;
-      payload = {plan_id:plan.id,...selection};
-    }
     const result = await api(`/tasks/${encodeURIComponent(id)}/${name}`, payload);
-    if (name === 'resume') {
-      if (!result.resume_id) throw new Error('保存结果缺少简历编号，请刷新任务后重试');
-      toast('岗位独立简历已保存，正在打开', 'ok');
-      window.dispatchEvent(new CustomEvent('open-agent-tool', { detail: { view: 'resume', id: result.resume_id } }));
-    }
     if (name === 'todos') { toast(`已保存 ${result.todo_ids.length} 项待办`, 'ok'); window.dispatchEvent(new Event('todo-changed')); }
+    window.dispatchEvent(new Event('career-record-changed'));
     if (selected === id) { $('agent-detail').innerHTML = ''; await refreshDetail(); }
   } catch (error) { toast(error.message, 'err'); }
   finally { busy = false; $('agent-detail').querySelectorAll('button').forEach(button => { button.disabled = false; }); }
 }
 
 export function initJobAgent() {
-  $('agent-form').addEventListener('submit', async event => {
-    event.preventDefault();
-    if (busy) return;
-    busy = true;
-    const button = $('agent-start'); button.disabled = true;
-    try {
-      const fd = new FormData(event.currentTarget);
-      const task = await api('/tasks', Object.fromEntries(fd));
-      $('agent-detail').innerHTML = '';
-      await selectTask(task.id);
-      await refreshList();
-    } catch (error) { toast(error.message, 'err'); }
-    finally { busy = false; button.disabled = false; }
-  });
-  $('agent-jd-file').addEventListener('change', async event => {
-    const file = event.target.files[0]; if (!file) return;
-    $('agent-start').disabled = true;
-    try {
-      const body = new FormData(); body.append('file', file);
-      const response = await fetch('/api/job-agent/extract-jd', {method:'POST', body});
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.detail || '岗位文档解析失败');
-      $('agent-jd').value = data.text;
-      toast('岗位文字已填入，请核对后开始', 'ok');
-    } catch (error) { toast(error.message, 'err'); }
-    finally { event.target.value = ''; $('agent-start').disabled = false; }
-  });
   $('agent-refresh').addEventListener('click', () => loadJobAgent().catch(error => toast(error.message, 'err')));
   $('agent-history').addEventListener('click', event => {
     const button = event.target.closest('[data-task]');
@@ -160,3 +123,9 @@ export async function loadJobAgent() {
 }
 
 export async function openJobAgent(id) { $('agent-detail').innerHTML=''; await selectTask(id); }
+
+export function setJobContext(ids) {
+  allowed = ids;
+  $('agent-history').querySelectorAll('[data-task]').forEach(el=>{if (!allowed.includes(el.dataset.task)) el.remove();});
+  if (!allowed.includes(selected)) { selected = null; clearTimeout(timer); sequence++; $('agent-detail').innerHTML = '<p class="agent-caption">本岗位暂无准备记录，可直接制作简历或开始面试。</p>'; }
+}

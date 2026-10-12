@@ -8,6 +8,7 @@ const dimensions = {clarity:'表达', correctness:'技术', depth:'深度'};
 const priorities = {high:'优先补齐', medium:'继续巩固', advanced:'进阶练习'};
 let selected = null, timer = null, busy = false, sequence = 0, current = null;
 let ready = false;
+let allowed = [];
 const upgradeMessage = '当前后台尚未加载新版模拟面试功能，请重启本地后台后刷新页面；无需重新配置模型。';
 
 async function checkBackend() {
@@ -85,7 +86,7 @@ function render(task) {
     ${canFinish && !(reviewing && task.turns.length >= limit) ? '<button class="sb-btn" data-interview-action="finish">提前结束并生成反馈</button>' : ''}
     ${task.report ? `<section class="agent-match"><h3>面试反馈与练习计划</h3><p>共完成 ${Number(task.report.reviewed_rounds)} 题${task.report.early_end ? '，本次提前结束' : ''}。下方反馈基于每轮回答；评价是模型建议。</p>
       ${summaryHtml(task.report)}<div class="agent-plan">${task.report.practice.map(p => `<article><span>${esc(priorities[p.priority] || '练习建议')} · 来自第 ${Number(p.round)} 题</span><strong>${esc(p.title)}</strong><p>${esc(p.notes)}</p></article>`).join('')}</div>
-      <div class="agent-save"><button class="sb-btn primary" data-interview-action="todos">${task.todo_ids.length ? '练习已保存 · 再次核对' : '将练习加入待办'}</button></div></section>` : ''}
+      <div class="agent-save"><button class="sb-btn primary" data-interview-action="todos">${task.todo_ids.length ? '练习已保存 · 再次核对' : '将练习加入待办'}</button><button class="sb-btn" data-interview-action="feedback">将反馈用于改进简历</button></div></section>` : ''}
     <h3>问题与回答记录</h3>${task.turns.filter(t => t.answer).map(t => `<article class="agent-match" id="interview-round-${Number(t.number)}"><h4>第 ${Number(t.number)} 题 · ${esc(t.question)}</h4><p class="interview-answer-text">${esc(t.answer)}</p>${t.review ? (reviewing && t === last ? '<p class="agent-caption">本题反馈见上方。</p>' : reviewHtml(t.review)) + (!['running','cancelled'].includes(task.status) ? `<button class="sb-btn" data-interview-action="retry" data-round="${Number(t.number)}">重新练习这道题</button>` : '') : '<p class="agent-caption">回答已保存，反馈待生成</p>'}</article>`).join('') || '<p class="agent-caption">提交回答后，在这里查看每轮反馈。</p>'}
     <details class="agent-events"><summary>执行记录</summary><ol>${task.events.slice(-20).map(e => `<li><div>${esc(e.message)}${e.reason ? `<small>${esc(e.reason)}</small>` : ''}</div></li>`).join('')}</ol></details>
     <details class="agent-sources"><summary>查看面试参考材料（${Object.keys(task.sources).length} 条）</summary>${Object.values(task.sources).map(s => `<article><h4>${esc(s.title)}</h4><pre>${esc(s.text)}</pre></article>`).join('')}</details>`;
@@ -97,6 +98,7 @@ function render(task) {
 
 async function list() {
   const data = await api('/tasks');
+  data.tasks = data.tasks.filter(t => allowed.includes(t.id));
   $('interview-history').innerHTML = data.tasks.map(t => `<button type="button" class="agent-history-item ${selected === t.id ? 'selected' : ''}" data-interview-task="${esc(t.id)}"><strong>${t.practice_only ? '重答练习 · ' : ''}${esc(t.input.title)}</strong><span>${esc(states[t.status] || t.status)}</span><small>${esc(t.created_at.slice(0,16).replace('T',' '))}</small></button>`).join('') || '<p class="agent-caption">面试记录会保存在这台电脑。</p>';
   return data.tasks;
 }
@@ -114,6 +116,7 @@ async function detail(force = false) {
 }
 
 async function action(name, payload = {}) {
+  if (name === 'feedback') {window.dispatchEvent(new CustomEvent('career-request-feedback',{detail:{id:selected}}));return;}
   if (busy || !selected || !ready) return;
   if (name === 'follow_up') { name = 'next'; payload = {mode:'follow_up'}; }
   if (['finish','retry'].includes(name) && document.querySelector('#interview-answer-form textarea')?.value?.trim()) {
@@ -124,46 +127,17 @@ async function action(name, payload = {}) {
   $('interview-detail').querySelectorAll('button').forEach(b => b.disabled = true);
   try {
     const result = await api(`/tasks/${encodeURIComponent(id)}/${name}`, payload);
-    if (name === 'retry') { selected = result.id; current = null; await detail(true); }
+    if (name === 'retry') { allowed.push(result.id); selected = result.id; current = null; await detail(true); }
     if (name === 'todos') { toast('练习已加入待办，重复点击不会重复创建','ok'); window.dispatchEvent(new Event('todo-changed')); }
+    window.dispatchEvent(new Event('career-record-changed'));
     if (selected === id) await detail(true);
   } catch (e) { toast(e.message,'err'); }
   finally { busy = false; $('interview-detail').querySelectorAll('button').forEach(b => b.disabled = !ready); }
 }
 
-async function options() {
-  const results = await Promise.all([fetch('/api/job-agent/tasks'), fetch('/api/resume/list')]);
-  if (results.some(r => !r.ok)) throw new Error('无法加载当前账号的岗位或简历');
-  const [jobs, resumes] = await Promise.all(results.map(r => r.json()));
-  const select = $('interview-job'), previous = select.value;
-  select.innerHTML = '<option value="">手动填写岗位</option>' + jobs.tasks.filter(t => t.status === 'completed').map(t => `<option value="${esc(t.id)}">${esc(t.input.title)}</option>`).join('');
-  select.value = previous;
-  const resume = $('interview-resume'), oldResume = resume.value;
-  resume.innerHTML = '<option value="">不选简历，使用岗位和相关记忆</option>' + resumes.resumes.map(r => `<option value="${esc(r.id)}">${esc(r.name)}</option>`).join('');
-  resume.value = oldResume;
-  syncJob();
-}
-
-function syncJob() {
-  const manual = !$('interview-job').value;
-  for (const id of ['interview-title','interview-jd']) { $(id).required = manual; $(id).disabled = !manual; }
-  $('interview-manual').hidden = !manual;
-}
-
 export function initInterviewAgent() {
   $('interview-start').disabled = true;
   $('interview-backend-retry').addEventListener('click', loadInterviewAgent);
-  $('interview-job').addEventListener('change', syncJob);
-  $('interview-form').addEventListener('submit', async event => {
-    event.preventDefault(); if (busy || !ready) return;
-    busy = true; $('interview-start').disabled = true;
-    try {
-      const payload = Object.fromEntries(new FormData(event.currentTarget)); payload.rounds = Number(payload.rounds);
-      const task = await api('/tasks', payload); selected = task.id; current = null;
-      await detail(true); await list();
-    } catch (e) { toast(e.message,'err'); }
-    finally { busy = false; $('interview-start').disabled = !ready; }
-  });
   $('interview-detail').addEventListener('click', event => {
     const b = event.target.closest('[data-interview-action]'); if (b) action(b.dataset.interviewAction,b.dataset.round ? {round:Number(b.dataset.round)} : {});
   });
@@ -172,20 +146,22 @@ export function initInterviewAgent() {
     if (b && !busy) { selected = b.dataset.interviewTask; detail(true).catch(e => toast(e.message,'err')); }
   });
   $('interview-refresh').addEventListener('click', () => loadInterviewAgent().catch(e => toast(e.message,'err')));
-  window.addEventListener('start-job-interview', async event => {
-    document.querySelector('.side-item[data-view="interview"]').click();
-    try { await options(); $('interview-job').value = event.detail.id; syncJob(); $('interview-start').focus(); }
-    catch (e) { toast(e.message,'err'); }
-  });
+
 }
 
 export async function loadInterviewAgent() {
   try {
     if (!await checkBackend()) { clearTimeout(timer); return; }
-    await options(); const tasks = await list();
+    const tasks = await list();
     if (!selected && tasks.length) selected = tasks[0].id;
     await detail();
   } catch (e) { toast(e.message,'err'); }
 }
 
 export async function openInterviewAgent(id) { selected=id; current=null; await detail(true); }
+
+export function setInterviewContext(ids) {
+  allowed = [...ids];
+  $('interview-history').querySelectorAll('[data-interview-task]').forEach(el=>{if (!allowed.includes(el.dataset.interviewTask)) el.remove();});
+  if (!allowed.includes(selected)) { selected = null; current = null; clearTimeout(timer); sequence++; $('interview-detail').innerHTML = '<div class="agent-empty"><h2>把经历讲清楚，把思路讲深入</h2><p>选择参考版本开始练习，或打开本岗位历史记录。</p></div>'; }
+}

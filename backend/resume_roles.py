@@ -224,6 +224,7 @@ async def generate_plan(identity, selection: SelectionInput):
         state = await structure_draft(state, plan['direction'], plan['jd'])
     state['career']['rolePlanId'] = identity
     state['career']['roleTitle'] = plan['title']
+    state['career']['jd'] = plan['jd']
     state['career']['selectedMaterialIds'] = selection.selected_ids
     state['career']['researchSources'] = plan['sources']
     state['career']['gaps'] = plan['gaps']

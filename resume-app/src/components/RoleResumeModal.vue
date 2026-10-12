@@ -42,6 +42,10 @@ const changed = computed(() => title.value !== analyzedTitle.value || jd.value !
 const count = computed(() => Object.values(selected.value).filter(Boolean).length);
 function show() {
   if (analyzing.value || generating.value) return;
+  if (window.parent !== window) {
+    window.parent.postMessage({type: 'pm:career-action', action: 'analyze', resumeId: getCurrentResumeId(), title: store.personalInfo.applicationPosition, jd: store.career.jd}, location.origin);
+    return;
+  }
   target = getCurrentResumeId(); generation++;
   title.value = store.personalInfo.applicationPosition || '';
   jd.value = store.career.jd || ''; plan.value = null; selected.value = {}; confirmedResearch.value = false;

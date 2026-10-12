@@ -27,9 +27,9 @@ export function initResumeView() {
   });
 }
 
-export function loadResumeView(id = '') {
+export function loadResumeView(id = '', jobId = '', jd = '') {
   if (!frame) return;
-  pending = { type: 'pm:resume-open', id, requestId: ++sequence };
+  pending = { type: 'pm:resume-open', id, jobId, jd, requestId: ++sequence };
   if (!loaded) {
     frame.src = frame.dataset.src || '/resume/';
     loaded = true;

@@ -15,10 +15,11 @@ import { initTodos, refreshTodos } from './components/todos.js';
 import { initReminders } from './components/reminders.js';
 import { initAihot, loadAihot } from './components/aihot.js';
 import { initStats, loadStats } from './components/stats.js';
-import { initResumeView, loadResumeView } from './components/resume.js?v=pm52';
+import { initResumeView } from './components/resume.js?v=pm53';
 import { initPptView, loadPptView } from './components/ppt.js?v=pm42';
-import { initJobAgent, loadJobAgent } from './components/job-agent.js?v=pm52';
-import { initInterviewAgent, loadInterviewAgent } from './components/interview-agent.js?v=pm52';
+import { initJobAgent } from './components/job-agent.js?v=pm53';
+import { initInterviewAgent } from './components/interview-agent.js?v=pm53';
+import { initCareer, loadCareer, openCareer } from './components/career.js?v=pm53';
 import { initSkillManager, loadSkillManager } from './components/skill-manager.js?v=pm52';
 
 import { initAccountGate, initBackupAccounts } from './components/accounts.js?v=pm42';
@@ -44,6 +45,7 @@ initResumeView();
 initPptView();
 initJobAgent();
 initInterviewAgent();
+initCareer();
 initSkillManager();
 
 // 跨组件刷新入口（录入表单 / 导入入库后调用）
@@ -54,6 +56,10 @@ window.refreshLibrary = refreshLibrary;
 const tabsBox = document.getElementById('view-tabs');
 
 function switchView(name, id = '') {
+  let careerTarget = '';
+  if (['resume','agent','interview'].includes(name)) {
+    careerTarget = name; name = 'career';
+  }
   document.body.dataset.view = name;
   for (const section of document.querySelectorAll('.view')) {
     section.hidden = section.id !== `view-${name}`;
@@ -65,10 +71,11 @@ function switchView(name, id = '') {
   if (name === 'stats') loadStats();
   if (name === 'aihot') loadAihot();
   if (name === 'todos') refreshTodos();
-  if (name === 'resume') loadResumeView(id);
   if (name === 'ppt') loadPptView();
-  if (name === 'agent') loadJobAgent();
-  if (name === 'interview') loadInterviewAgent();
+  if (name === 'career') {
+    if (careerTarget) openCareer(careerTarget, id).catch(error=>toast(error.message,'err'));
+    else loadCareer();
+  }
   if (name === 'skills') loadSkillManager();
 }
 
@@ -80,10 +87,8 @@ tabsBox.addEventListener('click', (e) => {
 switchView('chat');
 window.addEventListener('open-agent-tool', async event => {
   const {view,id}=event.detail;
-  if (!['resume','ppt','agent','interview','aihot','todos'].includes(view)) return;
+  if (!['resume','ppt','agent','interview','career','aihot','todos'].includes(view)) return;
   switchView(view, id);
-  if (id && view==='agent') { const module=await import('./components/job-agent.js?v=pm52'); module.openJobAgent(id); }
-  if (id && view==='interview') { const module=await import('./components/interview-agent.js?v=pm52'); module.openInterviewAgent(id); }
 });
 
 /* ---------- 全局事件联动 ---------- */

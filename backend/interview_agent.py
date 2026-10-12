@@ -293,7 +293,13 @@ def create(payload, job_task_id='', resume_id='', *, launch_now=True):
             raise ValueError('选择的简历不存在')
         state = _read_resume_file(path)['state']
         # Interview context needs professional content, not contact information or pending projects.
-        snapshot = {k: state.get(k, []) for k in ('projects', 'workExperience', 'skills', 'education', 'honors')}
+        from .resume_layout import section_options
+        snapshot = {k: state.get(k, []) for k in ('projects', 'workExperience', 'skills', 'education', 'honors')
+                    if section_options(state, k, k)[1]}
+        if 'projects' in snapshot:
+            snapshot['projects'] = [p for p in snapshot['projects'] if p.get('included') is not False]
+        snapshot['customSections'] = [s for s in state.get('customSections', [])
+                                       if section_options(state, 'custom:' + s['id'], s.get('title', ''))[1]]
         text = json.dumps(snapshot, ensure_ascii=False)[:12000]
         # Reserve a bounded slot while preserving the original job evidence.
         while len(sources) >= 40 or sum(len(s['text']) for s in sources.values()) + len(text) > 60000:

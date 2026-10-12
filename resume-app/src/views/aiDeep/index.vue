@@ -1,13 +1,17 @@
 <script setup lang="ts">
 // import { ref } from 'vue';
-import { ref, provide } from "vue";
+import { ref, provide, onMounted, onUnmounted } from "vue";
+import { useResumeStore } from '../../store';
 import userInput from './components/userInput.vue';
 import AIChat from './components/AIChat.vue';
 import type { TourProps } from 'ant-design-vue';
 
 //子组件之间通信 jd 以及 简历数据
 const resumeProject = ref<string>("");
-const jd = ref<string>("");
+const jd = ref<string>((window as any).pmCareerJd || useResumeStore().career.jd || '');
+const syncContext = () => { if (window.parent !== window) jd.value = (window as any).pmCareerJd || useResumeStore().career.jd || ''; };
+onMounted(() => window.addEventListener('resume:career-context', syncContext));
+onUnmounted(() => window.removeEventListener('resume:career-context', syncContext));
 
 defineOptions({
   name: "aiDeep"  // keep-alive需要
@@ -26,14 +30,14 @@ const tourOpen = ref(false);
 const tourSteps: TourProps['steps'] = [
   {
     title: "输入信息",
-    description: "第一步：在侧边输入需要深度优化或者面试的内容。",
+    description: "第一步：在侧边输入需要梳理的真实经历。",
     target: () => right.value,
     placement: "left",
     nextButtonProps: { children: () => "下一步" },
   },
   {
     title: "选择方式",
-    description: "第二步：选择“经历深挖”或“模拟面试”",
+    description: "第二步：选择“经历深挖”；模拟面试统一在求职工作台进行。",
     target: () => aiChatRef.value?.$el.querySelector("#ai-choose-content") as HTMLElement,
     placement: "bottom",
     prevButtonProps: { children: () => "上一步" },

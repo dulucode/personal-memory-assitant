@@ -1,5 +1,7 @@
 # HANDOFF.md · 个人记忆助手 · Agent 交接文档
 
+> 当前源码最新入口：§60「求职工作台整合」（2026-10-12），三入口已合并；旧安装包与真实8000后台尚未加载，运行限制与测试范围见该节。
+
 > **本文档是后续 AI agent 的第一读物**。任何二次开发 / 完善 / 排障前，先通读本文。
 > 配套文档：`README.md`（用户启动说明）· `CLAUDE.md`（速查入口）· `docs/USER_GUIDE.md` · `docs/DEVELOPMENT.md`。项目文档以本次核对的事实为准；用户当前指令及系统、开发者指令优先于本文。
 > 按当前功能组织的完整交接：[`docs/OPERATIONS.md`](docs/OPERATIONS.md)（安装/源码/迁移/备份/简历/PPT/发布操作）、[`docs/PROJECT_TECHNICAL_GUIDE.md`](docs/PROJECT_TECHNICAL_GUIDE.md)（架构、实现亮点、十二类难点及验证）、[`docs/PROJECT_PRESENTATION.md`](docs/PROJECT_PRESENTATION.md)（展示、面试讲述与演示）。历史段落不再作为当前操作命令的唯一来源。
@@ -1108,3 +1110,17 @@ backups/auto-*.zip               自动备份（每日首次启动，保留 10 �
 - 原生resume-role-review.js用于对话及求职确认，调查来源安全链接，轮询保留勾选。保存入口直接打开岗位版本，去掉一律完善项目的提示；主缓存pm52，Vue类型检查/构建及输出测试通过，产物复制frontend/resume。
 - 新23项backend/tests/test_resume_roles.py；build/resume-role-final-tests.log全量360项359通过/1Windows符号链接权限跳过。build/resume-role-browser-report.json Edge15项页面异常0，覆盖三入口、无关排除、取消技术补充、独立版本、管理直接编辑/刷新、改岗位重分析、调查来源与确认/失败、full内容确认、缺JD询问、拒绝不保存、求职跳转、760px、真实PDF/Word。合成管理PDF1页/可提取文本/无项目标题或无关推荐模型，截图已查看。测试隔离绝对PM_DATA_DIR及PM_SKILLS_DIR，不调用真实付费模型，不修改真实账号数据。
 - 真实8000只读/health200 version1.0.13、resume capabilities无role_selection，后台仍待重启；此前§52自动审批拒绝重启(reason: blocked by policy)，未重复停止/绕过真实服务。只关闭命令行核对的build.resume-role-qa-server隔离服务。本轮源码与docs/RESUME_ROLES.md、README、相关操作说明提交本地推backup main，不推origin，不构建安装包。
+
+## 60. 求职工作台整合（2026-10-12）
+
+- 用户确认15项：AI简历/求职Agent/模拟面试统一侧栏入口，以岗位关联材料、版本和面试；JD共用，多岗位，总览/分析/简历/面试自由切换，一次素材确认，指定面试版本，反馈核对后修改简历，统一准备/练习待办，保留历史、奶油猫与窄窗适配，旧对话/Skill工具结果继续定位。
+- backend/career.py及api/career.py新增工作台；原TaskStore SQLite增加kind=career，仅存岗位及关联，不当作执行任务。旧求职路由只接受kind=None；备份prepare_restore专门验证关系，保留成品/任务引用而清空不可移植中间plan。agents备份包含关系，resumes成品类别独立，完整恢复同时选两类，恢复不自动运行。删除文件后关联ID保留供恢复，列表与计数仅显示现存版本。
+- POST /career/sync幂等历史发现，旧求职以源ID建立工作台，面试优先job_task_id/重答父ID，内容关联须唯一title+完整JD，避免同名错并；已确认对话/Skill岗位版根据rolePlanId+roleTitle+JD可建工作台。通用/不明确历史简历保留未关联列表，可直接打开/明确关联，不重写原文件；支持同一文件明确关联多个岗位。
+- 岗位创建/编辑不调用模型；分析可合并记忆、已核对准备源及指定本岗位简历，复用resume_roles快照，确认一次直接独立保存并打开。编辑JD会清空旧方案；生成重试保留手改；研究确认后实际JD回写工作台，后续面试可复用。补上role版career.jd，以便历史恢复与对话结果正确关联。
+- 深入准备与面试继续使用原Agent/引用校验/检查点/重答/练习待办接口，去掉重复岗位表单。面试无需先准备，父材料只在title/JD/direction均相同时复用，避免改岗位后旧输入覆盖；指定关联版本包括customSections，隐藏板块/明确排除项目/联系人/照片不进入简历快照。快照仍可结合岗位相关记忆与检索源。
+- 版本关联/指定面试参考（可明确不选）/复制/空白版本；空白不用模型，目标岗位与JD预填，允许直接编辑。没版本显示空白入口，不把其他岗位的首个简历显示为本岗位资料。内层Header合并重复版本列表为管理版本，保留新建/改名/删除并与外层联动；经历深挖共享只读JD、支持自定义经历，模拟面试入口跳到统一分区，独立/resume/旧入口兼容。
+- 反馈读取指定本岗位已完成面试与源简历：回答引文、薄弱点与建议，用户选择已有描述栏目，编辑前后核对并确认真实性后另存r-feedback独立版。当前具体修改由用户编辑确认，没有自动LLM重写；不会把回答/示范答案固化为履历。源稿哈希/原字段/合法路径校验，拒绝陈旧源稿、无改动、任意JSON字段/错误归属/重复字段，重试同修改保留独立成品，原稿保留。
+- frontend/components/career.js原生四分区与岗位侧列，总览下一步/版本/缺口/近期/统一计划，计划保存沿用来源去重及已完成状态。旧resume/agent/interview结果和Skill路由映射，PPT/热点/待办保留原模块。保留素材勾选、未提交回答，异步岗位请求序号及提前记录选择意图避免快速切换后迟到请求改岗位；跨岗位立即清旧历史。每区独立滚动，760/390px可查看全部内容无横向溢出，主缓存pm53。
+- 新19项backend/tests/test_career.py；build/career-final-tests.log全量379项378通过/1Windows符号链接权限跳过。Vue类型/构建及resume-output、ai-worker4项通过，产物复制frontend/resume；主ES模块语法/git diff --check通过。
+- build/career-browser-report.json主链路21项、career-extra-browser-report.json补充5项，Edge页面异常均0：历史来源/岗位隔离、一次素材确认/勾选保留/排除、准确版本编辑/复制/刷新、共用JD与custom经历、面试回答/反馈门/提前结束、反馈另存及原稿保护、统一待办幂等、旧工具跳转、空白/深挖共享、760/390px、重答/旧后台提示；补测完整深入准备循环、新建改名删除与关联、调查确认/失败。模拟模型/合成账号、绝对独立PM_DATA_DIR/PM_SKILLS_DIR；实际SQLite/保存/待办/PDF/Word接口。合成管理PDF1页、PDF/Word有管理章节且无无关推荐模型，截图已查看。没有真实付费模型语义质量验收。
+- docs/CAREER_WORKSPACE.md及README/相关指南更新。真实8000只读health200 version1.0.13，/career/capabilities404；此前§52自动审批拒绝停止并重启真实后台(reason: blocked by policy)，不重复停止或绕过，需要用户手动重启。本轮只关闭命令行核对的build.career-qa-server隔离服务，不修改真实账号资料/技能，不打包安装版，提交本地推backup main、不推origin。

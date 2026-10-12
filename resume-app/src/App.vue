@@ -15,6 +15,9 @@ let resumeRequests: Promise<void> = Promise.resolve();
 function onResumeRequest(event: MessageEvent) {
   if (window.parent === window || event.origin !== location.origin || event.source !== window.parent || event.data?.type !== 'pm:resume-open') return;
   const { id, requestId } = event.data;
+  (window as any).pmCareerJobId = typeof event.data.jobId === 'string' ? event.data.jobId : '';
+  (window as any).pmCareerJd = typeof event.data.jd === 'string' ? event.data.jd : '';
+  window.dispatchEvent(new Event('resume:career-context'));
   resumeRequests = resumeRequests.then(async () => {
     try {
       await useResumeStore().whenHydrated();
