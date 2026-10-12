@@ -17,7 +17,7 @@ router = APIRouter(prefix='/job-agent')
 
 class ContinueInput(BaseModel):
     answer: str = Field(default='', max_length=6000)
-    category: Literal['project', 'work', 'skill', 'honor', 'info'] = 'project'
+    category: Literal['project', 'work', 'skill', 'honor', 'info', 'other'] = 'project'
     source_title: str = Field(default='用户补充材料', max_length=100)
 
 
@@ -104,14 +104,43 @@ def ready(identity):
 
 
 @router.post('/tasks/{identity}/resume')
-async def save_resume(identity: str):
+async def save_resume(identity: str, payload: dict):
     store, task = ready(identity)
+    if not payload.get('plan_id'):
+        if task.get('resume_id'):
+            return {'resume_id': task['resume_id']}
+        raise HTTPException(422, '请先查看岗位素材方案，确认取舍后保存；旧页面请刷新')
     try:
-        rid = agent.save_resume(task)
+        from ..resume_roles import load_plan, SelectionInput, save_plan
+        plan = load_plan(payload['plan_id'])
+        if plan.get('job_task_id') != identity:
+            raise ValueError('素材方案不属于本申请任务')
+        result = await save_plan(plan['id'], SelectionInput.model_validate(payload))
+        rid = result['resume_id']
+        task['resume_id'] = rid
+        agent.event(task, 'save_resume', '按已确认的岗位素材保存独立简历')
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from None
     store.save(task)
     return {'resume_id': rid}
+
+
+@router.post('/tasks/{identity}/resume-plan')
+async def prepare_resume_plan(identity: str):
+    store, task = ready(identity)
+    _, issues = agent.validate_materials(task, task['materials'])
+    if issues or not (task.get('verification') or {}).get('passed'):
+        raise HTTPException(422, '请先完成引文核对')
+    from ..resume_roles import create_plan, load_plan, plan_path, PlanInput
+    from .resume import _atomic_write_json
+    try:
+        plan = await create_plan(PlanInput(title=task['input']['title'], jd=task['input']['jd'],
+                                         direction=task['input']['direction']), base=agent.resume_materials(task))
+        saved = load_plan(plan['id']); saved['job_task_id'] = identity
+        _atomic_write_json(plan_path(plan['id']), saved)
+        return plan
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from None
 
 
 @router.post('/tasks/{identity}/todos')

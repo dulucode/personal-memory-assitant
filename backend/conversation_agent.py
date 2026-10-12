@@ -61,6 +61,7 @@ class ResumeInput(BaseModel):
     title: str = Field(min_length=1, max_length=100)
     jd: str = Field(default='', max_length=16000)
     direction: Literal['ai-app','algorithm'] = 'ai-app'
+    research: bool = False
 
 
 class ExportInput(BaseModel):
@@ -285,14 +286,23 @@ async def execute(task, tool, args):
                     metadata={'title':args['title'],'source':'conversation-agent'}))
         return {'memory_id':item.id}
     if tool=='prepare_resume':
-        draft = await resume.memory_draft(args['direction'],structure=True,jd=args['jd'])
-        draft['draft']['personalInfo']['applicationPosition'] = args['title']
-        task['draft'] = {'kind':'resume','name':args['title'],'state':draft['draft'], 'jd':args['jd']}
-        task['pending'] = {'tool':'commit_resume','arguments':{},'reason':'请核对简历草稿，确认后保存为独立简历'}
+        from .resume_roles import create_plan, PlanInput
+        if not args.get('jd','').strip() and not args.get('research'):
+            task.update(status='waiting_input',question='请补充岗位通知或职责要求；也可以回复“不补充，请联网调查岗位要求”。')
+            return {'note':task['question']}
+        plan = await create_plan(PlanInput.model_validate(args))
+        task['draft'] = {'kind':'resume_selection','name':args['title'],'plan':plan}
+        task['pending'] = {'tool':'commit_resume','arguments':{},'reason':'请核对岗位要求、拟采用和排除的素材；勾选后生成独立简历'}
         task['status'] = 'waiting_approval'
         return {'draft':task['draft'],'note':'等待用户确认；尚未保存新简历'}
     if tool=='commit_resume':
         draft = task['draft']
+        if draft['kind']=='resume_selection':
+            from .resume_roles import generate_plan, SelectionInput
+            if 'selection' not in draft:
+                raise ValueError('请先确认本次岗位素材选择')
+            state = await generate_plan(draft['plan']['id'], SelectionInput.model_validate(draft['selection']))
+            task['draft'] = draft = {'kind':'resume','name':draft['name'],'state':state}
         if draft['kind']!='resume':
             raise ValueError('没有简历草稿')
         rid = 'r-chat-'+task['id']

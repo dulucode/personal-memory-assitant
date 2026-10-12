@@ -107,10 +107,13 @@ class ReferenceTests(unittest.TestCase):
         self.assertEqual(draft['resumeSetting']['currentTemplate'],'pro-reference')
         self.assertEqual(draft['career']['direction'],'algorithm')
         t = {'id':'a'*32, 'input':{}, 'draft':None}
-        with patch.object(resume,'memory_draft',new=AsyncMock(return_value={'draft':draft})):
+        with patch.object(resume,'memory_draft',new=AsyncMock(return_value={'draft':draft})), \
+                patch('backend.resume_roles.llm_client.chat',AsyncMock(return_value='{"items":[],"gaps":[]}')):
             asyncio.run(conversation_agent.execute(t,'prepare_resume',{'direction':'algorithm','jd':'合成要求','title':'合成岗位'}))
-        self.assertEqual(t['draft']['state']['resumeSetting']['currentTemplate'],'pro-reference')
         self.assertEqual(t['status'],'waiting_approval')
+        t['draft']['selection']={'selected_ids':[]}
+        asyncio.run(conversation_agent.execute(t,'commit_resume',{}))
+        self.assertEqual(t['draft']['state']['resumeSetting']['currentTemplate'],'pro-reference')
         self.assertEqual(t['draft']['state']['personalInfo']['applicationPosition'],'合成岗位')
 
     def test_pdf_endpoint_infers_state_template_for_chat_export(self):

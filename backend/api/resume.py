@@ -364,7 +364,7 @@ async def memory_draft(direction: Literal['ai-app', 'algorithm'] = 'ai-app', str
     }
     from ..resume_layout import new_resume_defaults
     draft = new_resume_defaults(draft, direction, jd)
-    counts = {"info": 0, "honor": 0, "project": 0, "work": 0, "skill": 0}
+    counts = {"info": 0, "honor": 0, "project": 0, "work": 0, "skill": 0, "other": 0}
     degree_facts: list[tuple[str, str]] = []
 
     for it in list(getattr(semantic_memory, "_items", [])):
@@ -418,6 +418,13 @@ async def memory_draft(direction: Literal['ai-app', 'algorithm'] = 'ai-app', str
                 "startDate": start, "endDate": end,
                 "description": text,
             })
+        elif cat == "other":
+            counts['other'] += 1
+            section = next((s for s in draft['customSections'] if s['id'] == 'memory-other'), None)
+            if section is None:
+                section = {'id': 'memory-other', 'title': '其他经历素材', 'visible': True, 'items': []}
+                draft['customSections'].append(section)
+            section['items'].append({'title': _title_of(it) or text[:40], 'date': it.event_time or '', 'description': text})
         elif cat == "skill":
             counts["skill"] += 1
             names = _split_skills(text) if len(text) > len(_title_of(it)) else [_title_of(it)]
@@ -1097,7 +1104,7 @@ class PdfExportRequest(BaseModel):
 
 @router.get('/capabilities')
 async def resume_capabilities():
-    return {'professional_variants': ['reference', 'standard', 'project', 'compact'],
+    return {'role_selection': True, 'role_research': True, 'professional_variants': ['reference', 'standard', 'project', 'compact'],
             'default_template': 'pro-reference', 'default_page_mode': 'single', 'custom_sections': True}
 
 
@@ -1127,6 +1134,40 @@ async def draft_structure(req: DraftStructureRequest):
     from ..resumegen import structure_draft
     _validate_resume_payload(req.draft)
     return {'draft': await structure_draft(req.draft, req.direction, req.jd)}
+
+
+from ..resume_roles import PlanInput, SelectionInput
+
+
+@router.post('/role-plan')
+async def role_plan(req: PlanInput):
+    if req.draft is not None:
+        _validate_resume_payload(req.draft)
+        if not isinstance(req.draft.get('personalInfo', {}), dict):
+            raise HTTPException(422, '个人信息格式无效')
+    from ..resume_roles import create_plan
+    try:
+        return await create_plan(req)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from None
+
+
+@router.get('/role-plan/{identity}')
+async def get_role_plan(identity: str):
+    from ..resume_roles import load_plan, public_plan
+    try:
+        return public_plan(load_plan(identity))
+    except ValueError as exc:
+        raise HTTPException(404, str(exc)) from None
+
+
+@router.post('/role-plan/{identity}/generate')
+async def generate_role_plan(identity: str, req: SelectionInput):
+    from ..resume_roles import save_plan
+    try:
+        return await save_plan(identity, req)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from None
 
 
 @router.post('/project/recommend')

@@ -221,7 +221,7 @@ def validate_materials(task, raw):
             issues.append(f'岗位要求 {i + 1}：不是岗位原文中的引文')
         for e in requirement['evidence']:
             check(e, f'匹配依据 {i + 1}')
-    sections = {'project': set(LABELS) | {'role'}, 'skill': {'skill'}, 'work': {'experience'}, 'honor': {'honor'}}
+    sections = {'project': set(LABELS) | {'role'}, 'skill': {'skill'}, 'work': {'experience'}, 'other': {'experience'}, 'honor': {'honor'}}
     for i, point in enumerate(data['resume_points']):
         check(point, f'简历条目 {i + 1}')
         source = sources.get(point['source_id'])
@@ -278,7 +278,43 @@ def resume_state(task):
                                              'endDate': end, 'description': quotes})
         elif source['category'] == 'honor':
             state['honors'].append({'id': i, 'honorName': source['title'], 'date': source.get('event_time', ''), 'description': quotes})
+        elif source['category'] == 'other':
+            section = next((s for s in state['customSections'] if s['id'] == 'memory-other'), None)
+            if section is None:
+                section = {'id':'memory-other','title':'其他经历素材','visible':True,'items':[]}
+                state['customSections'].append(section)
+            section['items'].append({'title':source['title'],'date':source.get('event_time',''),'description':quotes})
     return new_resume_defaults(state)
+
+
+def resume_materials(task):
+    """Review every retrieved experience, including ones not used in resume points."""
+    from .api.resume import _dates_of
+    state = resume_state(task)
+    state['projects'].extend(state.pop('pendingProjects', []))
+    for source in task['sources'].values():
+        category, title = source['category'], source['title']
+        start, end = _dates_of(source.get('event_time', ''))
+        if category == 'project' and not any(p.get('projectName') == title for p in state['projects']):
+            state['projects'].append({'id':len(state['projects'])+1, 'projectName':title,
+                'description':source['text'], 'originalDescription':source['text'], 'role':'',
+                'startDate':start, 'endDate':end, 'sources':[source]})
+        elif category == 'work' and not any(w.get('company') == title for w in state['workExperience']):
+            state['workExperience'].append({'id':len(state['workExperience'])+1, 'company':title,
+                'position':'', 'description':source['text'], 'startDate':start, 'endDate':end})
+        elif category == 'honor' and not any(h.get('honorName') == title for h in state['honors']):
+            state['honors'].append({'id':len(state['honors'])+1, 'honorName':title,
+                'date':source.get('event_time',''), 'description':source['text']})
+        elif category == 'skill' and not any(s.get('skillName') == source['text'] for s in state['skills']):
+            state['skills'].append({'id':len(state['skills'])+1,'skillName':source['text']})
+        elif category == 'other':
+            section = next((s for s in state['customSections'] if s['id']=='memory-other'), None)
+            if section is None:
+                section={'id':'memory-other','title':'其他经历素材','visible':True,'items':[]}
+                state['customSections'].append(section)
+            if not any(item['title']==title for item in section['items']):
+                section['items'].append({'title':title,'date':source.get('event_time',''),'description':source['text']})
+    return state
 
 
 async def search_memory(task, query):
@@ -289,7 +325,7 @@ async def search_memory(task, query):
     items += await semantic_memory.read_by_category('info', limit=20)
     count = 0
     for item in items:
-        if item.category not in ('info', 'project', 'work', 'skill', 'honor') or not item.text.strip():
+        if item.category not in ('info', 'project', 'work', 'skill', 'honor', 'other') or not item.text.strip():
             continue
         sid = item.id
         if sid not in task['sources'] and len(task['sources']) >= 40:

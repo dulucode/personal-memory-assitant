@@ -85,11 +85,13 @@ class ExecutionTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_resume_always_confirm_then_save_and_real_docx(self):
         draft={'personalInfo':{},'projects':[{'projectName':'合成项目'}],'skills':[]}
-        with patch.object(resume,'memory_draft',AsyncMock(return_value={'draft':draft})):
-            row,_=await self.run_outputs(task('full'),[decision('prepare_resume',{'title':'测试工程师'})])
+        with patch('backend.resume_roles.create_plan',AsyncMock(return_value={'id':'synthetic-plan','candidates':[]})):
+            row,_=await self.run_outputs(task('full'),[decision('prepare_resume',{'title':'测试工程师','jd':'合成测试岗位要求'})])
         self.assertEqual(row['status'],'waiting_approval');rid='r-chat-'+row['id']
         self.assertFalse(resume._resume_file(rid).exists());pending=row['pending'];row['status']='running'
-        row,_=await self.run_outputs(row,[decision('export_resume',{'resume_id':rid}),decision('finish',message='已导出')],pending)
+        row['draft']['selection']={'selected_ids':[]}
+        with patch('backend.resume_roles.generate_plan',AsyncMock(return_value=draft)):
+            row,_=await self.run_outputs(row,[decision('export_resume',{'resume_id':rid}),decision('finish',message='已导出')],pending)
         self.assertEqual(row['status'],'completed');self.assertTrue(resume._resume_file(rid).exists())
         self.assertTrue((agent.artifact_dir(row)/'resume.docx').read_bytes().startswith(b'PK'))
 

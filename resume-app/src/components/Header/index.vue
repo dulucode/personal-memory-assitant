@@ -37,12 +37,10 @@
       </ul>
     </nav>
     <div class="draft-box" ref="draftBtn">
-      <a-popconfirm title="用记忆库生成初稿？个人信息只填空字段，板块条目同标题跳过、其余追加。"
-        ok-text="生成" cancel-text="取消" @confirm="onDraftConfirm">
-        <a-button type="primary" :loading="draftLoading" class="draft-btn">🪪 从记忆库生成初稿</a-button>
-      </a-popconfirm>
+      <a-button type="primary" class="draft-btn" @click="onDraftConfirm">🪪 按岗位生成简历</a-button>
     </div>
   </header>
+  <RoleResumeModal />
 
   <!-- 新建 / 重命名 / 删除 简历 -->
   <a-modal v-model:open="createOpen" title="新建简历" ok-text="创建" cancel-text="取消" @ok="doCreate">
@@ -68,6 +66,7 @@ import { onMounted, ref } from "vue";
 import { message } from "ant-design-vue";
 import { DownOutlined, CheckOutlined } from "@ant-design/icons-vue";
 import SvgIcon from '../SvgIcon.vue';
+import RoleResumeModal from '../RoleResumeModal.vue';
 import { useResumeStore } from "../../store/useResumeStore";
 import { useResumeMeta } from "../../store/useResumeMeta";
 import type { TourProps } from 'ant-design-vue';
@@ -81,16 +80,10 @@ async function refreshSwitcher(open: boolean) {
 }
 const templateStore = ref(null);
 const draftBtn = ref(null);
-const draftLoading = ref(false);
 const tourOpen = ref(false); // 控制引导是否打开
 
 async function onDraftConfirm() {
-  draftLoading.value = true;
-  try {
-    await store.applyMemoryDraftFromApi();
-  } finally {
-    draftLoading.value = false;
-  }
+  window.dispatchEvent(new Event('resume:role-plan'));
 }
 
 // ── 简历管理 ──
@@ -147,7 +140,7 @@ async function doDelete() {
 const tourSteps: TourProps['steps'] = [
   {
     title: "从记忆库生成初稿",
-    description: "点这里，把主应用里已积累的荣誉、项目、技能、证书一键填进当前简历。",
+    description: "填写具体岗位职责，检查素材取舍，再生成独立的岗位简历版本。",
     target: () => draftBtn.value,
   },
   {

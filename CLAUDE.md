@@ -5,6 +5,8 @@
 
 ## 当前交接入口（2026-10-12）
 
+- **岗位简历筛选**：HANDOFF §59及[按岗位制作简历](docs/RESUME_ROLES.md)；AI简历、对话、求职Agent统一先分析素材并确认取舍，再保存独立岗位版。管理经历不套技术指标，other类素材可用；公开调查无匹配则要求补通知，不能假称官方JD。对话capabilities version3，主缓存pm52；360项后端检查359通过1权限跳过，15项隔离浏览器通过，真实8000尚无role_selection需要手动重启。
+
 - **对话热点与通知待办**：HANDOFF §58及[对话Agent说明](docs/CONVERSATION_AGENT.md)；query_ai_news/create_todos，普通对话同样支持，批量原子保存、批准前编辑、阶段期限不编造日期。capabilities version2，缓存pm51；真实后台若仍version1需手动重启，不能把静态前端更新当作后台已加载。
 
 - **对话 Agent 与项目 Skill**：见[使用与开发说明](docs/CONVERSATION_AGENT.md)及HANDOFF §55；项目`.PsnMory/skills`，`/`显式选择，任务级approval/full、技能快照、Python/Node/PowerShell执行、简历/PPT人工确认。测试须同时隔离`PM_DATA_DIR`和`PM_SKILLS_DIR`；不提交用户技能、任务或密钥。安装版尚未更新。

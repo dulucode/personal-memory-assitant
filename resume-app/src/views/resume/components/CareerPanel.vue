@@ -1,8 +1,8 @@
 <template>
   <details class="career-settings">
-    <summary><span>⚙ 投递方向与页数</span><small>{{ store.career.direction === 'ai-app' ? 'AI 应用开发' : '算法工程' }} · {{ store.career.pageMode === 'single' ? '单页精选' : '多页模式' }}</small></summary>
+    <summary><span>⚙ 岗位与排版设置</span><small>{{ store.personalInfo.applicationPosition || '请填写目标岗位' }} · {{ store.career.pageMode === 'single' ? '单页精选' : '多页模式' }}</small></summary>
   <section class="career-panel">
-    <div class="career-heading"><b>投递方向</b><a-button type="link" size="small" :loading="saving" @click="saveVariant">另存另一方向</a-button></div>
+    <div class="career-heading"><b>技术项目整理偏好</b><a-button type="link" size="small" @click="openMaterials">按岗位制作新版本</a-button></div>
     <a-radio-group v-model:value="store.career.direction" button-style="solid"><a-radio-button value="ai-app">AI 应用开发</a-radio-button><a-radio-button value="algorithm">算法工程</a-radio-button></a-radio-group>
     <div class="page-mode"><b>简历页数</b><a-radio-group v-model:value="store.career.pageMode" aria-label="简历页数模式"><a-radio-button value="multi">多页模式</a-radio-button><a-radio-button value="single">单页模式</a-radio-button></a-radio-group></div>
     <div v-if="store.career.pageMode === 'single' || store.resumeSetting.currentTemplate === 'pro-reference'" class="single-appearance">
@@ -11,16 +11,12 @@
       <a-checkbox :checked="store.resumeSetting.singleShowAvatar !== false" @update:checked="setAvatarVisible">显示右上角头像</a-checkbox>
       <small>头像在「个人信息」中上传；强调色用于项目名称、章节线条和页边装饰。</small>
     </div>
-    <details><summary>岗位要求（可选）</summary><a-textarea v-model:value="store.career.jd" :maxlength="6000" :auto-size="{ minRows: 3, maxRows: 6 }" placeholder="粘贴岗位 JD，用于调整内容重点与项目推荐" aria-label="岗位要求" /></details>
-    <div class="career-actions"><a-button :loading="loading" @click="openMaterials">选择记忆素材</a-button><a-button :loading="ranking" @click="rank">推荐项目取舍</a-button></div>
-    <p class="career-help">{{ store.career.pageMode === 'single' ? '单页模式按岗位相关性与实际排版空间精选 2–4 个合格项目，保留职责、技术难题和量化成果，使用可读字号；原始内容保留。素材不足时按实际数量展示，仍超页时提示调整。' : '多页模式展示所有勾选且合格的项目，正文按正常大小分页。' }}</p>
-    <p v-if="store.career.pageMode === 'single'" class="single-selection">本次精选：{{ output.projects.map(p => p.projectName).join('、') || '暂无合格项目，请补充项目细节' }}</p>
+    <details><summary>岗位职责与要求</summary><a-textarea v-model:value="store.career.jd" :maxlength="16000" :auto-size="{ minRows: 3, maxRows: 6 }" placeholder="粘贴具体岗位职责；岗位版本按职责筛选所有经历板块" aria-label="岗位要求" /></details>
+    <div class="career-actions"><a-button @click="openMaterials">分析岗位并选择素材</a-button><a-button v-if="store.projects.length" :loading="ranking" @click="rank">调整技术项目排序</a-button></div>
+    <p class="career-help">内容以具体岗位职责为准；学生工作与实验室管理可独立展示，不要求填写技术项目。单页模式优先控制篇幅，内容超页时可调整板块或改用多页。</p>
+    <p v-for="gap in store.career.gaps || []" :key="gap" class="career-help">待补充：{{ gap }}</p>
+    <p v-if="store.career.pageMode === 'single' && store.projects.length" class="single-selection">本次技术项目：{{ output.projects.map(p => p.projectName).join('、') || '所选技术项目尚需完善；管理经历不受此限制' }}</p>
     <div v-if="recommendations.length" class="recommendations"><div v-for="item in recommendations" :key="item.id"><b>{{ item.title }}</b><small>{{ item.missing?.length ? '待补充：' + item.missing.join('；') : item.reason }}</small></div><a-button size="small" @click="applyRanking">采用排序与精选项目</a-button></div>
-    <a-modal v-model:open="materialsOpen" title="选择记忆库素材" :confirm-loading="generating" ok-text="生成并追加所选素材" @ok="generateSelected">
-      <p>勾选需要的经历；同名合格项目跳过，待补充项目只合并缺少的栏目，保留手工内容和锁定项。</p>
-      <div v-for="group in groups" :key="group.key" class="material-group"><b>{{ group.label }}</b><label v-for="(item, i) in materialDraft?.[group.key] || []" :key="i"><a-checkbox v-model:checked="selected[`${group.key}:${i}`]">{{ item[group.field] || '未命名条目' }}</a-checkbox></label></div>
-      <p v-if="!materialCount">记忆库暂无可用经历，请先在记忆库中补充。</p>
-    </a-modal>
   </section>
   </details>
 </template>
@@ -28,48 +24,22 @@
 import { computed, ref, watch } from 'vue';
 import { message } from 'ant-design-vue';
 import { useResumeStore } from '../../../store';
-import { useResumeMeta } from '../../../store/useResumeMeta';
 import { getCurrentResumeId } from '../../../store/currentResume';
 import { resumeForOutput } from '../../../utils/projectStructure';
 import { singleAccent } from '../../../utils/singleAppearance';
-const store = useResumeStore(), meta = useResumeMeta();
+const store = useResumeStore();
 const output = computed(() => resumeForOutput(store.$state));
 const colors = [{ name: '深蓝', value: '#1F4E79' }, { name: '墨绿', value: '#23645A' }, { name: '石墨', value: '#46556B' }];
 const accent = computed(() => singleAccent(store.resumeSetting.singleAccent));
 function setAccent(event: Event) { store.resumeSetting.singleAccent = singleAccent((event.target as HTMLInputElement).value); }
 function setAvatarVisible(value: boolean) { store.resumeSetting.singleShowAvatar = value; }
 watch(() => [store.resumeSetting.singleAccent, store.resumeSetting.singleShowAvatar], () => store.saveToLocalStorage());
-const saving = ref(false), loading = ref(false), ranking = ref(false), generating = ref(false), materialsOpen = ref(false);
-const materialDraft = ref<any>(null), selected = ref<Record<string, boolean>>({}), recommendations = ref<any[]>([]);
-let rankingResume = '', materialResume = '';
+const ranking = ref(false), recommendations = ref<any[]>([]);
+let rankingResume = '';
 let rankingSnapshot = '';
-const groups = [{ key: 'projects', label: '项目经历', field: 'projectName' }, { key: 'workExperience', label: '工作经历', field: 'company' }, { key: 'education', label: '教育背景', field: 'school' }, { key: 'skills', label: '技能', field: 'skillName' }, { key: 'honors', label: '荣誉', field: 'honorName' }];
-const materialCount = computed(() => groups.reduce((n, g) => n + (materialDraft.value?.[g.key]?.length || 0), 0));
 watch(() => store.career, () => { store.saveToLocalStorage(); recommendations.value = []; }, { deep: true });
 watch(() => store.career.direction, direction => { if (['', 'AI 应用开发', '算法工程'].includes(store.personalInfo.applicationPosition)) store.updatePersonalInfo({ applicationPosition: direction === 'algorithm' ? '算法工程' : 'AI 应用开发' }); });
-async function saveVariant() {
-  saving.value = true;
-  const snapshot = JSON.parse(JSON.stringify(store.$state));
-  const direction = store.career.direction === 'ai-app' ? 'algorithm' : 'ai-app';
-  snapshot.career.direction = direction;
-  snapshot.personalInfo.applicationPosition = direction === 'algorithm' ? '算法工程' : 'AI 应用开发';
-  try { await meta.createResume(`${meta.currentName.slice(0, 10)} · ${direction === 'algorithm' ? '算法' : 'AI开发'}`); await store.applyFetchedState(snapshot); store.saveToLocalStorage(); await store.flushSync(); message.success('已复制为独立简历，可分别打磨'); }
-  catch { message.error('另存失败，请重试'); } finally { saving.value = false; }
-}
-async function openMaterials() {
-  loading.value = true; materialResume = getCurrentResumeId();
-  try { const r = await fetch(`/api/resume/memory-draft?structure=false&direction=${store.career.direction}`); if (!r.ok) throw new Error(); const j = await r.json(); if (materialResume !== getCurrentResumeId()) return; materialDraft.value = j.draft; selected.value = {}; groups.forEach(g => (j.draft[g.key] || []).forEach((_: any, i: number) => { selected.value[`${g.key}:${i}`] = true; })); materialsOpen.value = true; }
-  catch { message.error('读取记忆素材失败'); } finally { loading.value = false; }
-}
-async function generateSelected() {
-  if (materialResume !== getCurrentResumeId()) { materialsOpen.value = false; message.warning('简历已切换，请重新选择素材'); return; }
-  const draft = { ...materialDraft.value };
-  groups.forEach(g => { draft[g.key] = (draft[g.key] || []).filter((_: any, i: number) => selected.value[`${g.key}:${i}`]); });
-  if (!groups.some(g => draft[g.key].length)) { message.info('请至少选择一项素材'); return; }
-  generating.value = true;
-  try { const r = await fetch('/api/resume/draft/structure', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ draft, direction: store.career.direction, jd: store.career.jd }) }); const j = await r.json(); if (!r.ok) throw new Error(j.detail); if (materialResume !== getCurrentResumeId()) { message.warning('简历已切换，未追加素材'); return; } store.applyMemoryDraft(j.draft); materialsOpen.value = false; }
-  catch { message.error('生成失败，所选材料已保留，可重试'); } finally { generating.value = false; }
-}
+function openMaterials() { window.dispatchEvent(new Event('resume:role-plan')); }
 async function rank() {
   ranking.value = true; rankingResume = getCurrentResumeId();
   rankingSnapshot = JSON.stringify({ projects: store.projects, career: store.career });

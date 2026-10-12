@@ -38,7 +38,7 @@ def launch(store,task,approved=None):
 
 @router.get('/capabilities')
 async def capabilities():
-    return {'version':2,'skills':True,'directory':str(skills.root()),'tools':list(agent.Decision.model_fields['tool'].annotation.__args__),
+    return {'version':3,'role_selection':True,'skills':True,'directory':str(skills.root()),'tools':list(agent.Decision.model_fields['tool'].annotation.__args__),
             'permissions':['approval','full'],'content_confirmation':True}
 
 
@@ -91,6 +91,22 @@ async def approve(identity:str,payload:ApprovalInput):
             raise HTTPException(422,'待办格式无效，请检查标题、日期、重复设置和事项数量') from None
     if payload.draft is not None:
         if pending['tool']=='commit_resume':
+            if task.get('draft', {}).get('kind') == 'resume_selection':
+                from ..resume_roles import SelectionInput, load_plan
+                try:
+                    selection = SelectionInput.model_validate(payload.draft)
+                    plan = load_plan(task['draft']['plan']['id'])
+                    valid = {row['id'] for row in plan['candidates']}
+                    if len(set(selection.selected_ids)) != len(selection.selected_ids) or not set(selection.selected_ids) <= valid:
+                        raise ValueError('素材编号无效')
+                    if plan['research'] and not selection.confirmed_research:
+                        raise ValueError('请先核对调查的岗位要求与来源')
+                except ValueError as exc:
+                    raise HTTPException(422, str(exc)) from None
+                task['draft']['selection'] = selection.model_dump()
+                jobs.event(task,'approval','用户确认岗位素材取舍，生成独立简历')
+                launch(store,task,pending)
+                return task
             from .resume import _validate_resume_payload
             state=payload.draft.get('state')
             if not isinstance(state,dict):
@@ -108,6 +124,8 @@ async def approve(identity:str,payload:ApprovalInput):
         else:
             raise HTTPException(422,'本次操作不接受草稿修改')
     jobs.event(task,'approval','用户批准本次操作：'+pending['tool'])
+    if pending['tool']=='commit_resume' and task.get('draft',{}).get('kind')=='resume_selection':
+        raise HTTPException(422,'请勾选并确认岗位素材后生成')
     launch(store,task,pending)
     return task
 

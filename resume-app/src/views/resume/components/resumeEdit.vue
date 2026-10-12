@@ -3,7 +3,7 @@
     <CareerPanel />
     <SectionManager />
     <a-alert
-      message="项目按栏目分别编辑；点击预览中的项目可以定位到编辑区。"
+      :message="resumeStore.projects.length ? '项目按栏目分别编辑；点击预览中的项目可以定位到编辑区。' : '按岗位展示相关经历；可在板块设置中调整学生工作、管理经历和技能内容。'"
       show-icon
       type="info"
       style="margin-bottom: 10px;"
@@ -29,7 +29,8 @@
       >
         <MenuOutlined />
       </button>
-      <component :is="module.component" />
+      <CustomExperience v-if="module.key.startsWith('custom:')" :section-id="module.key.slice(7)" />
+      <component v-else :is="module.component" />
     </div>
     <div
       v-show="draggingModule"
@@ -46,6 +47,8 @@
 
 <script setup lang="ts">
 import SectionManager from './SectionManager.vue';
+import CustomExperience from './CustomExperience.vue';
+import { sectionTitle, sectionVisible } from '../../../utils/referenceLayout';
 import { computed, ref } from 'vue';
 import type { Component } from 'vue';
 import { MenuOutlined } from '@ant-design/icons-vue';
@@ -84,7 +87,8 @@ const resumeStore = useResumeStore();
 
 const orderedModules = computed(() =>
   resumeStore.sectionOrder
-    .map(key => moduleMap.get(key))
+    .filter(key => sectionVisible(resumeStore.$state, key))
+    .map(key => moduleMap.get(key) || (key.startsWith('custom:') ? { key, label:sectionTitle(resumeStore.$state, key), component:CustomExperience } : undefined))
     .filter((module): module is ModuleDefinition => Boolean(module))
 );
 

@@ -3,23 +3,23 @@
 
 import { initStatusBar, initClock } from './components/status-bar.js';
 import { initEventStream } from './components/event-stream.js';
-import { initChat } from './components/chat.js?v=pm51';
+import { initChat } from './components/chat.js?v=pm52';
 import { initLibrary, refreshLibrary, refreshStats } from './components/memory-browser.js';
 import { initEntryForm } from './components/memory-form.js';
 import { initDrawer } from './components/memory-detail.js';
 import { initImporter } from './components/importer.js';
-import { initSettings, loadSettingsView } from './components/settings.js?v=pm51';
+import { initSettings, loadSettingsView } from './components/settings.js?v=pm52';
 import { toast } from './components/ui.js';
 import { initThreeBg } from "./components/three-bg.js";
 import { initTodos, refreshTodos } from './components/todos.js';
 import { initReminders } from './components/reminders.js';
 import { initAihot, loadAihot } from './components/aihot.js';
 import { initStats, loadStats } from './components/stats.js';
-import { initResumeView, loadResumeView } from './components/resume.js?v=pm51';
+import { initResumeView, loadResumeView } from './components/resume.js?v=pm52';
 import { initPptView, loadPptView } from './components/ppt.js?v=pm42';
-import { initJobAgent, loadJobAgent } from './components/job-agent.js?v=pm51';
-import { initInterviewAgent, loadInterviewAgent } from './components/interview-agent.js?v=pm51';
-import { initSkillManager, loadSkillManager } from './components/skill-manager.js?v=pm51';
+import { initJobAgent, loadJobAgent } from './components/job-agent.js?v=pm52';
+import { initInterviewAgent, loadInterviewAgent } from './components/interview-agent.js?v=pm52';
+import { initSkillManager, loadSkillManager } from './components/skill-manager.js?v=pm52';
 
 import { initAccountGate, initBackupAccounts } from './components/accounts.js?v=pm42';
 await initAccountGate();
@@ -82,8 +82,8 @@ window.addEventListener('open-agent-tool', async event => {
   const {view,id}=event.detail;
   if (!['resume','ppt','agent','interview','aihot','todos'].includes(view)) return;
   switchView(view, id);
-  if (id && view==='agent') { const module=await import('./components/job-agent.js?v=pm51'); module.openJobAgent(id); }
-  if (id && view==='interview') { const module=await import('./components/interview-agent.js?v=pm51'); module.openInterviewAgent(id); }
+  if (id && view==='agent') { const module=await import('./components/job-agent.js?v=pm52'); module.openJobAgent(id); }
+  if (id && view==='interview') { const module=await import('./components/interview-agent.js?v=pm52'); module.openInterviewAgent(id); }
 });
 
 /* ---------- 全局事件联动 ---------- */

@@ -1,4 +1,5 @@
 import { esc, toast } from './ui.js';
+import { showRoleReview } from './resume-role-review.js';
 
 const $ = id => document.getElementById(id);
 const statuses = {running:'执行中', completed:'材料已准备', waiting_input:'需要补充材料', failed:'执行失败', interrupted:'运行已中断', paused:'已暂停', cancelled:'已取消', created:'已创建'};
@@ -35,7 +36,7 @@ function render(task) {
     ${task.error ? `<p class="agent-notice" role="status">${esc(task.error)}</p>` : ''}
     ${pending ? `<form id="agent-answer-form" class="agent-answer"><h3>${esc(task.question || '检查执行记录后继续')}</h3>
       <label>补充真实经历（${task.status === 'waiting_input' ? '必填' : '可选'}）<textarea name="answer" rows="4" maxlength="6000" ${task.status === 'waiting_input' ? 'required' : ''}></textarea></label>
-      <div class="agent-answer-options"><label>材料名称<input name="source_title" maxlength="100" value="用户补充材料"></label><label>材料类别<select name="category"><option value="project">项目经历</option><option value="work">工作经历</option><option value="skill">技能</option><option value="honor">荣誉</option><option value="info">个人信息</option></select></label></div>
+      <div class="agent-answer-options"><label>材料名称<input name="source_title" maxlength="100" value="用户补充材料"></label><label>材料类别<select name="category"><option value="project">项目经历</option><option value="work">工作经历</option><option value="other">学生工作 / 管理经历</option><option value="skill">技能</option><option value="honor">荣誉</option><option value="info">个人信息</option></select></label></div>
       <button class="sb-btn primary" type="submit">${task.status === 'waiting_input' ? '补充并继续' : '继续执行'}</button><small>补充内容仅保存在本任务；会随任务发送给你配置的模型。</small></form>` : ''}
     <div class="agent-events"><h3>执行记录</h3><ol>${task.events.slice(-16).map(e => `<li><span>${esc(tools[e.tool] || e.tool)}</span><div>${esc(e.message)}${e.reason ? `<small>${esc(e.reason)}</small>` : ''}</div></li>`).join('')}</ol></div>
     ${materials ? `<div class="agent-materials"><div class="agent-section-heading"><h3>岗位匹配分析</h3><span class="agent-badge">${checked ? '引文核对通过' : '草稿 · 引文待核对'}</span></div>
@@ -43,10 +44,10 @@ function render(task) {
       ${materials.requirements.map(r => `<article class="agent-match"><strong>${r.priority === 'must' ? '必须条件' : '加分条件'} · ${esc(r.quote)}</strong><p>${esc(r.assessment)}</p>${r.evidence.length ? r.evidence.map(e => `<blockquote>${esc(e.quote)}<small>来源：${esc(task.sources[e.source_id]?.title || e.source_id)}</small></blockquote>`).join('') : '<p class="agent-caption">尚无直接记忆证据</p>'}</article>`).join('')}
       <h3>岗位简历素材</h3>${materials.resume_points.length ? materials.resume_points.map(p => `<article class="agent-point"><span>${esc(task.sources[p.source_id]?.title || p.source_id)} · ${esc(sections[p.section] || p.section)}</span><p>${esc(p.quote)}</p></article>`).join('') : '<p>尚无适合写入简历的事实，请补充真实经历。</p>'}
       ${materials.gaps.length ? `<h3>待补充的事实</h3>${lines(materials.gaps)}` : ''}
-      ${task.pending_projects?.length ? `<h3>导出前需要补齐的项目</h3>${task.pending_projects.map(p => `<article class="agent-point"><strong>${esc(p.title)}</strong>${lines(p.missing)}</article>`).join('')}` : ''}
+      ${task.pending_projects?.length ? `<details><summary>技术项目素材待补充 · ${task.pending_projects.length} 项</summary><p>仅当本岗位需要并选择纳入技术项目时，才需完善这些栏目；管理经历可以独立展示。</p>${task.pending_projects.map(p => `<article class="agent-point"><strong>${esc(p.title)}</strong>${lines(p.missing)}</article>`).join('')}</details>` : ''}
       <h3>面试练习</h3>${lines(materials.interview_questions)}
       <h3>一周准备计划</h3><p class="agent-caption">日期以任务创建当天为第 1 天；这些是准备建议，不代表已有经历。</p><div class="agent-plan">${materials.preparation.map(p => `<article><span>第 ${Number(p.day)} 天</span><strong>${esc(p.title)}</strong><p>${esc(p.notes)}</p></article>`).join('')}</div>
-      ${completed ? `<div class="agent-save"><button class="sb-btn primary" data-action="resume">${task.resume_id ? '简历已保存 · 再次核对' : '保存为独立简历'}</button><button class="sb-btn" data-action="todos">${task.todo_ids.length ? '待办已保存 · 再次核对' : '将计划加入待办'}</button><button class="sb-btn" data-action="interview">用此岗位模拟面试</button><p>不完整的项目会进入简历工坊的待补充清单，补齐后再导出。</p></div>` : ''}</div>` : ''}
+      ${completed ? `<div class="agent-save"><button class="sb-btn primary" data-action="resume">${task.resume_id ? '简历已保存 · 制作新岗位版' : '选择素材并生成岗位简历'}</button><button class="sb-btn" data-action="todos">${task.todo_ids.length ? '待办已保存 · 再次核对' : '将计划加入待办'}</button><button class="sb-btn" data-action="interview">用此岗位模拟面试</button><p>先核对拟采用、补充和排除的素材，再保存独立简历；只需完善本岗位实际采用的经历。</p></div>` : ''}</div>` : ''}
     <details class="agent-sources"><summary>查看 ${Object.keys(task.sources).length} 条来源材料</summary>${Object.values(task.sources).map(s => `<article><h4>${esc(s.title)}</h4><pre>${esc(s.text)}</pre></article>`).join('')}</details>`;
   box.querySelectorAll('[data-action]').forEach(button => { button.disabled = busy; });
   $('agent-answer-form')?.addEventListener('submit', async event => {
@@ -91,10 +92,18 @@ async function action(name, payload = {}) {
   const id = selected;
   $('agent-detail').querySelectorAll('button').forEach(button => { button.disabled = true; });
   try {
+    if (name === 'resume') {
+      let plan;
+      try { plan = await api(`/tasks/${encodeURIComponent(id)}/resume-plan`, {}); }
+      catch (error) { throw new Error(error.message === 'Not Found' ? '后台尚未加载岗位筛选功能，请重启后台后刷新' : error.message); }
+      const selection = await showRoleReview(plan);
+      if (!selection) return;
+      payload = {plan_id:plan.id,...selection};
+    }
     const result = await api(`/tasks/${encodeURIComponent(id)}/${name}`, payload);
     if (name === 'resume') {
       if (!result.resume_id) throw new Error('保存结果缺少简历编号，请刷新任务后重试');
-      toast('独立简历已保存，正在打开，可在项目经历中补充细节', 'ok');
+      toast('岗位独立简历已保存，正在打开', 'ok');
       window.dispatchEvent(new CustomEvent('open-agent-tool', { detail: { view: 'resume', id: result.resume_id } }));
     }
     if (name === 'todos') { toast(`已保存 ${result.todo_ids.length} 项待办`, 'ok'); window.dispatchEvent(new Event('todo-changed')); }

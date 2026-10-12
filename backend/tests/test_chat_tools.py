@@ -149,7 +149,7 @@ class ChatToolsTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_news_and_batch_capabilities_are_discoverable(self):
         capabilities=await agent_api.capabilities()
-        self.assertEqual(capabilities['version'],2);self.assertIn('query_ai_news',capabilities['tools']);self.assertIn('create_todos',capabilities['tools'])
+        self.assertGreaterEqual(capabilities['version'],2);self.assertIn('query_ai_news',capabilities['tools']);self.assertIn('create_todos',capabilities['tools'])
 
     async def test_batch_attachments_are_canonical_and_foreign_paths_rejected(self):
         from backend.api.attachments import save_upload

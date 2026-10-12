@@ -1095,3 +1095,16 @@ backups/auto-*.zip               自动备份（每日首次启动，保留 10 �
 - capabilities版本2，前端缓存pm51；旧后台提示新增工具需重启，原有工具仍可用，旧版本待办不显示无效编辑框，刷新检查保持同版本的正在编辑内容。主前端原生ES Module；Vue工作台此次无修改。README、docs/CONVERSATION_AGENT.md更新。
 - 新增14项合成单元检查；build/chat-tools-final-tests.log 全量337项，336通过/1Windows符号链接权限跳过。Edge8787独立PM_DATA_DIR/PM_SKILLS_DIR和模拟模型、真实保存接口，build/chat-tools-browser-report.json 14项通过、页面异常0：资讯安全链接/跳转、通知分项和条件、空期限/不重复、审批前编辑、真实待办保存与刷新、拒绝、普通模式两功能、full批量、失败不显示伪新闻、760px、旧后台提示。实机匿名AIHOT读接口验证日志build/chat-news-live-check.log；没有付费模型验收，真实模型规划/语义取舍仍取决于所配置模型。
 - 真实8000只读capabilities仍version1且无query_ai_news/create_todos，需手动重启后刷新才生效。§52此前自动审批拒绝重启(reason: blocked by policy)，未重复停止真实服务或绕过；只关闭命令行核对的build.chat-tools-qa-server隔离后台。本轮不构建安装包，不修改真实账号/资料/技能或创建真实待办，提交本地推backup main，不推origin。
+
+## 59. 按具体岗位制作独立简历（2026-10-12）
+
+- 用户确认三个生成入口按具体职责筛选，缺JD先选择补充或不补充并调查；无关技术项目排除，助管优先学生工作/实验室管理，技术项目可摘管理协调片段，相关技术能力少量补充，板块可变，缺事实提示补充，正式生成前手工调整取舍，岗位版本独立保留。
+- backend/resume_roles.py 冻结账号内素材方案，模型只返回候选ID/main-support-exclude/板块/连续原文quote/reason/gaps；检查编号、重复、类型与引文，遗漏默认排除，不把技术项目改为受雇工作。原生素材同名优先当前手工版本，自定义相同条目去重；other类经历与原pendingProjects也参与分析。管理/学生/技术补充使用customSections，不经过技术指标门槛；原生技术项目仍经过structure_draft与既有导出检查。
+- /api/resume/role-plan及读取/确认生成；resumes/_plans/rp-*.json快照，本账号作用域，200条/15万字符，最终既有4MB/80条限制。成品r-role-方案ID-选择哈希.json，重试保留手工修改，新分析为新版本。只将所选实际材料写入成品，personalInfo复用本人字段，岗位要求/来源/所选ID/缺口在career；原简历与记忆不改。方案属于中间数据未进入既有备份，成品照常备份。
+- role_research.py匿名公开Bing RSS检索，仅发送岗位名称，读取有限HTTPS正文，内网/本机地址拒绝，不跟随资料页面跳转；区分正文/摘要并记录获取时间，过滤泛化无关结果，可缩短角色词重查。缺匹配或网络失败提示补通知，不从训练知识伪造官方JD；成功也需明确人工核对。本环境实机查询大学实验室助管得到无匹配，已验证其正确返回补充提示，未声称找到用户实际岗位通知；成功路径使用合成来源验收。
+- 对话 prepare_resume缺JD且未选择research时waiting_input，明确补充/调查选择；有JD或明确调查时生成resume_selection并在full/approval均等待。approve验证selected_ids及研究确认，commit_resume按确认方案生成r-chat独立版。capabilities version3/role_selection。旧草稿的state确认仍兼容。
+- 求职Agent新增/resume-plan，包含全部已检索经历（包括未采用源及other类），确认/resume检查plan归属、记录独立版。无参数旧页面不能直接新建，已有版本可读取；原内部save_resume保留供旧任务/测试调用。规划提示改为按岗位检索与收集事实，管理岗不要求无关项目指标；待补项目改为可展开说明，仅实际纳入时须完善。
+- Vue Header按钮与CareerPanel入口统一RoleResumeModal；先JD分析/显式调查，再可勾选的原文与理由、来源确认、缺口、独立生成。手工编辑先flush再切换，修改岗位需重新分析，切换简历时禁止旧结果应用。模态内滚动和固定确认条，760px适配。CustomExperience直接编辑学生/管理/补充板块，隐藏板块不再占用编辑区；预览/PDF/Word沿用参考布局。原技术方向保留为整理偏好，不决定岗位身份。
+- 原生resume-role-review.js用于对话及求职确认，调查来源安全链接，轮询保留勾选。保存入口直接打开岗位版本，去掉一律完善项目的提示；主缓存pm52，Vue类型检查/构建及输出测试通过，产物复制frontend/resume。
+- 新23项backend/tests/test_resume_roles.py；build/resume-role-final-tests.log全量360项359通过/1Windows符号链接权限跳过。build/resume-role-browser-report.json Edge15项页面异常0，覆盖三入口、无关排除、取消技术补充、独立版本、管理直接编辑/刷新、改岗位重分析、调查来源与确认/失败、full内容确认、缺JD询问、拒绝不保存、求职跳转、760px、真实PDF/Word。合成管理PDF1页/可提取文本/无项目标题或无关推荐模型，截图已查看。测试隔离绝对PM_DATA_DIR及PM_SKILLS_DIR，不调用真实付费模型，不修改真实账号数据。
+- 真实8000只读/health200 version1.0.13、resume capabilities无role_selection，后台仍待重启；此前§52自动审批拒绝重启(reason: blocked by policy)，未重复停止/绕过真实服务。只关闭命令行核对的build.resume-role-qa-server隔离服务。本轮源码与docs/RESUME_ROLES.md、README、相关操作说明提交本地推backup main，不推origin，不构建安装包。

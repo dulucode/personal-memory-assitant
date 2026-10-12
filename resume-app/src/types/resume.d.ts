@@ -108,7 +108,7 @@ export interface ResumeSetting {
 }
 
 export interface ResumeState {
-  career: { direction: 'ai-app' | 'algorithm'; jd: string; pageMode: 'single' | 'multi'; singleProjectCount?: number };
+  career: { direction: 'ai-app' | 'algorithm'; jd: string; pageMode: 'single' | 'multi'; singleProjectCount?: number; roleTitle?: string; rolePlanId?: string; selectedMaterialIds?: string[]; gaps?: string[]; researchSources?: { title: string; url: string; fetched_at: string }[] };
   personalInfo: PersonalInfo;
   education: Education[];
   workExperience: WorkExperience[];

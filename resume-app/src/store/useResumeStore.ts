@@ -217,26 +217,7 @@ export const useResumeStore = defineStore('resume', {
     },
     // 从主应用记忆库生成简历初稿
     async applyMemoryDraftFromApi() {
-      const targetId = getCurrentResumeId();
-      const direction = this.career.direction;
-      try {
-        const r = await fetch(`/api/resume/memory-draft?direction=${this.career.direction}`);
-        if (!r.ok) throw new Error(`HTTP ${r.status}`);
-        const j = await r.json();
-        if (targetId !== getCurrentResumeId() || direction !== this.career.direction) {
-          message.info('简历或岗位方向已切换，未并入这次初稿，请重新生成');
-          return;
-        }
-        const c = j?.counts || {};
-        const total = (c.info || 0) + (c.project || 0) + (c.honor || 0) + (c.work || 0) + (c.skill || 0);
-        if (!total) {
-          message.info('记忆库里还没有档案内容，先在「对话 / 导入 / 录入」里积累个人记忆');
-          return;
-        }
-        this.applyMemoryDraft(j.draft);
-      } catch (e) {
-        message.error('读取记忆库初稿失败，请稍后重试');
-      }
+      window.dispatchEvent(new Event('resume:role-plan'));
     },
     // 把初稿并入当前简历：个人信息只填空字段，板块条目同标题跳过、其余追加
     applyMemoryDraft(draft: Record<string, any>) {

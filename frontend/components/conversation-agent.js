@@ -1,4 +1,5 @@
 import { esc, toast } from './ui.js';
+import { roleReview, roleSelection } from './resume-role-review.js';
 import { mdToHtml } from './markdown.js';
 
 const $=id=>document.getElementById(id);
@@ -17,7 +18,7 @@ function links(result){
  if(!result||typeof result!=='object')return '';
  if(Array.isArray(result))return result.map(links).join('');
  const download=typeof result.download==='string'&&result.download.startsWith('/api/')?`<a class="sb-btn" href="${esc(result.download)}" download>下载成品</a>`:'';
- const view=result.view&&['resume','ppt','agent','interview','aihot','todos'].includes(result.view)?`<button class="sb-btn" data-agent-view="${esc(result.view)}" data-id="${esc(result.resume_id||result.job_task_id||result.interview_task_id||'')}">${result.view==='resume'?'打开已保存简历 · 完善项目':result.view==='aihot'?'查看AI热点':result.view==='todos'?'查看已创建待办':'打开对应功能'}</button>`:'';
+ const view=result.view&&['resume','ppt','agent','interview','aihot','todos'].includes(result.view)?`<button class="sb-btn" data-agent-view="${esc(result.view)}" data-id="${esc(result.resume_id||result.job_task_id||result.interview_task_id||'')}">${result.view==='resume'?'打开已保存简历 · 编辑岗位版本':result.view==='aihot'?'查看AI热点':result.view==='todos'?'查看已创建待办':'打开对应功能'}</button>`:'';
  const attachments=Array.isArray(result.attachments)?result.attachments.map(a=>typeof a.file_id==='string'?`<a class="sb-btn" href="/api/attachments/${encodeURIComponent(a.file_id)}" download>${esc(a.filename)}</a>`:'').join(''):'';
  return download+view+attachments+(Array.isArray(result.outputs)?result.outputs.map(o=>typeof o.download==='string'&&o.download.startsWith('/api/')?`<a class="sb-btn" href="${esc(o.download)}" download>${esc(o.name)}</a>`:'').join(''):'');
 }
@@ -35,6 +36,7 @@ function newsPreview(result){
 }
 
 function draftPreview(draft){
+ if(draft.kind==='resume_selection')return roleReview(draft.plan);
  if(draft.kind==='ppt')return `<h3>${esc(draft.outline.title||'PPT大纲')}</h3>`+(draft.outline.slides||[]).map((s,i)=>`<article class="agent-point"><strong>${i+1}. ${esc(s.title)}</strong><p>${esc(s.core||s.need||'')}</p></article>`).join('');
  const state=draft.state,info=state.personalInfo||{};
  let html=`<h3>${esc(info.name||'简历草稿')} · ${esc(info.applicationPosition||draft.name)}</h3>`;
@@ -44,6 +46,7 @@ function draftPreview(draft){
   html+=`<h4>${label}</h4>`+items.map(item=>`<article class="agent-point"><strong>${esc(item.projectName||item.company||item.school||item.skillName||item.honorName||'')}</strong><p>${esc([item.position,item.role,item.description].filter(v=>typeof v==='string'&&v).join('\n'))}</p>${Array.isArray(item.blocks)?item.blocks.map(b=>`<p>${esc(b.label||b.key||'')}：${esc(b.text||'')}</p>`).join(''):''}</article>`).join('');
  }
  if(state.pendingProjects?.length)html+=`<p>还有 ${state.pendingProjects.length} 个项目需要补充真实事实，可保存后到简历工作台完善。</p>`;
+ for(const section of state.customSections||[])html+=`<h4>${esc(section.title)}</h4>`+(section.items||[]).map(item=>`<article class="agent-point"><strong>${esc(item.title)}</strong><p>${esc(item.description)}</p></article>`).join('');
  return html;
 }
 
@@ -59,11 +62,11 @@ function render(task){
  ${task.reply?`<div class="agent-reply">${mdToHtml(task.reply)}</div>`:''}
  ${task.observations.filter(o=>o.tool==='query_ai_news'&&o.result?.items).map(o=>newsPreview(o.result)).join('')}
  ${task.observations.filter(o=>o.tool==='create_todos'&&o.result?.todo_ids).map(o=>`<section class="agent-notice"><strong>已创建 ${o.result.todo_ids.length} 项待办</strong>${todoPreview(o.result)}${links(o.result)}</section>`).join('')}
- ${task.observations.filter(o=>o.tool==='commit_resume'&&o.result?.resume_id).map(o=>`<section class="agent-notice"><p>简历已保存到当前账号的 AI 简历；待补充项目可在「项目经历」中展开编辑。</p>${links(o.result)}</section>`).join('')}
+ ${task.observations.filter(o=>o.tool==='commit_resume'&&o.result?.resume_id).map(o=>`<section class="agent-notice"><p>独立岗位版本已保存到当前账号的 AI 简历，可继续调整板块与内容。</p>${links(o.result)}</section>`).join('')}
  ${task.tool_progress?`<p class="agent-notice">${esc(task.tool_progress.message)} · ${Number(task.tool_progress.pct||0)}%</p>`:''}
  ${pending?`<section class="agent-answer"><h3>确认${esc(labels[pending.tool]||pending.tool)}</h3><p>${esc(pending.reason)}</p>${['create_todo','create_todos'].includes(pending.tool)?`<p>核对下面的待办；没有具体日期的阶段要求保留在详细要求中。</p>${pending.arguments.attach_current_files?`<p>本次附件将关联到这些待办：${esc(task.input.attachments?.map(a=>a.filename).join('、')||'未附文件')}</p>`:''}${todoPreview(pending.arguments,canEditTodos)}`:`<pre>${esc(JSON.stringify(pending.arguments,null,2))}</pre>`}
  ${pending.tool==='run_script'?`<p>脚本使用当前系统用户权限，可联网、安装依赖及访问项目之外的文件；此确认只针对本次脚本和参数。</p><p>任务技能版本：${esc(task.skill_info?.revision?.slice(0,12)||'')} <a class="sb-btn" href="/api/conversation-agent/tasks/${encodeURIComponent(task.id)}/skill-file?path=${encodeURIComponent(pending.arguments.path)}" download>查看本次脚本</a></p>`:''}
- ${task.draft?`${draftPreview(task.draft)}<details class="agent-sources"><summary>展开编辑草稿</summary><label>${task.draft.kind==='ppt'?'编辑大纲':'编辑简历草稿'}<textarea id="chat-agent-draft" rows="10">${esc(JSON.stringify(task.draft.kind==='ppt'?{outline:task.draft.outline}:{state:task.draft.state},null,2))}</textarea></label></details>`:''}
+ ${task.draft?`${draftPreview(task.draft)}${task.draft.kind==='resume_selection'?'':`<details class="agent-sources"><summary>展开编辑草稿</summary><label>${task.draft.kind==='ppt'?'编辑大纲':'编辑简历草稿'}<textarea id="chat-agent-draft" rows="10">${esc(JSON.stringify(task.draft.kind==='ppt'?{outline:task.draft.outline}:{state:task.draft.state},null,2))}</textarea></label></details>`}`:''}
  <div class="agent-actions"><button class="sb-btn primary" data-agent-action="approve">确认并执行</button><button class="sb-btn" data-agent-action="reject">拒绝本次操作</button></div></section>`:''}
  ${resumable?`<form id="chat-agent-answer"><label>${task.question?esc(task.question):'补充要求或检查记录后继续'}<textarea name="answer" rows="3" maxlength="16000" ${task.status==='waiting_input'?'required':''}></textarea></label><button class="sb-btn" type="submit">继续任务</button></form>`:''}
  <div class="agent-actions">${!['completed','cancelled'].includes(task.status)?'<button class="sb-btn" data-agent-action="cancel">取消任务</button>':''}</div>
@@ -84,7 +87,7 @@ async function detail(force=false){
  clearTimeout(timer);if(!selected)return;
  const id=selected,ticket=++sequence,task=await api('/tasks/'+encodeURIComponent(id));
  if(id!==selected||ticket!==sequence)return;
- if(force||task.status!==renderedStatus||!$('chat-agent-answer')&&!$('chat-agent-draft')&&!$('chat-agent-task').querySelector('.agent-answer [data-todo-field]')||task.status==='running')render(task);
+ if(force||task.status!==renderedStatus||!$('chat-agent-answer')&&!$('chat-agent-draft')&&!$('chat-agent-task').querySelector('.agent-answer [data-todo-field], [data-role-review]')||task.status==='running')render(task);
  if(task.status==='running')timer=setTimeout(()=>detail().catch(e=>toast(e.message,'err')),1400);else await history();
 }
 
@@ -104,6 +107,7 @@ async function action(name,payload={}){
     payload.arguments=args;
    }
    if(name==='approve'&&$('chat-agent-draft'))payload.draft=JSON.parse($('chat-agent-draft').value);
+   if(name==='approve'&&$('chat-agent-task').querySelector('[data-role-review]'))payload.draft=roleSelection($('chat-agent-task'));
    name='approve';
   }
   await api(`/tasks/${encodeURIComponent(selected)}/${name}`,payload);await detail(true);
