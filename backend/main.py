@@ -27,6 +27,8 @@ from .api.settings import router as settings_router
 from .api.todos import router as todos_router
 from .api.job_agent import router as job_agent_router
 from .api.interview_agent import router as interview_agent_router
+from .api.conversation_agent import router as conversation_agent_router
+from .api.skills import router as skills_router
 
 
 BASE_DIR = Path(__file__).parent.parent
@@ -96,6 +98,8 @@ app.include_router(resume_router, prefix="/api")
 app.include_router(ppt_router, prefix="/api")
 app.include_router(job_agent_router, prefix="/api")
 app.include_router(interview_agent_router, prefix="/api")
+app.include_router(conversation_agent_router, prefix="/api")
+app.include_router(skills_router, prefix="/api")
 
 
 @app.get("/health")

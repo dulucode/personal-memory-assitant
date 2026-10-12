@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;700;800&family=Manrope:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/styles.css?v=pm48">
+  <link rel="stylesheet" href="/static/styles.css?v=pm49">
   <!-- ThreeUI 官方组件样式（CloudField 3D 背景） -->
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@designcodeio/threeui@1.2.0/lib-dist/style.css" media="print" onload="this.media='all'">
 </head>
@@ -58,6 +58,7 @@
         <button type="button" class="side-item" data-view="resume"><img class="nav-ico" src="/static/assets/icons/resume.svg" alt=""><span>AI 简历</span></button>
         <button type="button" class="side-item" data-view="agent"><img class="nav-ico" src="/static/assets/icons/tasks.svg" alt=""><span>求职 Agent</span></button>
         <button type="button" class="side-item" data-view="interview"><img class="nav-ico" src="/static/assets/icons/chat.svg" alt=""><span>模拟面试</span></button>
+        <button type="button" class="side-item" data-view="skills"><img class="nav-ico" src="/static/assets/icons/gear.svg" alt=""><span>Skill 管理</span></button>
         <button type="button" class="side-item" data-view="ppt"><img class="nav-ico" src="/static/assets/icons/cap.svg" alt=""><span>学术PPT</span></button>
         <span class="side-sep" aria-hidden="true"></span>
         <button type="button" class="side-item" data-view="settings"><img class="nav-ico" src="/static/assets/icons/gear.svg" alt=""><span>设置</span></button>
@@ -110,21 +111,30 @@
               <span class="panel-badge grad">有记忆</span>
             </h2>
             <div class="chat-actions">
-              <span class="panel-sub">说出的事会自动存入记忆库</span>
+              <span class="panel-sub" id="chat-mode-hint">说出的事会自动存入记忆库</span>
               <button type="button" id="chat-new" class="sb-btn" title="清空工作记忆，开始一段新对话（记忆库保留）">➕ 新对话</button>
             </div>
           </header>
+          <div class="chat-agent-toolbar">
+            <label><input id="chat-agent-mode" type="checkbox" disabled> Agent 模式</label>
+            <label>执行权限<select id="chat-agent-permission" title="完全访问允许工具和技能脚本直接执行；脚本拥有当前系统用户权限，可访问项目外文件和网络。简历和PPT草稿仍需确认。"><option value="approval">需要批准</option><option value="full">完全访问</option></select></label>
+            <span id="chat-skill-selected">未选择 Skill</span><button id="chat-skill-clear" type="button" class="sb-btn">清除技能</button>
+            <select id="chat-agent-history" aria-label="对话Agent执行记录"><option value="">选择执行记录</option></select><button id="chat-agent-refresh" class="sb-btn" type="button">检查后台</button>
+          </div>
+          <p id="chat-agent-unavailable" class="agent-notice" hidden></p>
           <div class="chat-main">
             <div id="chat-log" class="chat-log"></div>
+            <div id="chat-agent-task" class="chat-agent-task agent-card" aria-live="polite" hidden></div>
             <div class="chat-suggest" id="chat-suggest"></div>
           </div>
           <form id="chat-form" class="chat-form">
+            <div id="chat-skill-picker" class="chat-skill-picker" role="group" aria-label="选择项目Skill" hidden></div>
             <div id="chat-attachment-list" class="chat-attachment-list" aria-live="polite" hidden></div>
             <div class="chat-compose-row">
               <label class="chat-attach-btn" title="添加 PDF、文档、表格、演示文稿或压缩包（最多 10 个，原件大小仅受本地空间限制）" aria-label="添加附件">
                 📎<input id="chat-file" type="file" multiple hidden>
               </label>
-              <input id="chat-input" type="text" placeholder="说说你的近况…支持 Ctrl+V 粘贴截图或文件" autocomplete="off">
+              <input id="chat-input" type="text" placeholder="描述任务，或输入 / 选择 Skill；支持粘贴文件" autocomplete="off">
               <button type="submit" id="chat-send" title="发送" aria-label="发送">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
                   <path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4Z"/>
@@ -311,7 +321,7 @@
                   <label class="bk-check"><input type="checkbox" id="bk-todos" checked> 待办事项</label>
                   <label class="bk-check"><input type="checkbox" id="bk-resume" checked> AI 简历数据</label>
                   <label class="bk-check"><input type="checkbox" id="bk-ppt" checked> 学术PPT数据</label>
-                  <label class="bk-check"><input type="checkbox" id="bk-agent" checked> 求职与面试 Agent 任务</label>
+                  <label class="bk-check"><input type="checkbox" id="bk-agent" checked> 对话、求职与面试 Agent 任务</label>
                   <label class="bk-check"><input type="checkbox" id="bk-llm" checked> 模型 API Key</label>
                   <label class="bk-check"><input type="checkbox" id="bk-emb" checked> 嵌入模型</label>
                 </div>
@@ -541,6 +551,15 @@
           <div class="agent-card"><div class="agent-section-heading"><h3>面试记录</h3><button id="interview-refresh" class="sb-btn" type="button">刷新</button></div><div id="interview-history"></div></div>
         </aside>
         <div id="interview-detail" class="agent-card agent-detail" aria-live="polite"><div class="agent-empty"><h2>把经历讲清楚，把技术讲深入</h2><p>每次回答一个问题，面试官会结合你的回答继续追问。</p><p>结束后查看逐题反馈，并将练习计划加入待办。</p></div></div>
+      </div>
+    </section>
+    <section id="view-skills" class="view" hidden>
+      <div class="agent-workspace">
+        <aside class="agent-sidebar"><div class="agent-card"><h2>项目 Skill</h2><p id="skills-directory" class="agent-caption"></p><div class="agent-actions"><button id="skill-new" class="sb-btn primary">新建</button><button id="skill-refresh" class="sb-btn">刷新</button></div><div id="skill-list"></div></div>
+          <div class="agent-card"><h3>导入本地 Skill</h3><label>导入后的名称<input id="skill-import-name" maxlength="64" placeholder="例如 resume-helper"></label><label>ZIP 技能包<input id="skill-import-zip" type="file" accept=".zip"></label><label>或选择技能文件夹<input id="skill-import-folder" type="file" webkitdirectory multiple></label><p class="agent-caption">每包一个 SKILL.md，最多20MB / 200个文件；导入不会执行脚本。</p></div></aside>
+        <div class="agent-card agent-detail"><form id="skill-form" class="agent-answer"><h2>编辑 Skill</h2><label>名称<input id="skill-name" maxlength="64" pattern="[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}" required></label><label>SKILL.md<textarea id="skill-instructions" rows="15" maxlength="30000" required></textarea></label><label><input id="skill-enabled" type="checkbox" checked>启用</label><div class="agent-actions"><button type="submit" class="sb-btn primary">保存 Skill</button><button type="button" id="skill-delete" class="sb-btn">删除</button><a id="skill-export" class="sb-btn" download hidden>导出技能包</a></div></form>
+          <details class="agent-sources"><summary>参考文件与脚本</summary><label>已有文件<select id="skill-files"></select></label><label>文件相对路径<input id="skill-file-path" placeholder="scripts/main.py 或 references/guide.md"></label><label>UTF-8 文本内容<textarea id="skill-file-content" rows="12"></textarea></label><button id="skill-file-save" class="sb-btn">保存文件</button></details>
+          <p class="agent-caption">回到对话输入 / 选择技能；“完全访问”允许技能脚本使用本机用户权限联网、安装依赖及访问项目之外的文件，默认“需要批准”。简历草稿与PPT大纲始终先确认。</p></div>
       </div>
     </section>
     <section id="view-resume" class="view" hidden>
@@ -773,6 +792,6 @@
     }
   }
   </script>
-  <script type="module" src="/static/app.js?v=pm48"></script>
+  <script type="module" src="/static/app.js?v=pm49"></script>
 </body>
 </html>

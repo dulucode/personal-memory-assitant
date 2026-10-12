@@ -3111,8 +3111,8 @@ body {
 .legacy-progress>span { display:block; width:35%; height:100%; background:#ffae3d; animation:legacy-progress 1.5s ease-in-out infinite alternate; }
 @keyframes legacy-progress { to { transform:translateX(185%); } }
 @media (prefers-reduced-motion:reduce) { .legacy-progress>span { animation:none; width:100%; } }
-body:is([data-view="agent"],[data-view="interview"]) { height:100vh; height:100dvh; overflow:hidden; }
-#view-agent,#view-interview { height:100%; min-height:0; overflow:hidden; }
+body:is([data-view="agent"],[data-view="interview"],[data-view="skills"]) { height:100vh; height:100dvh; overflow:hidden; }
+#view-agent,#view-interview,#view-skills { height:100%; min-height:0; overflow:hidden; }
 .agent-workspace { height:100%; min-height:0; display:grid; grid-template-columns:minmax(260px,340px) minmax(0,1fr); gap:22px; align-items:start; overflow:hidden; }
 .agent-sidebar { height:100%; min-height:0; display:grid; gap:18px; align-content:start; overflow-y:auto; overscroll-behavior:contain; scrollbar-gutter:stable; padding-right:4px; }
 .agent-detail { max-height:100%; min-height:0; overflow-y:auto; overscroll-behavior:contain; scrollbar-gutter:stable; }
@@ -3163,5 +3163,14 @@ body:is([data-view="agent"],[data-view="interview"]) { height:100vh; height:100d
 .agent-answer-options { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
 .agent-sources { margin-top:20px; }.agent-sources summary { cursor:pointer; color:#94723e; }
 .agent-sources pre { white-space:pre-wrap; overflow-wrap:anywhere; font:inherit; font-size:13px; background:#fff8ed; padding:14px; border-radius:10px; }
-@media(max-width:1000px) { #view-agent,#view-interview { overflow-y:auto; overscroll-behavior:contain; }.agent-workspace { height:auto; overflow:visible; grid-template-columns:1fr; }.agent-sidebar { height:auto; overflow:visible; scrollbar-gutter:auto; padding-right:0; }.agent-detail { max-height:none; overflow:visible; scrollbar-gutter:auto; }.agent-empty { padding:30px 10px; } }
+@media(max-width:1000px) { #view-agent,#view-interview,#view-skills { overflow-y:auto; overscroll-behavior:contain; }.agent-workspace { height:auto; overflow:visible; grid-template-columns:1fr; }.agent-sidebar { height:auto; overflow:visible; scrollbar-gutter:auto; padding-right:0; }.agent-detail { max-height:none; overflow:visible; scrollbar-gutter:auto; }.agent-empty { padding:30px 10px; } }
 @media(max-width:600px) { .agent-card { padding:16px; }.agent-answer-options { grid-template-columns:1fr; } }
+.chat-agent-toolbar { display:flex; gap:8px; padding:8px 16px; align-items:center; flex-wrap:wrap; font-size:12px; }
+.chat-agent-toolbar label { display:flex; gap:5px; align-items:center; }.chat-agent-toolbar select { max-width:190px; border:1px solid #eadcc8; border-radius:8px; padding:5px; background:#fffdf8; }
+.chat-agent-task { margin:10px; }.chat-agent-task pre { white-space:pre-wrap; overflow-wrap:anywhere; max-height:240px; overflow:auto; font-size:12px; }
+.chat-agent-task textarea { box-sizing:border-box; width:100%; }.chat-agent-task .agent-reply { white-space:pre-wrap; }
+.chat-form { position:relative; }.chat-skill-picker { position:absolute; bottom:100%; left:16px; right:16px; z-index:25; max-height:250px; overflow:auto; padding:8px; background:#fffcf6; border:1px solid #e6ba77; border-radius:12px; box-shadow:0 8px 24px #936c2326; }
+.chat-skill-picker button { display:flex; flex-direction:column; align-items:start; width:100%; padding:10px; border:0; border-radius:8px; background:transparent; color:#59442e; cursor:pointer; }.chat-skill-picker button:hover,.chat-skill-picker button:focus { background:#fff0d4; }.chat-skill-picker span { font-size:12px; text-align:left; }.chat-skill-picker button:disabled { opacity:.5; cursor:default; }
+.chat-agent-toolbar~.chat-main { overflow:auto; }.chat-agent-toolbar~.chat-main .chat-log { flex-shrink:0; overflow:visible; }
+#view-skills input[type="checkbox"] { width:auto; }
+#view-skills label:has(>input[type="checkbox"]) { flex-direction:row; align-items:center; }

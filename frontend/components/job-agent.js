@@ -145,3 +145,5 @@ export async function loadJobAgent() {
     await refreshDetail();
   } catch (error) { toast(error.message, 'err'); }
 }
+
+export async function openJobAgent(id) { $('agent-detail').innerHTML=''; await selectTask(id); }

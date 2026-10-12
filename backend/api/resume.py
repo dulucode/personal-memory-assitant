@@ -353,7 +353,7 @@ def _split_skills(text: str) -> list[str]:
 
 
 @router.get("/memory-draft")
-async def memory_draft(direction: Literal['ai-app', 'algorithm'] = 'ai-app', structure: bool = True):
+async def memory_draft(direction: Literal['ai-app', 'algorithm'] = 'ai-app', structure: bool = True, jd: str = ''):
     from ..memory import semantic_memory
 
     draft = {
@@ -434,7 +434,7 @@ async def memory_draft(direction: Literal['ai-app', 'algorithm'] = 'ai-app', str
 
     if structure:
         from ..resumegen import structure_draft
-        draft = await structure_draft(draft, direction)
+        draft = await structure_draft(draft, direction, jd)
         # Project facts are structured above; legacy rewrite is retained for work entries only.
         work = await _rewrite_first_person({"projects": [], "workExperience": draft["workExperience"]})
         draft['workExperience'] = work['workExperience']

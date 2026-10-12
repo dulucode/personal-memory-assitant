@@ -22,6 +22,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from ..config import DATA_DIR
+from ..runtime_paths import ScopedDict
 from ..pptgen import pipeline
 from ..pptgen import uploads
 from ..pptgen.spec import (
@@ -46,6 +47,7 @@ _FILE_WHITELIST = re.compile(
     r"^(deck\.pptx|montage\.png|qa-report\.json|qa-note\.md|content-report\.json|previews/slide-\d+\.png|diagrams/slide-\d+\.svg)$")
 
 _BACKGROUND_TASKS: set[asyncio.Task] = set()
+_GENERATION_TASKS = ScopedDict()
 
 
 # ---------------------------------------------------------------------------
@@ -625,6 +627,8 @@ async def generate(req: GenerateRequest):
     track_task(task, "PPT生成")
     _BACKGROUND_TASKS.add(task)
     task.add_done_callback(_BACKGROUND_TASKS.discard)
+    _GENERATION_TASKS[pid] = task
+    task.add_done_callback(lambda done: _GENERATION_TASKS.pop(pid,None))
     return {"id": pid}
 
 

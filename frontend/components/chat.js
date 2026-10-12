@@ -11,6 +11,7 @@
 import { esc, fmtHM, fmtSize, toast, fileIcon, CATEGORY_META } from './ui.js';
 import { mdToHtml } from './markdown.js';
 import { MAX_ATTACHED_FILES, chooseAttachmentReplacement, uploadAttachment, uploadProgressHTML } from './file-upload.js?v=pm13';
+import { initConversationAgent } from './conversation-agent.js?v=pm49';
 
 const SUGGESTIONS = [
   '我获得过哪些荣誉？',
@@ -120,6 +121,7 @@ export function initChat() {
 
   renderEmpty(log);
   renderSuggestions();
+  const conversationAgent = initConversationAgent({input,button:btn,appendMsg});
 
   form.addEventListener('submit', (e) => {
     e.preventDefault();
@@ -130,8 +132,10 @@ export function initChat() {
   document.getElementById('chat-new')?.addEventListener('click', async () => {
     if (sending || uploading) { toast('请等当前操作完成', 'warn'); return; }
     try {
-      await fetch('/api/memory/clear?mem_type=working', { method: 'POST' });
-    } catch (err) { console.error('[new conv]', err); }
+      if (!await conversationAgent.reset()) return;
+      const response=await fetch('/api/memory/clear?mem_type=working', { method: 'POST' });
+      if (!response.ok) throw new Error('暂时无法开启新对话，请稍后重试');
+    } catch (err) { toast(err.message,'err'); return; }
     log.innerHTML = '';
     input.value = '';
     attachments = [];
@@ -147,6 +151,15 @@ export function initChat() {
     if (uploading) { toast('附件还在上传中，请稍等', 'warn'); return; }
     if (!text) {
       if (attachments.length) toast('请写一句话说明要用这些文件做什么', 'warn');
+      return;
+    }
+    if (conversationAgent.enabled()) {
+      clearEmpty(log);
+      document.getElementById('chat-suggest')?.setAttribute('hidden', '');
+      sending = true;
+      try {
+        if (await conversationAgent.send(text,[...attachments])) { input.value=''; attachments=[]; }
+      } finally { sending=false; renderAttachments(); input.focus(); }
       return;
     }
     const sentAttachments = [...attachments];
@@ -232,7 +245,7 @@ function renderEmpty(log) {
   div.innerHTML = `
     <img class="chat-empty-art" src="/static/assets/sleepy-cat.png" alt="睡在云朵上的橘猫">
     <b>和我聊聊你的事</b>
-    <span>你说过的荣誉、项目、经历会被自动记进记忆库，<br>随时可以问我「我拿过哪些奖」「XX 项目我做了什么」</span>
+    <span>可以查询你的荣誉、项目和经历，<br>也可以让我制作简历、PPT，或输入 / 选择本地 Skill</span>
   `;
   log.appendChild(div);
 }

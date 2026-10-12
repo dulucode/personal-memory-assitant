@@ -187,3 +187,5 @@ export async function loadInterviewAgent() {
     await detail();
   } catch (e) { toast(e.message,'err'); }
 }
+
+export async function openInterviewAgent(id) { selected=id; current=null; await detail(true); }

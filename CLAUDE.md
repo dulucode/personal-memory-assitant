@@ -3,7 +3,9 @@
 > 给在这个项目里协作的 AI 用的项目说明。
 > **完整交接文档在 [HANDOFF.md](./HANDOFF.md)**（渊源取舍 / 代码级导览 / API 清单 / 数据格式 / 踩坑记录 / 验证约定 / 路线图）。二次开发前先读它，本文件只是速查简版，两者冲突以 HANDOFF.md 为准。
 
-## 当前交接入口（2026-10-11）
+## 当前交接入口（2026-10-12）
+
+- **对话 Agent 与项目 Skill**：见[使用与开发说明](docs/CONVERSATION_AGENT.md)及HANDOFF §55；项目`.PsnMory/skills`，`/`显式选择，任务级approval/full、技能快照、Python/Node/PowerShell执行、简历/PPT人工确认。测试须同时隔离`PM_DATA_DIR`和`PM_SKILLS_DIR`；不提交用户技能、任务或密钥。安装版尚未更新。
 
 - **源码新阶段**：用户授权开展求职 Agent 第一阶段，见 [使用与开发说明](docs/JOB_AGENT.md) 和 HANDOFF §49；模型选择受限工具、本地 SQLite 任务、引文核对、补充/恢复、独立简历与待办、任务备份。已安装程序和安装包尚未更新。任务引入 SQLite 已获本轮用户授权，其余记忆文件与主前端架构沿用。
 

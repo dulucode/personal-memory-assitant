@@ -689,7 +689,7 @@ async def backup_preview(file: UploadFile = File(...), password: str = Form(""),
                 raise ValueError()
         except (ValueError, TypeError):
             raise HTTPException(400, 'Agent 任务备份格式无效') from None
-        preview['categories'].append({'key': 'agents', 'label': '求职与面试 Agent 任务', 'items': len(rows)})
+        preview['categories'].append({'key': 'agents', 'label': '对话、求职与面试 Agent 任务', 'items': len(rows)})
     return preview
 
 

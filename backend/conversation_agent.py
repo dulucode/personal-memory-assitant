@@ -1,0 +1,513 @@
+"""Unified conversation planner, existing app tools and explicitly selected local Skills."""
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any, Literal
+from uuid import uuid4
+
+from pydantic import BaseModel, Field
+
+from . import job_agent as jobs, skills
+from .accounts import track_task
+from .llm.client import llm_client
+from .llm.prompts import CONVERSATION_AGENT_PROMPT
+from .memory import semantic_memory, working_memory, summarizer
+from .memory.schema import Attachment, MAX_ATTACHMENTS, MemoryItem
+from .resumegen import parse_json
+from .runtime_paths import DATA_DIR
+from .todos import TodoInput, todo_store
+
+
+class AgentInput(BaseModel):
+    text: str = Field(min_length=1, max_length=16000)
+    skill: str = Field(default='', max_length=64)
+    permission: Literal['approval', 'full'] = 'approval'
+    attachments: list[Attachment] = Field(default_factory=list, max_length=MAX_ATTACHMENTS)
+
+
+class Decision(BaseModel):
+    tool: Literal['search_memory', 'list_todos', 'create_todo', 'write_memory', 'prepare_resume',
+                  'export_resume', 'prepare_ppt', 'start_job', 'start_interview', 'read_skill_file',
+                  'run_script', 'save_skill', 'request_input', 'finish']
+    reason: str = Field(min_length=1, max_length=300)
+    arguments: dict[str, Any] = Field(default_factory=dict)
+    message: str = Field(default='', max_length=5000)
+
+
+class Query(BaseModel):
+    query: str = Field(min_length=1, max_length=300)
+
+
+class MemoryWrite(BaseModel):
+    text: str = Field(min_length=1, max_length=6000)
+    title: str = Field(default='', max_length=100)
+    category: Literal['info','project','work','skill','honor','other'] = 'other'
+    attach_current_files: bool = False
+
+
+class TodoCreate(TodoInput):
+    attach_current_files: bool = False
+
+
+class ResumeInput(BaseModel):
+    title: str = Field(min_length=1, max_length=100)
+    jd: str = Field(default='', max_length=16000)
+    direction: Literal['ai-app','algorithm'] = 'ai-app'
+
+
+class ExportInput(BaseModel):
+    resume_id: str = Field(min_length=1, max_length=100)
+    format: Literal['docx','pdf'] = 'docx'
+
+
+class PptInput(BaseModel):
+    title: str = Field(min_length=1, max_length=60)
+    query: str = Field(default='', max_length=300)
+    scenario: Literal['literature','progress','conference','general','defense'] = 'progress'
+    page_target: Literal['short','medium','long'] = 'short'
+    upload_id: str = Field(default='', max_length=100)
+
+
+class SkillFile(BaseModel):
+    path: str = Field(min_length=1, max_length=300)
+
+
+class ScriptInput(SkillFile):
+    args: list[str] = Field(default_factory=list, max_length=20)
+    timeout: int = Field(default=120, ge=1, le=300)
+
+
+class SkillSave(BaseModel):
+    name: str = Field(min_length=1, max_length=64)
+    instructions: str = Field(min_length=1, max_length=30000)
+    files: dict[str,str] = Field(default_factory=dict)
+
+
+SCHEMAS = {'search_memory':Query, 'create_todo':TodoCreate, 'write_memory':MemoryWrite,
+           'prepare_resume':ResumeInput, 'export_resume':ExportInput, 'prepare_ppt':PptInput,
+           'start_job':jobs.AgentInput, 'read_skill_file':SkillFile, 'run_script':ScriptInput, 'save_skill':SkillSave}
+MUTATIONS = {'create_todo','write_memory','run_script','save_skill','start_job','start_interview'}
+
+
+def artifact_dir(task):
+    if not re.fullmatch(r'[a-f0-9]{32}', task['id']):
+        raise ValueError('任务标识无效')
+    return DATA_DIR / 'agents' / 'artifacts' / task['id']
+
+
+def snapshot_dir(task):
+    return artifact_dir(task) / 'skill'
+
+
+def validate_decision(task, decision):
+    from .interview_agent import InterviewInput
+    schema = InterviewInput if decision.tool == 'start_interview' else SCHEMAS.get(decision.tool)
+    args = schema.model_validate(decision.arguments).model_dump() if schema else {}
+    if decision.tool in ('read_skill_file','run_script'):
+        if not task['input']['skill']:
+            raise ValueError('请通过 / 选择一个技能')
+        file = skills.safe_path(snapshot_dir(task),args['path'])
+        if not file.is_file() or file.stat().st_size > skills.MAX_FILE:
+            raise ValueError('所选技能文件不存在或过大')
+        if decision.tool == 'run_script' and file.suffix.lower() not in ('.py','.js','.ps1'):
+            raise ValueError('只支持所选 Skill 的 Python、Node.js 和 PowerShell 脚本')
+        if decision.tool == 'run_script' and any(len(a) > 2000 or '\x00' in a for a in args['args']):
+            raise ValueError('脚本参数无效或过长')
+    if decision.tool == 'save_skill':
+        skills.directory(args['name'])
+        raw = {'SKILL.md': args['instructions'].encode(), **{k:v.encode() for k,v in args['files'].items()}}
+        if 'SKILL.md' in args['files'] or len(raw)>200 or sum(map(len,raw.values()))>skills.MAX_PACKAGE:
+            raise ValueError('技能包内容过大或重复')
+        for key,value in raw.items():
+            skills.safe_path(skills.directory(args['name']),key)
+            if len(value)>skills.MAX_FILE:
+                raise ValueError('技能文件超过1MB')
+        skills.describe(args['name'],raw)
+    return args
+
+
+def observation(task, tool, value):
+    task['observations'].append({'tool':tool,'result':value})
+    task['observations'] = task['observations'][-20:]
+    jobs.event(task,tool,'工具完成：' + tool)
+
+
+async def remember_message(task, role, text, attachments=None):
+    await working_memory.write(MemoryItem(memory_type='working',storage_tier='short',text=text,
+        attachments=attachments or [],metadata={'role':role,'agent_task_id':task['id']}))
+    # Agent planning/results are conversational context, not verified personal facts.
+    await working_memory.evict(working_memory.overflow_count())
+    summarizer.skip_current()
+
+
+async def terminate(process):
+    if process.returncode is not None:
+        return
+    if os.name == 'nt':
+        cleanup = await asyncio.create_subprocess_exec('taskkill','/PID',str(process.pid),'/T','/F',
+                    stdout=asyncio.subprocess.DEVNULL,stderr=asyncio.subprocess.DEVNULL,
+                    creationflags=subprocess.CREATE_NO_WINDOW)
+        await cleanup.wait()
+    else:
+        import signal
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+    if process.returncode is None:
+        process.kill()
+    await process.wait()
+
+
+async def run_script(task, args):
+    file = skills.safe_path(snapshot_dir(task),args['path'])
+    executable = sys.executable if file.suffix.lower()=='.py' else shutil.which('node') if file.suffix.lower()=='.js' else (shutil.which('pwsh') or shutil.which('powershell'))
+    if not executable:
+        raise ValueError('本机尚未安装该脚本需要的运行时')
+    command = [executable]
+    if file.suffix.lower()=='.ps1':
+        command += ['-NoProfile','-NonInteractive','-File']
+    command += [str(file),*args['args']]
+    workspace = artifact_dir(task)/'workspace'
+    workspace.mkdir(parents=True,exist_ok=True)
+    from .api.attachments import find_file, _safe_filename
+    input_files=[]
+    for item in task['input']['attachments']:
+        source=find_file(item['file_id'])
+        if not source or source.stat().st_size>20*1024*1024:
+            raise ValueError('脚本附件不存在或超过20MB，请拆分文件后重试')
+        target=workspace/'inputs'/(item['file_id']+'_'+_safe_filename(item['filename']))
+        target.parent.mkdir(parents=True,exist_ok=True)
+        await asyncio.to_thread(shutil.copyfile,source,target)
+        input_files.append({'name':item['filename'],'path':str(target)})
+    logfile = artifact_dir(task)/f'script-{len(task["events"])}.txt'
+    environment = {k:v for k,v in os.environ.items() if not any(part in k.upper() for part in ('API_KEY','TOKEN','PASSWORD','SECRET'))}
+    environment.update(PSNMORY_WORKSPACE=str(workspace),PSNMORY_SKILL_DIR=str(snapshot_dir(task)),
+                       PSNMORY_INPUT_FILES=json.dumps(input_files,ensure_ascii=False))
+    options = {'creationflags': subprocess.CREATE_NO_WINDOW} if os.name=='nt' else {'start_new_session':True}
+    with logfile.open('wb') as output:
+        process = await asyncio.create_subprocess_exec(*command,cwd=workspace,env=environment,
+                        stdout=output,stderr=output,**options)
+        waiter=asyncio.create_task(process.wait())
+        try:
+            deadline = asyncio.get_running_loop().time()+args['timeout']
+            while process.returncode is None:
+                if asyncio.get_running_loop().time()>deadline or logfile.stat().st_size>1024*1024:
+                    await terminate(process)
+                    raise ValueError('脚本已停止：达到时间或输出上限')
+                try:
+                    await asyncio.wait_for(asyncio.shield(waiter),.2)
+                except asyncio.TimeoutError:
+                    pass
+        except BaseException:
+            await terminate(process)
+            raise
+    with logfile.open('rb') as output:
+        text = output.read(32000).decode('utf-8',errors='replace')
+    # Avoid echoing configured credentials if a user script inadvertently prints them.
+    from .config import config
+    for cfg in (config.get_llm_cfg(),config.get_embed_cfg(),config.get_image_gen_cfg(),config.get_vision_cfg()):
+        secret = cfg.get('api_key')
+        if secret:
+            text = text.replace(secret,'[已隐藏密钥]')
+    outputs=[]
+    from urllib.parse import quote
+    for folder, directories, files in os.walk(workspace,followlinks=False):
+        for name in directories[:]:
+            try:
+                skills.safe_path(workspace,(Path(folder)/name).relative_to(workspace).as_posix())
+            except ValueError:
+                directories.remove(name)
+        for name in files:
+            relative=(Path(folder)/name).relative_to(workspace).as_posix()
+            try:
+                path=skills.safe_path(workspace,relative)
+            except ValueError:
+                continue
+            if path.is_file() and len(outputs)<100:
+                outputs.append({'name':relative,'download':f'/api/conversation-agent/tasks/{task["id"]}/outputs/{quote(relative)}'})
+    task['script_files']=[v['name'] for v in outputs]
+    return {'exit_code':process.returncode,'output':text,'workspace':str(workspace),'outputs':outputs,
+            'note':'脚本使用当前系统用户权限；工作目录是任务输出目录，并非操作系统沙箱'}
+
+
+async def execute(task, tool, args):
+    from .api import resume, ppt
+    if tool=='search_memory':
+        items=await semantic_memory.read(args['query'],top_k=12)
+        for item in items:
+            if len(task['sources'])>=40 and item.id not in task['sources']:
+                continue
+            remaining=60000-sum(len(s['text']) for key,s in task['sources'].items() if key!=item.id)
+            if remaining<100:
+                continue
+            task['sources'][item.id]={'id':item.id,'title':str(item.metadata.get('title') or item.text[:40])[:100],
+                'text':item.text[:min(6000,remaining)],'category':item.category if item.category in ('info','project','work','skill','honor') else 'other',
+                'event_time':item.event_time or '',
+                'attachments':[a.model_dump() for a in getattr(item,'attachments',[])]}
+        return list(task['sources'].values())
+    if tool=='list_todos':
+        return [t.model_dump() for t in todo_store.list('all')][:100]
+    if tool=='create_todo':
+        if args.get('attachments'):
+            raise ValueError('此工具不接受任意附件路径，请使用对话附件关联功能')
+        from .api.attachments import canonicalize_attachments
+        attached=canonicalize_attachments([Attachment.model_validate(a) for a in task['input']['attachments']]) if args.get('attach_current_files') else []
+        payload={**args,'attachments':attached}
+        item = todo_store.create(TodoInput.model_validate(payload),source='manual',
+                                 source_id=f'conversation-agent:{task["id"]}:{task["calls"]}')
+        return {'todo_id':item.id,'title':item.title}
+    if tool=='write_memory':
+        from .api.attachments import canonicalize_attachments
+        attached=canonicalize_attachments([Attachment.model_validate(a) for a in task['input']['attachments']]) if args.get('attach_current_files') else []
+        item = await semantic_memory.write(MemoryItem(memory_type='semantic',storage_tier='long',
+                    text=args['text'],category=args['category'],
+                    attachments=attached,
+                    metadata={'title':args['title'],'source':'conversation-agent'}))
+        return {'memory_id':item.id}
+    if tool=='prepare_resume':
+        draft = await resume.memory_draft(args['direction'],structure=True,jd=args['jd'])
+        draft['draft']['personalInfo']['applicationPosition'] = args['title']
+        task['draft'] = {'kind':'resume','name':args['title'],'state':draft['draft'], 'jd':args['jd']}
+        task['pending'] = {'tool':'commit_resume','arguments':{},'reason':'请核对简历草稿，确认后保存为独立简历'}
+        task['status'] = 'waiting_approval'
+        return {'draft':task['draft'],'note':'等待用户确认；尚未保存新简历'}
+    if tool=='commit_resume':
+        draft = task['draft']
+        if draft['kind']!='resume':
+            raise ValueError('没有简历草稿')
+        rid = 'r-chat-'+task['id']
+        path = resume._resume_file(rid)
+        if not path.exists():
+            resume._atomic_write_json(path,{'name':draft['name'],'state':draft['state']})
+        return {'resume_id':rid,'view':'resume','note':'已保存独立简历，可在简历工作台继续编辑'}
+    if tool=='export_resume':
+        raw = resume._read_resume_file(resume._resume_file(args['resume_id']))
+        if args['format']=='docx':
+            response = await resume.export_docx(resume.DocxExportRequest(data=raw['state']))
+        else:
+            response = await resume.export_resume_pdf(resume.PdfExportRequest(data=raw['state']))
+        name = f'resume.{args["format"]}'
+        artifact_dir(task).mkdir(parents=True,exist_ok=True)
+        (artifact_dir(task)/name).write_bytes(response.body)
+        task['files'].append(name)
+        return {'download':f'/api/conversation-agent/tasks/{task["id"]}/files/{name}'}
+    if tool=='prepare_ppt':
+        if args['query']:
+            await execute(task,'search_memory',{'query':args['query']})
+        upload_id=args['upload_id']
+        if not upload_id and task['input']['attachments']:
+            from .api.attachments import find_file
+            from starlette.datastructures import UploadFile
+            import io
+            uploads=[]
+            for item in task['input']['attachments']:
+                path=find_file(item['file_id'])
+                if not path or path.stat().st_size>20*1024*1024:
+                    raise ValueError('PPT附件不存在或超过20MB，请到学术PPT页面上传大文件后提供素材组标识')
+                uploads.append(UploadFile(io.BytesIO(path.read_bytes()),filename=item['filename']))
+            if uploads:
+                uploaded=await ppt.upload_files(uploads,'',False)
+                upload_id=uploaded['upload_id']
+        result=await ppt.make_outline(ppt.OutlineRequest(scenario=args['scenario'],page_target=args['page_target'],
+                    title_hint=args['title'],user_note=task['input']['text'],upload_id=upload_id,
+                    memory_ids=list(task['sources']),
+                    image_selection='auto',illustration_limit=0))
+        task['draft']={'kind':'ppt',**result}
+        task['pending']={'tool':'generate_ppt','arguments':{},'reason':'请检查并编辑大纲，确认后生成 PPT'}
+        task['status']='waiting_approval'
+        return result
+    if tool=='generate_ppt':
+        result=await ppt.generate(ppt.GenerateRequest(outline_id=task['draft']['outline_id'],outline=task['draft']['outline']))
+        child=ppt._GENERATION_TASKS.get(result['id'])
+        task['ppt_id']=result['id']
+        jobs.TaskStore().save(task)
+        try:
+            if child:
+                await child
+        except asyncio.CancelledError:
+            if child:
+                child.cancel()
+            directory=ppt._pres_dir(result['id'])
+            meta=ppt._read_json(directory/'meta.json')
+            meta.update(status='cancelled',error='用户取消对话 Agent 的 PPT 生成')
+            ppt._atomic_write_json(directory/'meta.json',meta)
+            ppt.pipeline.JOBS[result['id']]={'stage':'cancelled','pct':0,'message':'用户取消',
+                                           'error':'用户取消','done':True}
+            raise
+        status=await ppt.status(result['id'])
+        if status.get('error'):
+            raise ValueError('PPT 生成未完成，请在学术PPT中检查执行记录')
+        return {'ppt_id':result['id'],'download':f'/api/ppt/file/{result["id"]}/deck.pptx','view':'ppt'}
+    if tool=='start_job':
+        child=jobs.new_task(args)
+        child['status']='running'
+        store=jobs.TaskStore(); store.save(child)
+        jobs.ACTIVE[jobs.task_key(store,child['id'])]=asyncio.current_task()
+        await jobs.run(store,child['id'])
+        return {'job_task_id':child['id'],'status':store.get(child['id'])['status'],'view':'agent'}
+    if tool=='start_interview':
+        from . import interview_agent
+        child=interview_agent.create(args,launch_now=False)
+        store=jobs.TaskStore(); child['status']='running'; store.save(child)
+        jobs.ACTIVE[jobs.task_key(store,child['id'])]=asyncio.current_task()
+        await interview_agent.run(store,child['id'])
+        return {'interview_task_id':child['id'],'status':store.get(child['id'])['status'],'view':'interview'}
+    if tool=='read_skill_file':
+        return {'path':args['path'],'content':skills.safe_path(snapshot_dir(task),args['path']).read_text(encoding='utf-8')[:30000]}
+    if tool=='run_script':
+        if skills.digest(skills.files_at(snapshot_dir(task)))!=task['skill_info']['revision']:
+            raise ValueError('任务中的技能文件已变化，请重新创建任务并检查技能')
+        return await run_script(task,args)
+    if tool=='save_skill':
+        result=skills.install(args['name'],{'SKILL.md':args['instructions'].encode(),**{k:v.encode() for k,v in args['files'].items()}})
+        return {'skill':result['name'],'revision':result['revision']}
+    raise ValueError('未知工具')
+
+
+async def run(store, identity, approved=None):
+    task=store.get(identity)
+    try:
+        if approved:
+            result=await execute(task,approved['tool'],approved['arguments'])
+            observation(task,approved['tool'],result)
+            task['pending']=None
+            store.save(task)
+        for _ in range(12):
+            if task['calls']>=100:
+                task.update(status='paused',error='达到本任务规划上限，请整理结果后创建新任务')
+                store.save(task); return
+            from .interview_agent import InterviewInput
+            schemas={name:cls.model_json_schema() for name,cls in SCHEMAS.items()}
+            schemas['start_interview']=InterviewInput.model_json_schema()
+            context={'request':task['input']['text'],'skill':task.get('skill_info'),
+                     'attachments':[{'name':a['filename'],'size':a['size']} for a in task['input']['attachments']],
+                     'tool_schemas':schemas,'messages':task['messages'][-12:],
+                     'observations':task['observations'][-8:], 'schema':Decision.model_json_schema(),
+                     'recent_task_results':task.get('recent_task_results',[]),
+                     'permission':task['input']['permission']}
+            task['calls']+=1; store.save(task)
+            try:
+                output=await llm_client.chat([{'role':'system','content':CONVERSATION_AGENT_PROMPT},
+                            {'role':'user','content':json.dumps(context,ensure_ascii=False)}],temperature=.1,max_tokens=4500)
+                decision=Decision.model_validate(parse_json(output))
+                if decision.tool in ('finish','request_input'):
+                    if not decision.message.strip():
+                        raise ValueError('请提供回复或问题')
+                    task['reply']=decision.message
+                    task['status']='completed' if decision.tool=='finish' else 'waiting_input'
+                    task['question']=decision.message if decision.tool=='request_input' else ''
+                    task['messages'].append({'role':'assistant','content':decision.message})
+                    await remember_message(task,'assistant',decision.message)
+                    jobs.event(task,decision.tool,decision.message)
+                else:
+                    args=validate_decision(task,decision)
+                    jobs.event(task,'tool.start',f'准备调用 {decision.tool}',reason=decision.reason,arguments=args)
+                    pending={'tool':decision.tool,'arguments':args,'reason':decision.reason}
+                    if decision.tool in MUTATIONS and task['input']['permission']=='approval':
+                        task.update(status='waiting_approval',pending=pending)
+                    else:
+                        store.save(task)
+                        result=await execute(task,decision.tool,args)
+                        observation(task,decision.tool,result)
+                task['consecutive_errors']=0
+            except (ValueError,TypeError) as exc:
+                task['consecutive_errors']+=1
+                jobs.event(task,'validation','工具参数或模型输出无效，请修正后重试')
+                # Validation errors must be observable so the planner can correct its next action.
+                # Pydantic exceptions can contain user payloads; only expose a fixed message for those.
+                from pydantic import ValidationError
+                issue='参数不符合工具 schema，请检查必填字段、取值和类型' if isinstance(exc,ValidationError) else str(exc)[:300]
+                observation(task,'validation',{'error':issue})
+                if task['consecutive_errors']>=3:
+                    raise RuntimeError('连续三次输出无效') from None
+            store.save(task)
+            if task['status']!='running':
+                return
+        task.update(status='paused',error='本轮达到12次规划，可检查记录后继续')
+        store.save(task)
+    except asyncio.CancelledError:
+        current=store.get(identity)
+        if current and current['status']=='running':
+            current.update(status='interrupted',error='运行中断，进度已保存；请检查输出后继续')
+            store.save(current)
+        raise
+    except Exception as exc:
+        import httpx
+        detail='模型或工具执行未完成，请检查记录和设置后继续'
+        if isinstance(exc,httpx.HTTPStatusError):
+            detail=f'模型服务返回 HTTP {exc.response.status_code}'
+        elif isinstance(exc,httpx.TimeoutException):
+            detail='模型请求超时，可稍后继续'
+        elif isinstance(exc,httpx.RequestError):
+            detail='无法连接模型服务，请检查模型设置和网络'
+        elif isinstance(exc,ValueError):
+            detail=str(exc)[:300]
+            from .config import config
+            for cfg in (config.get_llm_cfg(),config.get_embed_cfg(),config.get_image_gen_cfg(),config.get_vision_cfg()):
+                if cfg.get('api_key'):detail=detail.replace(cfg['api_key'],'[已隐藏密钥]')
+        task.update(status='failed',error=detail)
+        jobs.event(task,'error',detail)
+        store.save(task)
+    finally:
+        jobs.ACTIVE.pop(jobs.task_key(store,identity),None)
+
+
+def launch(store,task,approved=None):
+    if any(key[0]==str(store.path.resolve()) for key in jobs.ACTIVE):
+        raise ValueError('当前账号已有 Agent 正在运行')
+    task.update(status='running',error='',consecutive_errors=0)
+    jobs.event(task,'checkpoint','开始执行' if not task['events'] else '从检查点继续')
+    store.save(task)
+    runner=track_task(asyncio.create_task(run(store,task['id'],approved)), '对话 Agent')
+    key=jobs.task_key(store,task['id']); jobs.ACTIVE[key]=runner
+    runner.add_done_callback(lambda done:jobs.ACTIVE.pop(key,None) if jobs.ACTIVE.get(key) is done else None)
+
+
+async def create(payload):
+    from .api.attachments import canonicalize_attachments
+    value=AgentInput.model_validate(payload)
+    if not value.text.strip():
+        raise ValueError('请输入任务')
+    value.attachments=canonicalize_attachments(value.attachments)
+    store=jobs.TaskStore()
+    if any(key[0]==str(store.path.resolve()) for key in jobs.ACTIVE):
+        raise ValueError('当前账号已有 Agent 正在运行')
+    task={'id':uuid4().hex,'kind':'conversation','input':value.model_dump(),'created_at':jobs.stamp(),'updated_at':jobs.stamp(),
+          'status':'created','sources':{},'events':[],'answers':[],'calls':0,'question':'','error':'',
+          'materials':None,'verification':None,'resume_id':None,'todo_ids':[],'consecutive_errors':0,
+          'messages':[{'role':'user','content':value.text}],'observations':[],'pending':None,'draft':None,
+          'skill_info':None,'files':[],'reply':'','ppt_id':None}
+    if value.skill:
+        task['skill_info']=skills.snapshot(value.skill,snapshot_dir(task))
+    previous=await working_memory.read(top_k=8)
+    recent_ids={item.metadata.get('agent_task_id') for item in previous}
+    task['messages']=[{'role':item.metadata.get('role','user'),'content':item.text[:16000]}
+                      for item in previous if item.metadata.get('role') in ('user','assistant')]+task['messages']
+    task['recent_task_results']=[{'task_id':row['id'],'request':row['input']['text'][:300],
+        'results':[{'tool':o['tool'],'result':o['result']} for o in row['observations'][-4:]
+                   if len(json.dumps(o['result'],ensure_ascii=False))<=8000]} for row in store.all()
+        if row.get('kind')=='conversation' and row['status']=='completed' and row['id'] in recent_ids][:3]
+    await remember_message(task,'user',value.text,value.attachments)
+    launch(store,task)
+    return task
+
+
+def prepare_restore(row):
+    row['input']=AgentInput.model_validate(row['input']).model_dump()
+    for key in ('messages','observations','files'):
+        if not isinstance(row.get(key),list):
+            raise ValueError('对话 Agent 记录无效')
+    if len(row['messages'])>120 or any(not isinstance(m,dict) or m.get('role') not in ('user','assistant') or
+            not isinstance(m.get('content'),str) or len(m['content'])>16000 for m in row['messages']):
+        raise ValueError('对话历史无效')
+    row['input']['permission']='approval'
+    row.update(pending=None,draft=None,files=[],script_files=[],skill_info=None,observations=[],reply='',ppt_id=None,recent_task_results=[])
+    return row

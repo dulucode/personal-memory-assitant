@@ -273,12 +273,12 @@ def launch(store, task):
     runner.add_done_callback(lambda done: jobs.ACTIVE.pop(key, None) if jobs.ACTIVE.get(key) is done else None)
 
 
-def create(payload, job_task_id='', resume_id=''):
+def create(payload, job_task_id='', resume_id='', *, launch_now=True):
     store = jobs.TaskStore()
     sources = {}
     if job_task_id:
         original = store.get(job_task_id)
-        if not original or original.get('kind') == 'interview' or original['status'] != 'completed':
+        if not original or original.get('kind') is not None or original['status'] != 'completed':
             raise ValueError('请选择当前账号已完成的求职任务')
         payload = {**payload, 'title': original['input']['title'], 'jd': original['input']['jd'],
                    'direction': original['input']['direction']}
@@ -306,7 +306,10 @@ def create(payload, job_task_id='', resume_id=''):
             'calls': 0, 'question': '', 'error': '', 'resume_id': None, 'todo_ids': [], 'consecutive_errors': 0,
             'turns': [], 'searches': 0, 'report': None, 'end_requested': False,
             'job_task_id': job_task_id, 'selected_resume_id': resume_id}
-    launch(store, task)
+    if launch_now:
+        launch(store, task)
+    else:
+        store.save(task)
     return task
 
 

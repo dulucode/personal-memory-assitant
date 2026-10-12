@@ -649,7 +649,7 @@ function renderPreview(preview) {
     else if (c.key === 'todos') detail = `${c.items} 条待办`;
     else if (c.key === 'resumes') detail = c.items ? '1 份简历数据' : '空数据';
     else if (c.key === 'presentations') detail = `${c.items} 份学术PPT作品${c.material_groups ? ` · ${c.material_groups} 组论文与截图素材` : ''}`;
-    else if (c.key === 'agents') detail = `${c.items} 个求职或面试任务（恢复后需手动继续）`;
+    else if (c.key === 'agents') detail = `${c.items} 个对话、求职或面试任务（恢复后需手动继续）`;
     else detail = '配置 + 密钥';
     return `<div class="bk-prev">
       <b>${icon[c.key] || '📦'} ${c.label}</b>

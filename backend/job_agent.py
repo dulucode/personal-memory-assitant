@@ -85,9 +85,12 @@ def prepare_restore(rows):
         if not isinstance(row, dict) or not re.fullmatch(r'[a-f0-9]{32}', str(row.get('id', ''))) or row['id'] in seen:
             raise ValueError('Agent 任务 ID 无效或重复')
         seen.add(row['id'])
-        if row.get('kind') not in (None, 'interview'):
+        if row.get('kind') not in (None, 'interview', 'conversation'):
             raise ValueError('未知 Agent 类型')
-        if row.get('kind') == 'interview':
+        if row.get('kind') == 'conversation':
+            from .conversation_agent import prepare_restore as restore_conversation
+            row = restore_conversation(row)
+        elif row.get('kind') == 'interview':
             from .interview_agent import InterviewInput, validate_turns, validate_practice
             row['input'] = InterviewInput.model_validate(row['input']).model_dump()
             validate_turns(row.get('turns'))
@@ -106,7 +109,8 @@ def prepare_restore(rows):
         if len(row['sources']) > 100 or sum(len(s['text']) for s in row['sources'].values()) > 100000:
             raise ValueError('Agent 来源材料过大')
         for sid, source in row['sources'].items():
-            if not isinstance(source, dict) or source.get('id') != sid or source.get('category') not in ('info','project','work','skill','honor'):
+            categories=('info','project','work','skill','honor','other') if row.get('kind')=='conversation' else ('info','project','work','skill','honor')
+            if not isinstance(source, dict) or source.get('id') != sid or source.get('category') not in categories:
                 raise ValueError('Agent 来源材料格式无效')
             for key in ('title','text','event_time'):
                 if not isinstance(source.get(key), str):
@@ -421,18 +425,22 @@ def launch(store, task):
     runner.add_done_callback(lambda finished: ACTIVE.pop(key, None) if ACTIVE.get(key) is finished else None)
 
 
-def create_task(payload):
+def new_task(payload):
     payload = AgentInput.model_validate(payload)
     if not payload.title.strip() or not payload.jd.strip() or len(payload.jd.strip()) < 20:
         raise ValueError('请填写岗位名称和至少 20 字的岗位要求')
-    store = TaskStore()
-    # One running agent per account bounds API consumption and keeps file writes serial.
-    if any(key[0] == str(store.path.resolve()) for key in ACTIVE):
-        raise ValueError('当前账号已有 Agent 任务运行，请等待或取消')
     task = {'id': uuid4().hex, 'input': payload.model_dump(), 'created_at': stamp(), 'updated_at': stamp(),
             'status': 'created', 'sources': {}, 'materials': None, 'verification': None,
             'events': [], 'answers': [], 'calls': 0, 'question': '', 'error': '',
             'resume_id': None, 'todo_ids': [], 'consecutive_errors': 0}
+    return task
+
+
+def create_task(payload):
+    store = TaskStore()
+    if any(key[0] == str(store.path.resolve()) for key in ACTIVE):
+        raise ValueError('当前账号已有 Agent 任务运行，请等待或取消')
+    task = new_task(payload)
     launch(store, task)
     return task
 

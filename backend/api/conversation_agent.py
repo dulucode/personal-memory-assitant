@@ -1,0 +1,194 @@
+import asyncio
+import json
+import re
+
+from fastapi import APIRouter, HTTPException
+from fastapi.responses import FileResponse, Response
+from pydantic import BaseModel, Field
+
+from .. import conversation_agent as agent, job_agent as jobs, skills
+from ..config import config
+
+router=APIRouter(prefix='/conversation-agent')
+
+
+class ContinueInput(BaseModel):
+    answer: str=Field(default='',max_length=16000)
+
+
+class ApprovalInput(BaseModel):
+    approve: bool
+    draft: dict | None=None
+
+
+def get_task(identity):
+    store=jobs.TaskStore(); task=store.get(identity)
+    if not task or task.get('kind')!='conversation':
+        raise HTTPException(404,'对话任务不存在')
+    return store,jobs.recovered(store,task)
+
+
+def launch(store,task,approved=None):
+    try:
+        agent.launch(store,task,approved)
+    except ValueError as exc:
+        raise HTTPException(409,str(exc)) from None
+
+
+@router.get('/capabilities')
+async def capabilities():
+    return {'version':1,'skills':True,'directory':str(skills.root()),'tools':list(agent.Decision.model_fields['tool'].annotation.__args__),
+            'permissions':['approval','full'],'content_confirmation':True}
+
+
+@router.post('/tasks',status_code=202)
+async def create(payload:agent.AgentInput):
+    cfg=config.get_llm_cfg()
+    if not cfg.get('base_url') or not cfg.get('api_key'):
+        raise HTTPException(400,'请先在设置中配置文字模型')
+    try:
+        return await agent.create(payload)
+    except ValueError as exc:
+        raise HTTPException(422,str(exc)) from None
+
+
+@router.get('/tasks')
+async def list_tasks():
+    store=jobs.TaskStore()
+    rows=[jobs.recovered(store,t) for t in store.all() if t.get('kind')=='conversation']
+    return {'tasks':[{k:t[k] for k in ('id','input','status','created_at','updated_at','reply','error')} for t in rows]}
+
+
+@router.get('/tasks/{identity}')
+async def detail(identity:str):
+    task=get_task(identity)[1]
+    if task.get('ppt_id') and task['status']=='running':
+        from .ppt import status
+        task['tool_progress']=await status(task['ppt_id'])
+    return task
+
+
+@router.post('/tasks/{identity}/approve',status_code=202)
+async def approve(identity:str,payload:ApprovalInput):
+    store,task=get_task(identity)
+    if task['status']!='waiting_approval' or not task.get('pending'):
+        raise HTTPException(409,'当前没有等待批准的操作，请刷新记录')
+    if any(key[0]==str(store.path.resolve()) for key in jobs.ACTIVE):
+        raise HTTPException(409,'当前账号已有 Agent 正在执行')
+    if not payload.approve:
+        jobs.event(task,'approval','用户拒绝本次操作，未执行')
+        task['observations'].append({'tool':task['pending']['tool'],'result':{'rejected':True}})
+        task.update(status='paused',pending=None,error='操作已拒绝，可补充要求后继续')
+        store.save(task); return task
+    pending=task['pending']
+    if payload.draft is not None:
+        if pending['tool']=='commit_resume':
+            from .resume import _validate_resume_payload
+            state=payload.draft.get('state')
+            if not isinstance(state,dict):
+                raise HTTPException(422,'简历草稿格式无效')
+            if not isinstance(state.get('personalInfo',{}),dict):
+                raise HTTPException(422,'简历个人信息格式无效')
+            _validate_resume_payload(state)
+            task['draft']['state']=state
+        elif pending['tool']=='generate_ppt':
+            from ..pptgen.spec import Outline
+            try:
+                task['draft']['outline']=Outline.model_validate(payload.draft['outline']).model_dump()
+            except (ValueError,KeyError):
+                raise HTTPException(422,'PPT大纲格式无效') from None
+        else:
+            raise HTTPException(422,'本次操作不接受草稿修改')
+    jobs.event(task,'approval','用户批准本次操作：'+pending['tool'])
+    launch(store,task,pending)
+    return task
+
+
+@router.post('/tasks/{identity}/continue',status_code=202)
+async def continue_task(identity:str,payload:ContinueInput):
+    store,task=get_task(identity)
+    if task['status'] not in ('waiting_input','failed','paused','interrupted'):
+        raise HTTPException(409,'当前任务无法继续')
+    if task['calls']>=100:
+        raise HTTPException(409,'本任务达到规划上限，请创建新任务')
+    if any(key[0]==str(store.path.resolve()) for key in jobs.ACTIVE):
+        raise HTTPException(409,'当前账号已有 Agent 正在执行')
+    if task['status']=='waiting_input' and not payload.answer.strip():
+        raise HTTPException(422,'请先回答 Agent 的问题')
+    if task['input']['skill'] and (not task.get('skill_info') or not agent.snapshot_dir(task).is_dir()):
+        try:
+            task['skill_info']=skills.snapshot(task['input']['skill'],agent.snapshot_dir(task))
+        except ValueError:
+            raise HTTPException(422,'所选技能已删除或停用，请导入/启用后再继续') from None
+    if payload.answer.strip():
+        task['messages'].append({'role':'user','content':payload.answer.strip()})
+        task['answers'].append({'question':task['question'],'answer':payload.answer.strip()})
+        await agent.remember_message(task,'user',payload.answer.strip())
+    # A failed approved operation is never silently replayed after restart.
+    task['pending']=None
+    launch(store,task)
+    return task
+
+
+@router.post('/tasks/{identity}/cancel')
+async def cancel(identity:str):
+    store,task=get_task(identity)
+    if task['status'] in ('completed','cancelled'):
+        return task
+    task['status']='cancelled'; jobs.event(task,'cancel','用户取消，已完成的输出保留')
+    store.save(task)
+    runner=jobs.ACTIVE.get(jobs.task_key(store,identity))
+    if runner:
+        runner.cancel()
+        try:
+            await runner
+        except asyncio.CancelledError:
+            pass
+    return task
+
+
+@router.get('/tasks/{identity}/download')
+async def download(identity:str):
+    task=get_task(identity)[1]
+    return Response(json.dumps(task,ensure_ascii=False,indent=2),media_type='application/json',
+                    headers={'Content-Disposition':f'attachment; filename="conversation-agent-{identity}.json"'})
+
+
+@router.get('/tasks/{identity}/files/{name}')
+async def file(identity:str,name:str):
+    task=get_task(identity)[1]
+    if name not in task['files'] or not re.fullmatch(r'resume\.(docx|pdf)',name):
+        raise HTTPException(404,'文件不存在')
+    path=agent.artifact_dir(task)/name
+    if not path.is_file():
+        raise HTTPException(404,'文件已删除或来自未恢复的备份，请重新生成')
+    return FileResponse(path,filename=name)
+
+
+@router.get('/tasks/{identity}/outputs/{path:path}')
+async def output(identity:str,path:str):
+    task=get_task(identity)[1]
+    if path not in task.get('script_files',[]):
+        raise HTTPException(404,'脚本输出不存在')
+    try:
+        file=skills.safe_path(agent.artifact_dir(task)/'workspace',path)
+    except ValueError:
+        raise HTTPException(404,'脚本输出路径无效') from None
+    if not file.is_file():
+        raise HTTPException(404,'脚本输出已删除')
+    return FileResponse(file,filename=file.name,headers={'X-Content-Type-Options':'nosniff'},media_type='application/octet-stream')
+
+
+@router.get('/tasks/{identity}/skill-file')
+async def skill_file(identity:str,path:str):
+    task=get_task(identity)[1]
+    if path not in (task.get('skill_info') or {}).get('files',[]):
+        raise HTTPException(404,'任务技能文件不存在')
+    try:
+        file=skills.safe_path(agent.snapshot_dir(task),path)
+    except ValueError:
+        raise HTTPException(404,'技能文件路径无效') from None
+    if not file.is_file():
+        raise HTTPException(404,'技能快照已删除')
+    return FileResponse(file,filename=file.name,media_type='application/octet-stream',
+                        headers={'X-Content-Type-Options':'nosniff'})

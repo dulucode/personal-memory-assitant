@@ -3,12 +3,12 @@
 
 import { initStatusBar, initClock } from './components/status-bar.js';
 import { initEventStream } from './components/event-stream.js';
-import { initChat } from './components/chat.js?v=pm31';
+import { initChat } from './components/chat.js?v=pm49';
 import { initLibrary, refreshLibrary, refreshStats } from './components/memory-browser.js';
 import { initEntryForm } from './components/memory-form.js';
 import { initDrawer } from './components/memory-detail.js';
 import { initImporter } from './components/importer.js';
-import { initSettings, loadSettingsView } from './components/settings.js?v=pm48';
+import { initSettings, loadSettingsView } from './components/settings.js?v=pm49';
 import { toast } from './components/ui.js';
 import { initThreeBg } from "./components/three-bg.js";
 import { initTodos, refreshTodos } from './components/todos.js';
@@ -17,8 +17,9 @@ import { initAihot, loadAihot } from './components/aihot.js';
 import { initStats, loadStats } from './components/stats.js';
 import { initResumeView, loadResumeView } from './components/resume.js';
 import { initPptView, loadPptView } from './components/ppt.js?v=pm42';
-import { initJobAgent, loadJobAgent } from './components/job-agent.js?v=pm48';
-import { initInterviewAgent, loadInterviewAgent } from './components/interview-agent.js?v=pm48';
+import { initJobAgent, loadJobAgent } from './components/job-agent.js?v=pm49';
+import { initInterviewAgent, loadInterviewAgent } from './components/interview-agent.js?v=pm49';
+import { initSkillManager, loadSkillManager } from './components/skill-manager.js?v=pm49';
 
 import { initAccountGate, initBackupAccounts } from './components/accounts.js?v=pm42';
 await initAccountGate();
@@ -43,6 +44,7 @@ initResumeView();
 initPptView();
 initJobAgent();
 initInterviewAgent();
+initSkillManager();
 
 // 跨组件刷新入口（录入表单 / 导入入库后调用）
 window.refreshLibrary = refreshLibrary;
@@ -67,6 +69,7 @@ function switchView(name) {
   if (name === 'ppt') loadPptView();
   if (name === 'agent') loadJobAgent();
   if (name === 'interview') loadInterviewAgent();
+  if (name === 'skills') loadSkillManager();
 }
 
 tabsBox.addEventListener('click', (e) => {
@@ -75,6 +78,13 @@ tabsBox.addEventListener('click', (e) => {
 });
 
 switchView('chat');
+window.addEventListener('open-agent-tool', async event => {
+  const {view,id}=event.detail;
+  if (!['resume','ppt','agent','interview'].includes(view)) return;
+  switchView(view);
+  if (id && view==='agent') { const module=await import('./components/job-agent.js?v=pm49'); module.openJobAgent(id); }
+  if (id && view==='interview') { const module=await import('./components/interview-agent.js?v=pm49'); module.openInterviewAgent(id); }
+});
 
 /* ---------- 全局事件联动 ---------- */
 // 聊天里固化了新记忆 → 刷新记忆库统计
