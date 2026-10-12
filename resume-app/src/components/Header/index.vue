@@ -1,14 +1,14 @@
 <template>
   <header class="navbar">
     <!-- 多简历切换器：与导航同视觉家族 -->
-    <a-dropdown trigger="['click']">
+    <a-dropdown :trigger="['click']" @openChange="refreshSwitcher">
       <button type="button" class="resume-switcher" title="切换 / 管理简历">
         📄 <span class="sw-name">{{ resumeMeta.currentName }}</span>
         <down-outlined class="sw-arrow" />
       </button>
       <template #overlay>
         <a-menu>
-          <a-menu-item v-for="r in resumeMeta.list" :key="r.id" @click="resumeMeta.switchTo(r.id)">
+          <a-menu-item v-for="r in resumeMeta.list" :key="r.id" @click="resumeMeta.switchTo(r.id).catch(() => {})">
             <span class="mi-name">{{ r.name }}</span>
             <check-outlined v-if="r.id === resumeMeta.currentId" class="mi-check" />
           </a-menu-item>
@@ -74,6 +74,11 @@ import type { TourProps } from 'ant-design-vue';
 
 const store = useResumeStore();
 const resumeMeta = useResumeMeta();
+async function refreshSwitcher(open: boolean) {
+  if (!open) return;
+  try { await resumeMeta.refreshList(); }
+  catch { message.error('获取简历列表失败，请重试'); }
+}
 const templateStore = ref(null);
 const draftBtn = ref(null);
 const draftLoading = ref(false);

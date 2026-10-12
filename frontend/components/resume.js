@@ -3,13 +3,36 @@
 
 let frame = null;
 let loaded = false;
+let ready = false;
+let pending = null;
+let sequence = 0;
+
+function sendPending() {
+  if (!ready || !pending) return;
+  frame.contentWindow.postMessage(pending, location.origin);
+  pending = null;
+}
 
 export function initResumeView() {
   frame = document.getElementById('resume-frame');
+  window.addEventListener('message', event => {
+    if (event.origin !== location.origin || event.source !== frame?.contentWindow) return;
+    if (event.data?.type === 'pm:resume-ready') {
+      ready = true;
+      sendPending();
+    }
+    if (event.data?.type === 'pm:resume-result' && event.data.error) {
+      import('./ui.js').then(({ toast }) => toast(event.data.error, 'err'));
+    }
+  });
 }
 
-export function loadResumeView() {
-  if (!frame || loaded) return;
-  frame.src = frame.dataset.src || '/resume/';
-  loaded = true;
+export function loadResumeView(id = '') {
+  if (!frame) return;
+  pending = { type: 'pm:resume-open', id, requestId: ++sequence };
+  if (!loaded) {
+    frame.src = frame.dataset.src || '/resume/';
+    loaded = true;
+  }
+  sendPending();
 }

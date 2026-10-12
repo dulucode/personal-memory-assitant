@@ -92,7 +92,11 @@ async function action(name, payload = {}) {
   $('agent-detail').querySelectorAll('button').forEach(button => { button.disabled = true; });
   try {
     const result = await api(`/tasks/${encodeURIComponent(id)}/${name}`, payload);
-    if (name === 'resume') toast(`独立简历已保存，请在 AI 简历中选择当前岗位的简历`, 'ok');
+    if (name === 'resume') {
+      if (!result.resume_id) throw new Error('保存结果缺少简历编号，请刷新任务后重试');
+      toast('独立简历已保存，正在打开，可在项目经历中补充细节', 'ok');
+      window.dispatchEvent(new CustomEvent('open-agent-tool', { detail: { view: 'resume', id: result.resume_id } }));
+    }
     if (name === 'todos') { toast(`已保存 ${result.todo_ids.length} 项待办`, 'ok'); window.dispatchEvent(new Event('todo-changed')); }
     if (selected === id) { $('agent-detail').innerHTML = ''; await refreshDetail(); }
   } catch (error) { toast(error.message, 'err'); }

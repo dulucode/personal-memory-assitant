@@ -6,6 +6,7 @@ import { normalizeSectionOrder } from '../constants/sectionOrder';
 import { message } from 'ant-design-vue';
 import { normalizeProject, mergePendingProject } from '../utils/projectStructure';
 import { normalizeReferenceProject } from '../utils/referenceLayout';
+import { restoreSavedProjects } from '../utils/savedProjects';
 // 定义类型
 import type {
   Education, Honor, PersonalInfo,
@@ -38,7 +39,9 @@ function normalizeResume(data: any): ResumeState {
   for (const key of ['education', 'workExperience', 'skills', 'projects', 'honors']) {
     if (!Array.isArray(merged[key])) merged[key] = [];
   }
-  merged.projects = merged.projects.map(normalizeProject);
+  merged.projects = restoreSavedProjects(merged);
+  // Consume the legacy draft buffer once so deletion cannot resurrect a project.
+  delete merged.pendingProjects;
   if (merged.resumeSetting.currentTemplate === 'pro-reference') merged.projects = merged.projects.map(normalizeReferenceProject);
   const seen = new Set<string>();
   merged.customSections = (Array.isArray(merged.customSections) ? merged.customSections : []).filter((s: any) => s && /^[A-Za-z0-9_-]{1,64}$/.test(s.id) && !seen.has(s.id) && Boolean(seen.add(s.id)))
@@ -51,12 +54,16 @@ function normalizeResume(data: any): ResumeState {
 
 function scheduleBackendSync(state: ResumeState) {
   if (syncTimer) clearTimeout(syncTimer);
+  const id = getCurrentResumeId();
+  const data = JSON.parse(JSON.stringify(state));
   syncTimer = setTimeout(async () => {
+    syncTimer = null;
+    if (!id) return;
     try {
       await fetch('/api/resume/data', {
         method: 'PUT',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ id: getCurrentResumeId(), data: JSON.parse(JSON.stringify(state)) }),
+        body: JSON.stringify({ id, data }),
       });
     } catch (e) {
       console.warn('简历数据同步到后端失败（本地 localStorage 仍可用）:', e);

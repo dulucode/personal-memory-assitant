@@ -15,7 +15,7 @@ function links(result){
  if(!result||typeof result!=='object')return '';
  if(Array.isArray(result))return result.map(links).join('');
  const download=typeof result.download==='string'&&result.download.startsWith('/api/')?`<a class="sb-btn" href="${esc(result.download)}" download>下载成品</a>`:'';
- const view=result.view&&['resume','ppt','agent','interview'].includes(result.view)?`<button class="sb-btn" data-agent-view="${esc(result.view)}" data-id="${esc(result.job_task_id||result.interview_task_id||'')}">打开对应功能</button>`:'';
+ const view=result.view&&['resume','ppt','agent','interview'].includes(result.view)?`<button class="sb-btn" data-agent-view="${esc(result.view)}" data-id="${esc(result.resume_id||result.job_task_id||result.interview_task_id||'')}">${result.view==='resume'?'打开已保存简历 · 完善项目':'打开对应功能'}</button>`:'';
  const attachments=Array.isArray(result.attachments)?result.attachments.map(a=>typeof a.file_id==='string'?`<a class="sb-btn" href="/api/attachments/${encodeURIComponent(a.file_id)}" download>${esc(a.filename)}</a>`:'').join(''):'';
  return download+view+attachments+(Array.isArray(result.outputs)?result.outputs.map(o=>typeof o.download==='string'&&o.download.startsWith('/api/')?`<a class="sb-btn" href="${esc(o.download)}" download>${esc(o.name)}</a>`:'').join(''):'');
 }
@@ -42,6 +42,7 @@ function render(task){
  <p class="agent-caption">${esc(task.input.text)}${task.input.skill?` · Skill：${esc(task.input.skill)}`:''} · ${task.input.permission==='full'?'完全访问':'需要批准'}</p>
  ${task.error?`<p class="agent-notice">${esc(task.error)}</p>`:''}
  ${task.reply?`<p class="agent-reply">${esc(task.reply)}</p>`:''}
+ ${task.observations.filter(o=>o.tool==='commit_resume'&&o.result?.resume_id).map(o=>`<section class="agent-notice"><p>简历已保存到当前账号的 AI 简历；待补充项目可在「项目经历」中展开编辑。</p>${links(o.result)}</section>`).join('')}
  ${task.tool_progress?`<p class="agent-notice">${esc(task.tool_progress.message)} · ${Number(task.tool_progress.pct||0)}%</p>`:''}
  ${pending?`<section class="agent-answer"><h3>确认${esc(labels[pending.tool]||pending.tool)}</h3><p>${esc(pending.reason)}</p><pre>${esc(JSON.stringify(pending.arguments,null,2))}</pre>
  ${pending.tool==='run_script'?`<p>脚本使用当前系统用户权限，可联网、安装依赖及访问项目之外的文件；此确认只针对本次脚本和参数。</p><p>任务技能版本：${esc(task.skill_info?.revision?.slice(0,12)||'')} <a class="sb-btn" href="/api/conversation-agent/tasks/${encodeURIComponent(task.id)}/skill-file?path=${encodeURIComponent(pending.arguments.path)}" download>查看本次脚本</a></p>`:''}

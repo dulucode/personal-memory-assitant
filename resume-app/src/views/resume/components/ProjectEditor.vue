@@ -71,7 +71,17 @@ function missingBadge(text: string) { return text.includes('项目名称') ? '�
 function togglePending(id: number, value: boolean) { if (value) editingPending.value.add(id); else editingPending.value.delete(id); }
 async function focus(id: number) { sectionOpen.value = true; editingPending.value.add(id); await nextTick(); document.getElementById(`project-editor-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
 const onFocusProject = (event: Event) => { const id = (event as CustomEvent<number>).detail; if (store.projects.some(p => p.id === id)) void focus(id); };
-onMounted(() => window.addEventListener('resume:focus-project', onFocusProject));
+async function revealPending() {
+  if (!pending.value.length) return;
+  sectionOpen.value = true;
+  pendingExpanded.value = true;
+  await nextTick();
+  document.querySelector('.pending-projects')?.scrollIntoView({ block: 'start' });
+}
+onMounted(() => {
+  window.addEventListener('resume:focus-project', onFocusProject);
+  window.addEventListener('resume:focus-pending', revealPending);
+});
 watch(() => meta.currentId, () => { editingPending.value.clear(); pendingExpanded.value = false; });
 const placeholders: Record<ProjectBlockKey, string> = { intro: '用一两句话说明项目解决的问题与目标用户', work: '每行一个要点：本人负责什么、如何实现', challenge: '每行一个难题：本人遇到的问题 → 解决方法 → 验证结果', results: '填写真实量化成果及验证条件，例如测试样本量、响应时间、准确率；不填写计划或估计值', stack: '填写实际使用的技术，如 Python / FastAPI / 向量检索' };
 const busyId = ref<number | null>(null), dragId = ref<number | null>(null), suggestionOpen = ref(false);
@@ -83,7 +93,7 @@ watch(() => store.projects, () => {
   store.projects.forEach(p => { if (!p.blocks) Object.assign(p, normalizeProject(p)); syncLegacy(p); });
   store.saveToLocalStorage();
 }, { deep: true });
-onBeforeUnmount(() => { controller?.abort(); window.removeEventListener('resume:focus-project', onFocusProject); });
+onBeforeUnmount(() => { controller?.abort(); window.removeEventListener('resume:focus-project', onFocusProject); window.removeEventListener('resume:focus-pending', revealPending); });
 function add() { store.addProject({ projectName: '', role: '', startDate: '', endDate: '', briefIntroduction: '', description: '' }); const added = store.projects[store.projects.length - 1]; if (added) void focus(added.id); }
 function drop(id: number, event: DragEvent) {
   if (dragId.value === null) return; // Let section drags reach the module wrapper.

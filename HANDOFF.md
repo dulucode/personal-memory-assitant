@@ -1076,3 +1076,11 @@ backups/auto-*.zip               自动备份（每日首次启动，保留 10 �
 - 全量回归曾出现Windows技能原子目录rename WinError5，Skill install/snapshot增加仅Windows 5/32/33的有限短暂重试（最多6次，累计等待0.75秒），持续失败仍回滚并抛错；新增实际安装回滚/冻结快照合成占用测试，没有修改目录校验或权限边界。
 - build/resume-reference-complete-tests.log：323项，322通过/1 Windows文件符号链接权限跳过。resume-app输出和AI worker测试、vue-tsc/Vite构建通过；build/resume-reference-browser-release.log/报告验证实际编辑、字段隐藏、末尾板块替换、项目小标题和顺序刷新保持、默认/旧状态、1440/760视口、单页PDF及Word下载、90条补充内容三页完整导出、超页拒绝、旧后台提示，页面异常0。单页和三页文件经Edge/LibreOffice渲染逐页查看，QA使用合成资料和独立PM_DATA_DIR/PM_SKILLS_DIR，参考原件与真实账号均未改写；预览/QA文件全部在忽略的build目录。
 - 真实8000 /health HTTP200，OpenAPI仍只包含standard/project/compact，未加载本次reference。§52已拒绝重启的约束没有绕过，需要用户手动重启后刷新。隔离8787服务只在核对命令行属于build/resume-reference-server.py后关闭。使用说明docs/RESUME_LAYOUT.md；本轮提交本地并推backup main，不推origin。
+
+## 57. Agent 已保存简历与待补充项目可见性修复（2026-10-12）
+
+- 用户反馈生成新版本后保存但 AI 简历看不到。只读真实服务确认账号内已有两份 r-chat 独立简历，各有2个合格项目及7/8个 pendingProjects，数据已保存。原工作台只装载 projects，遗漏草稿的 pendingProjects；iframe 首次加载后不刷新元数据，对话入口还未传 resume_id。
+- savedProjects.ts 在装载时将 pendingProjects 一次性迁入编辑器 projects，默认 included=false，保留原文/来源/锁定，分配唯一ID；已编辑同名项目优先，消耗旧字段防止删除后复活。原事实门保持，待补充项目进入清单可编辑，补齐并勾选才参与预览/导出；旧文件随正常工作台保存迁移，没有批量改写真实账号文件。
+- 主前端和 iframe 建立同源且校验窗口来源的 ready/open/result 消息；懒加载就绪后按确切编号打开，保留 iframe 和当前草稿，进入视图/展开版本菜单刷新列表。对话保存结果显示直接入口并传 resume_id；求职保存后自动打开对应版本，有待补项目定位展开清单。切换串行执行，读取成功且编号匹配后才同步旧简历并切换；失败留原版本，防止旧接口回退任意文件。防抖写入捕获当时ID及状态，避免切换后写错文件。
+- 前端缓存 pm50，vue-tsc/Vite 构建并复制至 frontend/resume；输出检查含迁移、冲突、来源/锁定、事实筛选、刷新及删除不重复，AI worker四项检查通过。隔离8787合成账号和模拟规划模型，真实保存接口+Edge完整流程12项通过，页面异常0，验证求职懒加载、对话确认及准确跳转、待补充展示/编辑/刷新、原简历修改保护、外部新增列表刷新、错误目标/接口ID不一致拒绝、连续切换与760px布局。证据 build/resume-save-browser-report.json、build/resume-save-build.log；无真实模型调用，无安装包构建。
+- 本轮真实8000已加载reference能力，/health HTTP200，并已提供pm50静态主页面和本轮Vue产物；不需要重启，只需刷新。本轮未停止或重启真实后台，§52此前拒绝没有绕过；仅关闭命令行核对的build.resume-save-qa-server隔离测试服务。提交本地并推backup main，不推origin。

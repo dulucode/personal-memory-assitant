@@ -16,6 +16,7 @@ export interface ResumeMeta {
 export const useResumeMeta = defineStore('resumeMeta', () => {
   const list = ref<ResumeMeta[]>([]);
   const currentId = ref('');
+  let switching: Promise<void> = Promise.resolve();
   const currentName = computed(() =>
     list.value.find(x => x.id === currentId.value)?.name || '我的简历');
 
@@ -23,9 +24,11 @@ export const useResumeMeta = defineStore('resumeMeta', () => {
     try {
       const r = await fetch('/api/resume/list');
       const j = await r.json();
+      if (!r.ok || !Array.isArray(j?.resumes)) throw new Error('获取简历列表失败，请重试');
       list.value = j?.resumes || [];
     } catch (e) {
       console.warn('获取简历列表失败:', e);
+      throw e;
     }
   }
 
@@ -72,21 +75,29 @@ export const useResumeMeta = defineStore('resumeMeta', () => {
   }
 
   // 切换：先把当前简历立即同步，再装载目标简历
-  async function switchTo(id: string) {
+  async function loadTarget(id: string) {
     if (!id || id === getCurrentResumeId()) return;
     const resumeStore = useResumeStore();
-    await resumeStore.flushSync();
-    setCurrentResumeId(id);
-    currentId.value = id;
     try {
       const r = await fetch(`/api/resume/data?id=${encodeURIComponent(id)}`);
       const j = await r.json();
-      await resumeStore.applyFetchedState(j?.data || {});
+      if (!r.ok || j?.id !== id || !j.data || typeof j.data !== 'object' || Array.isArray(j.data)) throw new Error('目标简历不存在或无法读取，请刷新简历列表');
+      await resumeStore.flushSync();
+      setCurrentResumeId(id);
+      currentId.value = id;
+      await resumeStore.applyFetchedState(j.data);
       message.success(`已切换到「${list.value.find(x => x.id === id)?.name || '简历'}」`);
     } catch (e) {
       console.error('切换简历失败:', e);
       message.error('切换简历失败，请稍后重试');
+      throw e;
     }
+  }
+
+  function switchTo(id: string) {
+    const operation = switching.then(() => loadTarget(id));
+    switching = operation.catch(() => {});
+    return operation;
   }
 
   async function createResume(name: string) {

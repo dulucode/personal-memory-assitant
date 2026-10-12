@@ -38,4 +38,15 @@ const withSections={personalInfo:{phone:'13000000000',wechat:'private'},resumeSe
 assert.deepStrictEqual(reference.exports.personalFields(withSections).map(f=>f.key),['phone']);
 assert.strictEqual(reference.exports.sectionVisible(withSections,'honors'),false);
 assert.strictEqual(reference.exports.sectionTitle(withSections,'custom:research'),'科研成果');
+const savedCode=ts.transpileModule(fs.readFileSync(path.join(__dirname,'../src/utils/savedProjects.ts'),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+const saved={exports:{}};
+new Function('exports','require','module',savedCode)(saved.exports,id=>id==='./projectStructure'?compiled.exports:require(id),saved);
+const draftState={projects:[project()],education:[{id:2}],pendingProjects:[{...pending,id:1,projectName:'待补充检索项目',sources:[{id:'source-a',text:'原始事实'}]},{...locked,id:2,projectName:'待核实项目'},{...project(),projectName:project().projectName}]};
+const unchanged=JSON.stringify(draftState),restored=saved.exports.restoreSavedProjects(draftState);
+assert.strictEqual(JSON.stringify(draftState),unchanged);
+assert.strictEqual(restored.length,3);assert.strictEqual(new Set(restored.map(p=>p.id)).size,3);assert(restored.slice(1).every(p=>p.id>2&&p.included===false));
+assert.strictEqual(restored[1].sources[0].text,'原始事实');assert(restored[2].blocks.find(b=>b.key==='results').locked);
+assert.strictEqual(resumeForOutput({...state,projects:restored}).projects.length,1);
+assert.strictEqual(saved.exports.restoreSavedProjects({projects:restored}).length,3);
+assert.strictEqual(saved.exports.restoreSavedProjects({projects:[restored[0],restored[2]]}).length,2);
 console.log('Resume output: facts, screening, modes, replenishment, reference layout, manual order and optional sections passed.');

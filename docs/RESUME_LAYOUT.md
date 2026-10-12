@@ -19,6 +19,7 @@
 - `sectionConfig` 按板块键保存 `title`、`visible`；内置板块键不变。
 - `customSections` 保存 `{id, title, visible, items:[{title,date,description}]}`，排序键使用 `custom:<id>`。
 - 项目 `referenceFormatApplied` 标记已经应用默认小标题与顺序；后续手工排序不会再次被默认格式覆盖。
+- Agent 保存的 `pendingProjects` 在装载时一次性并入编辑器的 `projects`，默认不勾选，保留原文、来源、锁定和分项内容，处理 ID 冲突；消耗旧缓冲字段避免删除后再次出现。已编辑的同名项目优先保留。
 - `GET /api/resume/capabilities` 返回专业版式、默认模板及补充板块能力；PDF 导出接受 `reference`，缺省按简历中的专业模板选择，旧非专业模板缺省仍使用标准 PDF 布局。
 
 所有数据仍存当前本地账号的简历文件，已有备份与恢复继续覆盖完整状态。参考文件与真实个人资料没有写入源码或模板示例。源码模式需构建 `resume-app` 并复制构建结果到 `frontend/resume`；当前运行的旧后台需重启后加载新接口，页面会提示并暂停参考布局导出。
