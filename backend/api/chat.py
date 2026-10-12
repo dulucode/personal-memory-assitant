@@ -18,7 +18,8 @@ from ..memory import (
     summarizer,
     working_memory,
 )
-from ..todo_chat import capture_answer, maybe_capture_todo, todo_query_answer, todo_query_kind
+from ..todo_chat import capture_answer, maybe_capture_todos, todo_query_answer, todo_query_kind
+from ..news_chat import news_request, query_news, news_answer
 from ..todo_memory import cleanup_unreferenced_files, create_file_memory, ensure_todo_memory, sync_todo_memory
 from ..todos import TodoPatch, todo_store
 
@@ -164,10 +165,16 @@ async def chat(req: ChatRequest):
 
     # 待办按独立状态库实时查询；已完成事项不会被历史摘要误召回。
     kind = todo_query_kind(req.text)
+    news = news_request(req.text)
     direct_answer = todo_query_answer(kind) if kind else None
+    if news is not None:
+        try:
+            direct_answer = news_answer(await query_news(news))
+        except ValueError as exc:
+            direct_answer = f'本次AI热点查询未完成：{exc}。请稍后重试或到「AI 热点」查看。'
     todo_changed = False
     if direct_answer is None:
-        captured, failed = await maybe_capture_todo(req.text, user_item.id)
+        captured, failed = await maybe_capture_todos(req.text, user_item.id)
         if captured:
             direct_answer = capture_answer(captured)
             todo_changed = True

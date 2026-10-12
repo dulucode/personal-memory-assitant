@@ -80,6 +80,19 @@ class TodoPatch(BaseModel):
     attachments: list[Attachment] | None = Field(default=None, max_length=MAX_ATTACHMENTS)
 
 
+class TodoBatch(BaseModel):
+    items: list[TodoInput] = Field(min_length=1, max_length=12,
+        description='按行动拆分的待办；累计次数目标作为一项，次数、范围、阶段期限及禁止事项写在notes，不生成重复任务')
+    attach_current_files: bool = False
+
+    @model_validator(mode='after')
+    def distinct_titles(self):
+        titles = [re.sub(r'\s+', '', item.title) for item in self.items]
+        if len(set(titles)) != len(titles):
+            raise ValueError('待办标题重复，请合并相同事项')
+        return self
+
+
 class TodoItem(TodoInput):
     id: str = Field(default_factory=lambda: uuid.uuid4().hex)
     status: Status = "pending"
@@ -192,6 +205,27 @@ class TodoStore:
             items.append(item)
             self._write(items)
             return item
+
+    def create_many(self, data: list[TodoInput], *, source: str = 'manual', source_id: str) -> list[TodoItem]:
+        """Validate the whole batch, commit once, and reuse ids on approval retries."""
+        batch = TodoBatch(items=data)
+        with self.lock:
+            items = self._read()
+            results = []
+            changed = False
+            for index, value in enumerate(batch.items):
+                key = f'{source_id}:{index}'
+                item = next((it for it in items if it.source_id == key), None)
+                if item is None:
+                    item = TodoItem(**value.model_dump(), source=source, source_id=key)
+                    item.series_id = item.id if item.repeat != 'none' else None
+                    item.anchor_day = int(item.due_at[8:10]) if item.repeat == 'monthly' and item.due_at else None
+                    items.append(item)
+                    changed = True
+                results.append(item)
+            if changed:
+                self._write(items)
+            return results
 
     def update(self, item_id: str, patch: TodoPatch) -> TodoItem | None:
         with self.lock:

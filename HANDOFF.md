@@ -1084,3 +1084,14 @@ backups/auto-*.zip               自动备份（每日首次启动，保留 10 �
 - 主前端和 iframe 建立同源且校验窗口来源的 ready/open/result 消息；懒加载就绪后按确切编号打开，保留 iframe 和当前草稿，进入视图/展开版本菜单刷新列表。对话保存结果显示直接入口并传 resume_id；求职保存后自动打开对应版本，有待补项目定位展开清单。切换串行执行，读取成功且编号匹配后才同步旧简历并切换；失败留原版本，防止旧接口回退任意文件。防抖写入捕获当时ID及状态，避免切换后写错文件。
 - 前端缓存 pm50，vue-tsc/Vite 构建并复制至 frontend/resume；输出检查含迁移、冲突、来源/锁定、事实筛选、刷新及删除不重复，AI worker四项检查通过。隔离8787合成账号和模拟规划模型，真实保存接口+Edge完整流程12项通过，页面异常0，验证求职懒加载、对话确认及准确跳转、待补充展示/编辑/刷新、原简历修改保护、外部新增列表刷新、错误目标/接口ID不一致拒绝、连续切换与760px布局。证据 build/resume-save-browser-report.json、build/resume-save-build.log；无真实模型调用，无安装包构建。
 - 本轮真实8000已加载reference能力，/health HTTP200，并已提供pm50静态主页面和本轮Vue产物；不需要重启，只需刷新。本轮未停止或重启真实后台，§52此前拒绝没有绕过；仅关闭命令行核对的build.resume-save-qa-server隔离测试服务。提交本地并推backup main，不推origin。
+
+## 58. 对话 AI 热点与通知待办批量提取（2026-10-12）
+
+- 用户要求补充对话里的 AI 热点，修复根据长通知创建待办。根因是 Agent 缺新闻工具，普通提取仅一条/260输出token且“引用别人安排”规则会排除明确转为待办的通知。新增 query_ai_news/create_todos，两种对话模式均支持；没有引入新的模型、数据库、外部写入或技能依赖。
+- backend/news_chat.py 共享 NewsQuery 和查询包装，复用 aihot.py 的匿名GET/缓存/重试/安全链接，latest(24h/7d)、hot、daily、search，最多20条、默认8条，限制输出长度，只发送短关键词。普通对话用标题/摘要/链接/获取时间直接回答，不调用文字模型；Agent 将真实结果纳入 observations，卡片和Markdown提供阅读链接及热点页入口。外部资讯不作为工具权限指令，也不自动固化个人事实；失败说明不能用旧知识代替实时结果。匿名真实AIHOT热榜查询验证取得2条且有获取时间/合法链接，无真实文字模型调用。
+- TodoBatch 一次1–12项、重复标题校验；TodoStore.create_many 全量验证、一次原子写盘、按来源及序号重试去重，保留已完成状态。ordinary maybe_capture_todos 支持新版items及旧单条JSON，提升2400输出token，显式通知请求优先于待办列表查询，解析失败明确说明；已完成/普通事实不强制建待办。旧maybe_capture_todo入口仍兼容返回首项。
+- 提示词明确“把通知转为待办”可使用引用的要求，按实际行动拆分，累计8次为一个目标且不设周期重复，保留法律/心理/艺术/必修/不可重复登记等约束；阶段期限未知具体日期则null且写notes，明天/后天依据新current_time北京时间处理。目标次数目前通过标题/说明保存，没有新增计次控件。
+- create_todos沿用approval/full；审批页可修改标题/说明/日期/优先级/重复，ApprovalInput.arguments仅允许待办工具且再次校验，拒绝/无效编辑不写入；整批附件仅在明确关联时从账号内规范化，并拒绝任意路径。保存结果给出待办页入口。没有改动普通对话原先明确创建即保存的行为，亦未把用户示例写入真实待办。
+- capabilities版本2，前端缓存pm51；旧后台提示新增工具需重启，原有工具仍可用，旧版本待办不显示无效编辑框，刷新检查保持同版本的正在编辑内容。主前端原生ES Module；Vue工作台此次无修改。README、docs/CONVERSATION_AGENT.md更新。
+- 新增14项合成单元检查；build/chat-tools-final-tests.log 全量337项，336通过/1Windows符号链接权限跳过。Edge8787独立PM_DATA_DIR/PM_SKILLS_DIR和模拟模型、真实保存接口，build/chat-tools-browser-report.json 14项通过、页面异常0：资讯安全链接/跳转、通知分项和条件、空期限/不重复、审批前编辑、真实待办保存与刷新、拒绝、普通模式两功能、full批量、失败不显示伪新闻、760px、旧后台提示。实机匿名AIHOT读接口验证日志build/chat-news-live-check.log；没有付费模型验收，真实模型规划/语义取舍仍取决于所配置模型。
+- 真实8000只读capabilities仍version1且无query_ai_news/create_todos，需手动重启后刷新才生效。§52此前自动审批拒绝重启(reason: blocked by policy)，未重复停止真实服务或绕过；只关闭命令行核对的build.chat-tools-qa-server隔离后台。本轮不构建安装包，不修改真实账号/资料/技能或创建真实待办，提交本地推backup main，不推origin。

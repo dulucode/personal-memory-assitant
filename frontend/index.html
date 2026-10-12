@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;700;800&family=Manrope:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/styles.css?v=pm50">
+  <link rel="stylesheet" href="/static/styles.css?v=pm51">
   <!-- ThreeUI 官方组件样式（CloudField 3D 背景） -->
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@designcodeio/threeui@1.2.0/lib-dist/style.css" media="print" onload="this.media='all'">
 </head>
@@ -122,6 +122,7 @@
             <select id="chat-agent-history" aria-label="对话Agent执行记录"><option value="">选择执行记录</option></select><button id="chat-agent-refresh" class="sb-btn" type="button">检查后台</button>
           </div>
           <p id="chat-agent-unavailable" class="agent-notice" hidden></p>
+          <p id="chat-tools-upgrade" class="agent-notice" hidden>AI热点查询和通知待办的新工具需要重启后台后刷新；已有Agent工具仍可使用。</p>
           <div class="chat-main">
             <div id="chat-log" class="chat-log"></div>
             <div id="chat-agent-task" class="chat-agent-task agent-card" aria-live="polite" hidden></div>
@@ -792,6 +793,6 @@
     }
   }
   </script>
-  <script type="module" src="/static/app.js?v=pm50"></script>
+  <script type="module" src="/static/app.js?v=pm51"></script>
 </body>
 </html>

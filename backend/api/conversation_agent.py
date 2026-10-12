@@ -19,6 +19,7 @@ class ContinueInput(BaseModel):
 class ApprovalInput(BaseModel):
     approve: bool
     draft: dict | None=None
+    arguments: dict | None=None
 
 
 def get_task(identity):
@@ -37,7 +38,7 @@ def launch(store,task,approved=None):
 
 @router.get('/capabilities')
 async def capabilities():
-    return {'version':1,'skills':True,'directory':str(skills.root()),'tools':list(agent.Decision.model_fields['tool'].annotation.__args__),
+    return {'version':2,'skills':True,'directory':str(skills.root()),'tools':list(agent.Decision.model_fields['tool'].annotation.__args__),
             'permissions':['approval','full'],'content_confirmation':True}
 
 
@@ -81,6 +82,13 @@ async def approve(identity:str,payload:ApprovalInput):
         task.update(status='paused',pending=None,error='操作已拒绝，可补充要求后继续')
         store.save(task); return task
     pending=task['pending']
+    if payload.arguments is not None:
+        if pending['tool'] not in ('create_todo','create_todos'):
+            raise HTTPException(422,'本次操作不接受待办参数修改')
+        try:
+            pending['arguments']=agent.SCHEMAS[pending['tool']].model_validate(payload.arguments).model_dump()
+        except ValueError:
+            raise HTTPException(422,'待办格式无效，请检查标题、日期、重复设置和事项数量') from None
     if payload.draft is not None:
         if pending['tool']=='commit_resume':
             from .resume import _validate_resume_payload

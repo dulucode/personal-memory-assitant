@@ -1,19 +1,21 @@
 """聊天里的待办意图：结构化新增与实时状态查询。"""
 from __future__ import annotations
 
-import json
 import logging
 import re
 
 from .llm.client import llm_client
 from .llm.prompts import TODO_CAPTURE_PROMPT
-from .todos import TodoInput, TodoItem, is_overdue, local_now, todo_store
+from .todos import TodoBatch, TodoItem, is_overdue, local_now, todo_store
+from .resumegen import parse_json
 
 
 log = logging.getLogger(__name__)
 
 
 def todo_query_kind(text: str) -> str | None:
+    if explicit_todo_request(text):
+        return None
     q = re.sub(r"\s+", "", text).lower()
     if not q:
         return None
@@ -77,40 +79,48 @@ def _capture_candidate(text: str) -> bool:
     ))
 
 
+def explicit_todo_request(text: str) -> bool:
+    if re.search(r'(不要|别|无需|不用|不必|禁止).{0,6}(创建|新建|添加|生成).{0,15}待办', text):
+        return False
+    return bool(re.search(r'(创建|新建|添加|生成|安排|加入|列为|整理成|转成|做成|建).{0,15}待办|待办[：:]', text))
+
+
 def _explicit_capture(text: str) -> bool:
-    return any(word in text for word in ("待办：", "待办:", "提醒我", "记住", "帮我记", "别忘", "不要忘"))
+    return explicit_todo_request(text) or any(word in text for word in ("提醒我", "记住", "帮我记", "别忘", "不要忘"))
 
 
-async def maybe_capture_todo(text: str, source_id: str) -> tuple[TodoItem | None, bool]:
-    """返回 (新增项, 显式请求但未能新增)。LLM 失败时绝不假称已保存。"""
+async def maybe_capture_todos(text: str, source_id: str) -> tuple[list[TodoItem], bool]:
+    """Extract all actionable requirements; never claim creation after a failed parse."""
     if not _capture_candidate(text):
-        return None, False
+        return [], False
     explicit = _explicit_capture(text)
     try:
         raw = await llm_client.chat(
             [{"role": "user", "content": TODO_CAPTURE_PROMPT.format(
                 now=local_now().strftime("%Y-%m-%d %H:%M %z"), text=text,
             )}],
-            temperature=0, max_tokens=260,
+            temperature=0, max_tokens=2400,
         )
-        match = re.search(r"\{.*\}", raw, re.S)
-        if not match:
-            return None, explicit
-        parsed = json.loads(match.group(0))
+        parsed = parse_json(raw)
         if parsed.get("create") is not True:
-            return None, False
-        data = TodoInput(
-            title=parsed.get("title") or "",
-            notes=parsed.get("notes") or "",
-            due_at=parsed.get("due_at") or None,
-            priority=parsed.get("priority") or "normal",
-            repeat=parsed.get("repeat") or "none",
-        )
-        return todo_store.create(data, source="chat", source_id=source_id), False
+            return [], explicit_todo_request(text)
+        incoming = parsed.get('items')
+        if incoming is None:  # Compatibility with older single-todo model responses.
+            incoming = [parsed]
+        data = TodoBatch(items=[{**item, 'due_at': item.get('due_at') or None,
+            'attachments': []} for item in incoming])
+        return todo_store.create_many(data.items, source='chat', source_id=source_id), False
     except Exception as exc:
         log.warning("todo capture skipped: %s", exc)
-        return None, explicit
+        return [], explicit
 
 
-def capture_answer(item: TodoItem) -> str:
-    return "已加入待办：" + _display(item) + "。可在顶部「待办事项」页编辑或标记完成。"
+async def maybe_capture_todo(text: str, source_id: str) -> tuple[TodoItem | None, bool]:
+    items, failed = await maybe_capture_todos(text, source_id)
+    return (items[0] if items else None), failed
+
+
+def capture_answer(item: TodoItem | list[TodoItem]) -> str:
+    items = item if isinstance(item, list) else [item]
+    rows = [_display(it) + ('\n   ' + it.notes.replace('\n', '\n   ') if it.notes else '') for it in items]
+    return f'已加入 **{len(items)}** 项待办：\n\n' + '\n\n'.join(f'{i}. {row}' for i, row in enumerate(rows, 1)) + '\n\n可在「待办事项」页编辑或标记完成。'

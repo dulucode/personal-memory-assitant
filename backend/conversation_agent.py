@@ -22,7 +22,8 @@ from .memory import semantic_memory, working_memory, summarizer
 from .memory.schema import Attachment, MAX_ATTACHMENTS, MemoryItem
 from .resumegen import parse_json
 from .runtime_paths import DATA_DIR
-from .todos import TodoInput, todo_store
+from .todos import TodoBatch, TodoInput, local_now, todo_store
+from .news_chat import NewsQuery, query_news
 
 
 class AgentInput(BaseModel):
@@ -33,7 +34,7 @@ class AgentInput(BaseModel):
 
 
 class Decision(BaseModel):
-    tool: Literal['search_memory', 'list_todos', 'create_todo', 'write_memory', 'prepare_resume',
+    tool: Literal['search_memory', 'query_ai_news', 'list_todos', 'create_todo', 'create_todos', 'write_memory', 'prepare_resume',
                   'export_resume', 'prepare_ppt', 'start_job', 'start_interview', 'read_skill_file',
                   'run_script', 'save_skill', 'request_input', 'finish']
     reason: str = Field(min_length=1, max_length=300)
@@ -90,10 +91,10 @@ class SkillSave(BaseModel):
     files: dict[str,str] = Field(default_factory=dict)
 
 
-SCHEMAS = {'search_memory':Query, 'create_todo':TodoCreate, 'write_memory':MemoryWrite,
+SCHEMAS = {'search_memory':Query, 'query_ai_news':NewsQuery, 'create_todo':TodoCreate, 'create_todos':TodoBatch, 'write_memory':MemoryWrite,
            'prepare_resume':ResumeInput, 'export_resume':ExportInput, 'prepare_ppt':PptInput,
            'start_job':jobs.AgentInput, 'read_skill_file':SkillFile, 'run_script':ScriptInput, 'save_skill':SkillSave}
-MUTATIONS = {'create_todo','write_memory','run_script','save_skill','start_job','start_interview'}
+MUTATIONS = {'create_todo','create_todos','write_memory','run_script','save_skill','start_job','start_interview'}
 
 
 def artifact_dir(task):
@@ -240,6 +241,8 @@ async def run_script(task, args):
 
 async def execute(task, tool, args):
     from .api import resume, ppt
+    if tool=='query_ai_news':
+        return await query_news(NewsQuery.model_validate(args))
     if tool=='search_memory':
         items=await semantic_memory.read(args['query'],top_k=12)
         for item in items:
@@ -264,6 +267,15 @@ async def execute(task, tool, args):
         item = todo_store.create(TodoInput.model_validate(payload),source='manual',
                                  source_id=f'conversation-agent:{task["id"]}:{task["calls"]}')
         return {'todo_id':item.id,'title':item.title}
+    if tool=='create_todos':
+        batch = TodoBatch.model_validate(args)
+        if any(item.attachments for item in batch.items):
+            raise ValueError('此工具不接受任意附件路径，请使用对话附件关联功能')
+        from .api.attachments import canonicalize_attachments
+        attached = canonicalize_attachments([Attachment.model_validate(a) for a in task['input']['attachments']]) if batch.attach_current_files else []
+        items = todo_store.create_many([value.model_copy(update={'attachments':attached}) for value in batch.items],
+            source='manual', source_id=f'conversation-agent:{task["id"]}:{task["calls"]}')
+        return {'todo_ids':[item.id for item in items], 'items':[item.model_dump() for item in items], 'view':'todos'}
     if tool=='write_memory':
         from .api.attachments import canonicalize_attachments
         attached=canonicalize_attachments([Attachment.model_validate(a) for a in task['input']['attachments']]) if args.get('attach_current_files') else []
@@ -387,7 +399,7 @@ async def run(store, identity, approved=None):
             from .interview_agent import InterviewInput
             schemas={name:cls.model_json_schema() for name,cls in SCHEMAS.items()}
             schemas['start_interview']=InterviewInput.model_json_schema()
-            context={'request':task['input']['text'],'skill':task.get('skill_info'),
+            context={'request':task['input']['text'],'current_time':local_now().isoformat(timespec='minutes'),'skill':task.get('skill_info'),
                      'attachments':[{'name':a['filename'],'size':a['size']} for a in task['input']['attachments']],
                      'tool_schemas':schemas,'messages':task['messages'][-12:],
                      'observations':task['observations'][-8:], 'schema':Decision.model_json_schema(),

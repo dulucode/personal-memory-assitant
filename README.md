@@ -32,7 +32,7 @@
 
 源码新增 **求职 Agent**：岗位要求 → 记忆检索 → 匹配与简历素材 → 引文核对 → 面试准备计划；支持补充后继续、独立简历、待办和本地任务备份。当前安装包未更新，使用与边界见[求职 Agent 说明](docs/JOB_AGENT.md)。
 
-源码新增 **对话 Agent 与 Skill 管理**：对话可调用简历/PPT、记忆、待办、求职和面试工具；在输入框键入 `/` 选择项目 `.PsnMory/skills` 下的技能，支持文件夹/ZIP导入、编辑与启停，以及 Python/Node.js/PowerShell 脚本。每任务可选择需要批准或完全访问，简历草稿与PPT大纲始终人工确认。使用、脚本权限及备份边界见[对话 Agent 说明](docs/CONVERSATION_AGENT.md)；Windows安装包尚未更新。
+源码新增 **对话 Agent 与 Skill 管理**：对话可调用简历/PPT、记忆、待办、求职和面试工具，也可查询AI热点、将通知拆成一批待办并在批准前修改；普通对话同样支持热点查询和通知待办提取。在输入框键入 `/` 选择项目 `.PsnMory/skills` 下的技能，支持文件夹/ZIP导入、编辑与启停，以及 Python/Node.js/PowerShell 脚本。每任务可选择需要批准或完全访问，简历草稿与PPT大纲始终人工确认。使用、脚本权限及备份边界见[对话 Agent 说明](docs/CONVERSATION_AGENT.md)；Windows安装包尚未更新。
 
 ## Windows 安装版
 

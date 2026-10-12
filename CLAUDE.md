@@ -5,6 +5,8 @@
 
 ## 当前交接入口（2026-10-12）
 
+- **对话热点与通知待办**：HANDOFF §58及[对话Agent说明](docs/CONVERSATION_AGENT.md)；query_ai_news/create_todos，普通对话同样支持，批量原子保存、批准前编辑、阶段期限不编造日期。capabilities version2，缓存pm51；真实后台若仍version1需手动重启，不能把静态前端更新当作后台已加载。
+
 - **对话 Agent 与项目 Skill**：见[使用与开发说明](docs/CONVERSATION_AGENT.md)及HANDOFF §55；项目`.PsnMory/skills`，`/`显式选择，任务级approval/full、技能快照、Python/Node/PowerShell执行、简历/PPT人工确认。测试须同时隔离`PM_DATA_DIR`和`PM_SKILLS_DIR`；不提交用户技能、任务或密钥。安装版尚未更新。
 
 - **源码新阶段**：用户授权开展求职 Agent 第一阶段，见 [使用与开发说明](docs/JOB_AGENT.md) 和 HANDOFF §49；模型选择受限工具、本地 SQLite 任务、引文核对、补充/恢复、独立简历与待办、任务备份。已安装程序和安装包尚未更新。任务引入 SQLite 已获本轮用户授权，其余记忆文件与主前端架构沿用。
