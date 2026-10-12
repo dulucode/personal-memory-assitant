@@ -291,21 +291,26 @@ def emphasis(value):
                    for p in re.split(r"(\d+(?:\.\d+)?(?:%|％|ms|秒|个|条|倍|万|GB|MB)?)", str(value)))
 
 
-def render_html(data, variant="standard"):
+def render_html(data, variant=None):
     data = prepare_output(data)
-    if variant not in ("standard", "project", "compact"):
+    if variant is None:
+        selected = str((data.get('resumeSetting') or {}).get('currentTemplate') or 'pro-standard').removeprefix('pro-')
+        variant = selected if selected in ('standard', 'project', 'compact', 'reference') else 'standard'
+    if variant not in ("standard", "project", "compact", "reference"):
         raise ValueError("未知专业版式")
+    from .resume_layout import personal_fields, custom_sections, section_order, section_options, reference_blocks
+    reference = variant == 'reference'
     assets = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[1])) / "frontend" / "assets"
     css = (assets / "resume-professional.css").read_text(encoding="utf-8")
-    pads = {"standard": (46, 52), "project": (38, 48), "compact": (34, 44)}
+    pads = {"standard": (46, 52), "project": (38, 48), "compact": (34, 44), "reference": (34, 26)}
     top, side = pads[variant]
     from .resume_appearance import accent_color, avatar_bytes
     import base64
     single = (data.get('career') or {}).get('pageMode') == 'single'
     accent = accent_color((data.get('resumeSetting') or {}).get('singleAccent'))
-    portrait = avatar_bytes(data)
+    portrait = avatar_bytes({**data, 'resumeSetting': {**(data.get('resumeSetting') or {}), 'currentTemplate':f'pro-{variant}'}})
     css += f"\n@media print {{ @page {{ size:A4; margin:{top / 96 * 25.4:.5f}mm {side / 96 * 25.4:.5f}mm; }} .pro-resume {{ width:auto; min-height:0; padding:0 !important; }} }}"
-    if single:
+    if single and not reference:
         # A zero-margin page lets the narrow bands reach the paper edge. Keep
         # spacing inside the A4 article; negative fixed offsets add blank pages.
         css += f'\n@media print {{ @page {{ margin:0; }} .pro-resume.pro-single {{ width:210mm; min-height:297mm; padding:{top}px {side}px !important; }} .pro-resume.pro-single::before,.pro-resume.pro-single::after {{ display:block; position:absolute; left:0; right:0; }} }}'
@@ -320,30 +325,40 @@ def render_html(data, variant="standard"):
     avatar = f'<img class="pro-avatar" alt="简历头像" src="data:image/png;base64,{base64.b64encode(portrait).decode()}" />' if portrait else ''
     parts = [f'<article{appearance}><header class="pro-header"><div class="pro-identity"><h1>{esc(pi.get("name") or "姓名")}</h1><p class="pro-position">{esc(position)}</p></div><div class="pro-contact">',
              "".join(contact(c) for c in contacts if c), f"</div>{avatar}</header>"]
+    if reference:
+        fields = personal_fields(data)
+        info_title, info_visible = section_options(data, 'personalInfo', '基本信息')
+        info = ('<h2><span>' + esc(info_title) + '</span></h2><div class="ref-info-grid">' + ''.join(
+            f'<p data-field="{key}"><b>{label}：</b>{esc(value)}</p>' for key, label, value in fields) + '</div>') if fields and info_visible else ''
+        parts = [f'<article class="pro-resume pro-reference{ " pro-single" if single else ""}" style="--pro-accent:{accent}"><header class="ref-header"><div class="ref-name"><h1>{esc(pi.get("name") or "姓名")}</h1></div><div class="ref-details{ " ref-has-avatar" if portrait else ""}"><div class="ref-info">{info}</div>{avatar}</div></header>']
     def entry_head(title, role="", date=""):
         return f'<div class="pro-entry-head"><h3>{esc(title)}' + (f'<span class="pro-role">{esc(role)}</span>' if role else '') + f'</h3><time>{esc(date)}</time></div>'
     def bullet_list(text, bold=False):
         return "<ul>" + "".join(f"<li>{emphasis(t) if bold else esc(t)}</li>" for t in lines(text)) + "</ul>"
-    order = data.get("sectionOrder") or list(TITLES)
+    order = section_order(data)
+    custom = custom_sections(data)
     seen = set()
     for key in order:
-        if key not in TITLES or key in seen:
+        if key not in TITLES and key not in custom or key in seen:
             continue
         seen.add(key)
+        title, visible = section_options(data, key, TITLES.get(key, '补充经历'))
+        if not visible:
+            continue
         body = []
         if key == "projects":
             for p in data.get(key, []):
                 if p.get("included") is False or not str(p.get("projectName") or "").strip():
                     continue
                 body.append('<div class="pro-project pro-entry">' + entry_head(p["projectName"], p.get("role"), date_range(p)))
-                for b in blocks_of(p):
+                for b in reference_blocks(p) if reference else blocks_of(p):
                     if not b["visible"] or not b["text"].strip():
                         continue
                     body.append(f'<div class="pro-block pro-block-{b["key"]}">')
-                    if b["key"] in ("intro", "stack"):
+                    if b["key"] in ("intro", "stack") or reference and b['key'] == 'results':
                         body.append(f'<p><b class="pro-label">{esc(b["label"])}：</b>{esc(b["text"])}</p>')
                     else:
-                        body.append(f'<h4>{esc(b["label"])}</h4>' + bullet_list(b["text"], True))
+                        body.append(f'<h4>{esc(b["label"])}{ "：" if reference else ""}</h4>' + bullet_list(b["text"], True))
                     body.append("</div>")
                 body.append("</div>")
         elif key in ("education", "workExperience", "honors"):
@@ -355,8 +370,10 @@ def render_html(data, variant="standard"):
                 body.append('<div class="pro-entry">' + entry_head(item[field], role, month(item.get("date")) if key == "honors" else date_range(item)))
                 if key == "workExperience":
                     body.append(bullet_list(item.get("description")))
+                elif key == "education" and item.get("description"):
+                    body.append(bullet_list(item['description']))
                 elif key == "honors" and item.get("description"):
-                    body.append(f'<p>{esc(item["description"])}</p>')
+                    body.append(bullet_list(item['description']) if reference else f'<p>{esc(item["description"])}</p>')
                 body.append("</div>")
         elif key == "skills":
             skills = [s.get("skillName") for s in data.get(key, []) if str(s.get("skillName") or "").strip()]
@@ -364,8 +381,13 @@ def render_html(data, variant="standard"):
                 body.append('<ul class="pro-skills">' + "".join(f"<li>{esc(s)}</li>" for s in skills) + "</ul>")
         elif key == "summary" and str(data.get("summary") or "").strip():
             body.append(f'<p>{esc(data["summary"])}</p>')
+        elif key in custom:
+            for item in custom[key].get('items') or []:
+                if not any(str(item.get(f) or '').strip() for f in ('title', 'description')):
+                    continue
+                body.append('<div class="pro-entry">' + entry_head(item.get('title'), '', month(item.get('date'))) + bullet_list(item.get('description')) + '</div>')
         if body:
-            parts.append(f'<section class="pro-section" data-section="{key}"><h2>{TITLES[key]}</h2>' + "".join(body) + "</section>")
+            parts.append(f'<section class="pro-section" data-section="{esc(key)}"><h2><span>{esc(title)}</span></h2>' + "".join(body) + "</section>")
     parts.append("</article>")
     return '<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src data:; style-src \'unsafe-inline\'"><style>' + css + "</style></head><body>" + "".join(parts) + "</body></html>"
 
@@ -384,7 +406,7 @@ def find_browser():
     return next((str(p) for p in paths if p.is_file()), None)
 
 
-def export_pdf(data, variant="standard"):
+def export_pdf(data, variant=None):
     browser = find_browser()
     if not browser:
         raise RuntimeError("可搜索 PDF 导出需要本机安装 Microsoft Edge 或 Google Chrome")

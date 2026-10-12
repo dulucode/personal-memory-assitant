@@ -56,6 +56,35 @@
 .pro-resume.pro-single.pro-project .pro-section[data-section="projects"] .pro-entry { border-left-color:var(--pro-accent); }
 .pro-resume.pro-single .pro-block-stack { font-size:14px; }
 .pro-resume.pro-single.pro-compact h2 { border-bottom-width:1.5px; }
+/* Reference layout: centered name, two-column facts, right-hand 3:4 portrait. */
+.pro-resume.pro-reference { --pro-accent:#597da5; --pro-section-gap:9px; --pro-entry-gap:5px; padding:34px 26px; line-height:1.4; }
+.pro-resume.pro-reference::before,.pro-resume.pro-reference::after { display:none; }
+.pro-reference .ref-name { text-align:center; margin-bottom:5px; }
+.pro-reference .ref-name h1 { display:inline-block; min-width:190px; max-width:100%; padding:8px 24px; border-radius:8px; background:var(--pro-accent); color:white; font-size:29.33px; letter-spacing:0; line-height:1.4; }
+.pro-reference .ref-details { display:grid; grid-template-columns:1fr; gap:26px; align-items:start; }
+.pro-reference .ref-details.ref-has-avatar { grid-template-columns:minmax(0,1fr) 104px; }
+.pro-reference .ref-info { min-width:0; }
+.pro-resume.pro-reference h2 { color:white; border-color:var(--pro-accent); font-size:16px; letter-spacing:0; padding-bottom:6px; margin-bottom:5px; line-height:1.5; }
+.pro-reference h2 span { display:inline-block; border-radius:4px; padding:1px 12px; background:var(--pro-accent); }
+.pro-reference .ref-info h2 { margin-top:7px; }
+.pro-reference .ref-info-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:2px 14px; padding:0 10px; }
+.pro-reference .ref-info-grid p { min-width:0; line-height:26.67px; }
+.pro-resume.pro-reference .pro-avatar { grid-row:auto; grid-column:auto; width:104px; height:138.67px; margin-top:16px; object-fit:cover; object-position:center; }
+.pro-resume.pro-reference h3 { color:var(--pro-accent); }
+.pro-reference .pro-role,.pro-reference time { color:var(--pro-accent); font-size:14px; font-weight:700; }
+.pro-resume.pro-reference .pro-section[data-section="projects"] h3,.pro-reference .pro-section[data-section="projects"] time,.pro-reference .pro-section[data-section="projects"] .pro-role { color:#202020; }
+.pro-reference .pro-project h3::before { content:'•  '; }
+.pro-reference .pro-project { font-size:12.67px; }
+.pro-reference .pro-block { margin-top:2.67px; color:#202020; }
+.pro-reference .pro-block p { white-space:pre-line; }
+.pro-reference .pro-label,.pro-reference h4 { color:#202020; font-size:12.67px; font-weight:700; }
+.pro-reference .pro-block-intro { margin-bottom:0; }
+.pro-reference .pro-label::before,.pro-reference h4::before { content:'—'; }
+.pro-reference h4 { margin:0; }
+.pro-reference .pro-block-stack { font-size:12.67px; }
+.pro-reference .pro-project ul { list-style:none; padding-left:16px; }
+.pro-reference .pro-project li { position:relative; margin-top:1.33px; padding-left:0; }
+.pro-reference .pro-project li::before { content:'›'; position:absolute; left:-16px; }
 @media print {
   @page { size: A4; margin: 0; }
   html, body { margin: 0; padding: 0; }

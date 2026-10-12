@@ -3,7 +3,7 @@
   <div class="setting" ref="toolbar">
     <div class="preview-controls">
     <a-select v-model:value="currentTemplate" class="template-quick-select" aria-label="预览版式"><a-select-option v-for="item in templates" :key="item.id" :value="item.id" :disabled="resumeStore.career.pageMode === 'single' && !isProfessional(item.id)">{{ item.name }}</a-select-option></a-select>
-    <a-button @click="compareOpen = true" aria-label="比较三套专业版式" title="同时预览三套专业版式">版式对比</a-button>
+    <a-button @click="compareOpen = true" aria-label="比较专业版式" title="同时预览专业版式">版式对比</a-button>
     <span v-if="isProfessional(currentTemplate)" class="page-check">{{ pageCheck }}</span>
     </div>
     <div class="preview-actions">
@@ -54,11 +54,12 @@
       </a-form-item>
     </a-modal>
 
-    <a-button type="primary" @click="exportToPDF" :loading="exportingPdf" id="export-button">导出PDF</a-button>
-    <a-button type="primary" @click="exportToWord" :loading="exportingWord">导出Word</a-button>
+    <a-button type="primary" @click="exportToPDF" :loading="exportingPdf" :disabled="referenceUnsupported" id="export-button">导出PDF</a-button>
+    <a-button type="primary" @click="exportToWord" :loading="exportingWord" :disabled="referenceUnsupported">导出Word</a-button>
     </div>
   </div>
   <a-modal v-model:open="compareOpen" title="选择专业版式" :width="1320" :footer="null"><TemplateComparison @selected="compareOpen = false" /></a-modal>
+  <a-alert v-if="referenceUnsupported" type="warning" show-icon message="当前后台尚不支持参考布局导出，请重启项目后台后刷新页面。" />
   <div v-if="isProfessional(currentTemplate) && overflowAdvice" class="overflow-advice">{{ overflowAdvice }}</div>
   <div v-if="isProfessional(currentTemplate)" class="professional-canvas" ref="resumePreview">
     <div class="paper-stage" :style="{ height: `${state.contentHeight * state.scale + 36}px`, minWidth: `${794 * state.scale + 36}px` }"><ProfessionalRenderer ref="professionalPaper" class="resume-content" :style="{ transform: `translateX(-50%) scale(${state.scale})`, transformOrigin: 'top center', top: '18px', position: 'absolute' }" @edit="focusProject" @fit="count => resumeStore.career.singleProjectCount = count" /></div>
@@ -120,6 +121,15 @@ const currentTemplate = computed({
   get: () => resumeSetting.value.currentTemplate,
   set: (val) => resumeStore.updateResumeSetting({ currentTemplate: val })
 })
+const referenceBackendReady = ref<boolean | null>(null);
+const referenceUnsupported = computed(() => currentTemplate.value === 'pro-reference' && referenceBackendReady.value === false);
+watch(currentTemplate, async value => {
+  if (value !== 'pro-reference' || referenceBackendReady.value !== null) return;
+  try {
+    const r = await fetch('/api/resume/capabilities');
+    referenceBackendReady.value = r.ok && (await r.json()).professional_variants?.includes('reference') === true;
+  } catch { referenceBackendReady.value = false; }
+}, { immediate:true });
 watch(() => [resumeStore.career.pageMode, currentTemplate.value], () => {
   if (resumeStore.career.pageMode === 'single' && !isProfessional(currentTemplate.value)) resumeStore.updateResumeSetting({ currentTemplate: 'pro-compact' });
 }, { immediate: true });

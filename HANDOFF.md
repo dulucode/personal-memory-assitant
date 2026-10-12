@@ -1065,3 +1065,14 @@ backups/auto-*.zip               自动备份（每日首次启动，保留 10 �
 - 子求职任务必须先设running再调用原规划循环；子面试生成首题后到原页面继续。PPT增加账号ScopedDict按作品ID绑定执行句柄，取消仅终止本次作品，不从跨账号共享任务集合猜测，取消同步作品meta和内存状态。任务备份包括conversation逻辑记录，恢复清pending/草稿/输出/观察并强制approval、interrupted；手动继续重建技能快照，覆盖残留快照时原子替换。Skill包与脚本/导出文件未纳入agents备份，需单独导出SkillZIP，简历/PPT仍用既有分类备份；不会自动重放批准操作。
 - 前端原生ES Module，Skill管理与对话控制器，缓存pm49；未知后台能力显示明确重启说明并保留普通对话。测试使用合成数据、模拟模型和独立PM_DATA_DIR/PM_SKILLS_DIR；全量结果见build/conversation-final-tests.log（含新27项），Edge浏览器报告build/conversation-browser-report.json：技能创建/编辑/导入、斜杠选择、批准/拒绝、真实Python输出、简历草稿编辑及真实Word导出、模拟PPT管线生成有效PPTX、取消、刷新恢复、新对话、700/1280视口与旧后台404提示，页面异常0；三个脚本运行时和进程停止在后端测试实际运行。Windows文件符号链接创建权限不足的一项跳过，其余路径检查均测试。未调用真实模型，未写真实用户资料，未构建安装包。
 - 只读核对真实8000 /health HTTP200版本1.0.13、登录存在、/api/conversation-agent/capabilities HTTP404；原后台未加载此次新接口。此前§52自动审批拒绝重启的限制未绕过，需要用户手动重启后台后刷新；不声称真实后台已经更新。仅关闭核对命令行属于build.conversation-qa-server的8787隔离服务。期间另一会话提交了5c8f9fc的docs/skills/product-promo-video，保留该提交和文件，未自动安装到项目技能目录。本轮源码与docs/CONVERSATION_AGENT.md、README、CLAUDE、此交接提交推backup，不推origin。
+
+
+## 56. 参考简历默认布局与可替换板块（2026-10-12）
+
+- 用户确认以 PDF 布局为主、Word 补充，内容不固化比赛奖项；新增 pro-reference，与原三套专业模板并存。居中姓名、两列带标签的个人信息、右侧 3:4 本地照片、蓝色板块标题和项目分项；新建工作台、memory-draft、对话 prepare_resume、求职 resume_state 默认此模板及 single，旧数据继续保留模板/pageMode/颜色。出生年月、籍贯、微信增加事实映射和输入；教育补充可写排名、英语水平、课程等。
+- backend/resume_layout.py 共享默认设置、字段、板块键与项目格式；resume_reference.py 生成流式可编辑 Word，正文10.5磅、项目9.5磅，对应共享 CSS 字号。网页/PDF 使用圆角标题，Word 使用矩形标题底色；内容、照片比例、标题、项目排序规则一致，保留渲染引擎微小换行差异。写真不外链，仅校验本地 PNG/JPEG，居中裁切。多页参考版仍保留照片，单页超页沿用422提示，不静默截断。
+- sectionConfig 保存自定义标题/显示开关；customSections 用独立ID和条目title/date/description，sectionOrder支持custom:<id>。SectionManager提供改名/隐藏/上下排序、个人字段显示、补充板块增删编辑；荣誉不是固定必填项，空字段不渲染。四套专业网页/PDF/Word均支持标题和补充板块；旧非专业模板不新增这些渲染能力。项目referenceFormatApplied防止默认小标题/排序再次覆盖手动修改，旧格式/原文及事实筛选仍保留。
+- /api/resume/capabilities报告reference支持；前端旧后台404显示重启提示并禁用参考版导出，避免旧Word静默走通用布局和旧PDF的枚举错误。缺省PDF按存储的专业模板导出，对旧非专业模板兼容回退standard。源码子应用已npm build并复制至frontend/resume；安装包未构建。
+- 全量回归曾出现Windows技能原子目录rename WinError5，Skill install/snapshot增加仅Windows 5/32/33的有限短暂重试（最多6次，累计等待0.75秒），持续失败仍回滚并抛错；新增实际安装回滚/冻结快照合成占用测试，没有修改目录校验或权限边界。
+- build/resume-reference-complete-tests.log：323项，322通过/1 Windows文件符号链接权限跳过。resume-app输出和AI worker测试、vue-tsc/Vite构建通过；build/resume-reference-browser-release.log/报告验证实际编辑、字段隐藏、末尾板块替换、项目小标题和顺序刷新保持、默认/旧状态、1440/760视口、单页PDF及Word下载、90条补充内容三页完整导出、超页拒绝、旧后台提示，页面异常0。单页和三页文件经Edge/LibreOffice渲染逐页查看，QA使用合成资料和独立PM_DATA_DIR/PM_SKILLS_DIR，参考原件与真实账号均未改写；预览/QA文件全部在忽略的build目录。
+- 真实8000 /health HTTP200，OpenAPI仍只包含standard/project/compact，未加载本次reference。§52已拒绝重启的约束没有绕过，需要用户手动重启后刷新。隔离8787服务只在核对命令行属于build/resume-reference-server.py后关闭。使用说明docs/RESUME_LAYOUT.md；本轮提交本地并推backup main，不推origin。

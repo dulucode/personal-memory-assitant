@@ -19,11 +19,14 @@ from .resume_appearance import accent_color, avatar_bytes
 
 
 def build_professional(data, variant='standard'):
+    if variant == 'reference':
+        from .resume_reference import build_word
+        return build_word(data)
     data = prepare_output(data)
     compact, project_style = variant == 'compact', variant == 'project'
     single = (data.get('career') or {}).get('pageMode') == 'single'
     accent = accent_color((data.get('resumeSetting') or {}).get('singleAccent'))[1:]
-    portrait = avatar_bytes(data)
+    portrait = avatar_bytes({**data, 'resumeSetting': {**(data.get('resumeSetting') or {}), 'currentTemplate':f'pro-{variant}'}})
     top, side = {'standard': (46, 52), 'project': (38, 48), 'compact': (34, 44)}[variant]
     doc = Document()
     sec = doc.sections[0]
@@ -173,16 +176,28 @@ def build_professional(data, variant='standard'):
         if date: run(p,'\t' + date,9,color='666666')
 
     seen=set()
-    for key in data.get('sectionOrder') or list(TITLES):
-        if key not in TITLES or key in seen: continue
+    from .resume_layout import custom_sections, section_order, section_options
+    custom = custom_sections(data)
+    for key in section_order(data):
+        if key not in TITLES and key not in custom or key in seen: continue
         seen.add(key)
+        title, visible = section_options(data, key, TITLES.get(key, '补充经历'))
+        if not visible: continue
+        if key in custom:
+            items = [i for i in custom[key].get('items') or [] if i.get('title') or i.get('description')]
+            if items:
+                heading(title)
+                for item in items:
+                    if item.get('title') or item.get('date'): entry(item.get('title'), date=month(item.get('date')))
+                    bullet(item.get('description'))
+            continue
         if key == 'summary':
-            if str(data.get(key) or '').strip(): heading(TITLES[key]); run(paragraph(),data[key])
+            if str(data.get(key) or '').strip(): heading(title); run(paragraph(),data[key])
             continue
         field={'education':'school','projects':'projectName','workExperience':'company','skills':'skillName','honors':'honorName'}[key]
         items=[i for i in data.get(key,[]) if str(i.get(field) or '').strip()]
         if not items: continue
-        heading(TITLES[key])
+        heading(title)
         for item in items:
             if key == 'skills': bullet(item[field],split=False); continue
             if key == 'projects' and project_style:
@@ -209,6 +224,7 @@ def build_professional(data, variant='standard'):
                     else: bullet(b['text'],True,True)
                 current=doc
             elif key == 'workExperience': bullet(item.get('description'))
+            elif key == 'education' and item.get('description'): bullet(item['description'])
             elif key == 'honors' and item.get('description'): run(paragraph(),item['description'])
     return doc
 

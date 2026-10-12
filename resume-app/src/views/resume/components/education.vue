@@ -53,6 +53,7 @@
             </a-row>
 
             <a-input v-model:value="edu.degree" placeholder="请输入学位" addonBefore="学位" style="margin-top: 16px" />
+            <a-textarea v-model:value="edu.description" placeholder="教育补充（可选）：专业排名、英语水平、相关课程等，每行一个要点" :rows="3" style="margin-top: 12px" />
           </a-form>
           <a-divider v-if="index !== education.length - 1" />
         </div>

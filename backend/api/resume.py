@@ -310,6 +310,8 @@ _FACT_KEY_MAP = {
     "求职意向": "applicationPosition", "应聘岗位": "applicationPosition",
     "目标岗位": "applicationPosition", "期望岗位": "applicationPosition",
     "年龄": "age",
+    "出生年月": "birthDate", "出生日期": "birthDate", "生日": "birthDate",
+    "籍贯": "hometown", "家乡": "hometown", "微信": "wechat", "微信号": "wechat",
 }
 _RANGE_RE = re.compile(
     r"((?:19|20)\d{2})\s*[./年\-]?\s*(?:\d{1,2}\s*[月./]?)?\s*[-–—~至到]\s*"
@@ -360,6 +362,8 @@ async def memory_draft(direction: Literal['ai-app', 'algorithm'] = 'ai-app', str
         "personalInfo": {}, "education": [], "workExperience": [],
         "skills": [], "projects": [], "honors": [], "summary": "",
     }
+    from ..resume_layout import new_resume_defaults
+    draft = new_resume_defaults(draft, direction, jd)
     counts = {"info": 0, "honor": 0, "project": 0, "work": 0, "skill": 0}
     degree_facts: list[tuple[str, str]] = []
 
@@ -439,6 +443,7 @@ async def memory_draft(direction: Literal['ai-app', 'algorithm'] = 'ai-app', str
         work = await _rewrite_first_person({"projects": [], "workExperience": draft["workExperience"]})
         draft['workExperience'] = work['workExperience']
 
+    draft = new_resume_defaults(draft, direction, jd)
     return {"draft": draft, "counts": counts,
             "note": "初稿仅并入空缺字段并追加板块条目（同标题跳过），不会删除已填内容"}
 
@@ -816,7 +821,7 @@ def _docx_build(data: dict, style: dict | None = None):
 
     style = style or {}
     professional = style.get('professional') or str((data.get('resumeSetting') or {}).get('currentTemplate') or '').removeprefix('pro-')
-    professional = professional if professional in ('standard', 'project', 'compact') else None
+    professional = professional if professional in ('standard', 'project', 'compact', 'reference') else None
     if professional:
         from ..resume_docx import build_professional
         return build_professional(data, professional)
@@ -1087,16 +1092,27 @@ class ProjectRecommendRequest(BaseModel):
 
 class PdfExportRequest(BaseModel):
     data: dict
-    variant: Literal['standard', 'project', 'compact'] = 'standard'
+    variant: Literal['standard', 'project', 'compact', 'reference'] | None = None
+
+
+@router.get('/capabilities')
+async def resume_capabilities():
+    return {'professional_variants': ['reference', 'standard', 'project', 'compact'],
+            'default_template': 'pro-reference', 'default_page_mode': 'single', 'custom_sections': True}
 
 
 def _validate_resume_payload(data):
     if len(json.dumps(data, ensure_ascii=False).encode('utf-8')) > _MAX_RESUME_BYTES:
         raise HTTPException(413, '简历内容过大')
-    for key in ('projects', 'education', 'workExperience', 'skills', 'honors'):
+    for key in ('projects', 'education', 'workExperience', 'skills', 'honors', 'customSections'):
         items = data.get(key, [])
         if not isinstance(items, list) or len(items) > 80 or any(not isinstance(it, dict) for it in items):
             raise HTTPException(400, f'{key}内容格式无效或条目过多')
+    for section in data.get('customSections') or []:
+        if not isinstance(section.get('items', []), list) or len(section.get('items', [])) > 80 or any(not isinstance(i, dict) for i in section.get('items', [])):
+            raise HTTPException(400, '自定义板块内容格式无效或条目过多')
+    if not isinstance(data.get('sectionConfig', {}), dict) or any(not isinstance(v, dict) for v in data.get('sectionConfig', {}).values()):
+        raise HTTPException(400, '板块配置格式无效')
 
 
 @router.post('/project/structure')
@@ -1143,8 +1159,8 @@ async def export_docx(req: DocxExportRequest):
         if (req.data.get('career') or {}).get('pageMode') == 'single':
             from ..resume_docx import check_single_page
             variant = (req.style or {}).get('professional') or str((req.data.get('resumeSetting') or {}).get('currentTemplate') or '').removeprefix('pro-')
-            if variant not in ('standard', 'project', 'compact'):
-                raise ValueError('单页模式请选择标准专业版、项目重点版或紧凑专业版')
+            if variant not in ('standard', 'project', 'compact', 'reference'):
+                raise ValueError('单页模式请选择参考布局版或其他专业版式')
             pagination = await asyncio.to_thread(check_single_page, doc, req.data, variant)
     except ValueError as e:
         raise HTTPException(422, str(e))

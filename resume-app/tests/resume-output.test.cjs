@@ -25,4 +25,17 @@ assert(mergePendingProject(pending,{...project(),blocks:[block('work','开发全
 assert.strictEqual(pending.blocks.find(b=>b.key==='work').text,originalWork);assert.strictEqual(pending.id,1);assert.strictEqual(pending.included,false);assert.deepStrictEqual(projectMissing(pending),[]);assert(pending.sources.some(s=>s.text.includes('预计响应80ms')));
 const locked=project();Object.assign(locked.blocks.find(b=>b.key==='results'),{text:'预计响应80ms',locked:true});assert.strictEqual(mergePendingProject(locked,project()),false);assert.strictEqual(locked.blocks.find(b=>b.key==='results').text,'预计响应80ms');
 const hidden=project();hidden.blocks.find(b=>b.key==='results').visible=false;assert.strictEqual(mergePendingProject(hidden,project()),false);
-console.log('Resume output: screening, metrics, first-person, modes and safe replenishment checks passed.');
+const referenceSource=fs.readFileSync(path.join(__dirname,'../src/utils/referenceLayout.ts'),'utf8');
+const referenceCode=ts.transpileModule(referenceSource,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+const reference={exports:{}};
+new Function('exports','require','module',referenceCode)(reference.exports,id=>id==='./projectStructure'?compiled.exports:require(id),reference);
+const formatted=reference.exports.normalizeReferenceProject({...project(),blocks:projectBlocks({...project(),blocks:undefined})});
+assert.deepStrictEqual(formatted.blocks.map(b=>b.key),['intro','stack','work','challenge','results']);
+formatted.blocks.reverse();formatted.blocks[0].label='个人验证';
+assert.deepStrictEqual(reference.exports.normalizeReferenceProject(formatted).blocks.map(b=>b.key),['results','challenge','work','stack','intro']);
+assert.strictEqual(reference.exports.referenceBlocks(formatted)[0].label,'个人验证');
+const withSections={personalInfo:{phone:'13000000000',wechat:'private'},resumeSetting:{hiddenPersonalFields:['wechat']},sectionConfig:{honors:{visible:false},'custom:research':{title:'科研成果'}},customSections:[{id:'research',title:'补充经历',visible:true}]};
+assert.deepStrictEqual(reference.exports.personalFields(withSections).map(f=>f.key),['phone']);
+assert.strictEqual(reference.exports.sectionVisible(withSections,'honors'),false);
+assert.strictEqual(reference.exports.sectionTitle(withSections,'custom:research'),'科研成果');
+console.log('Resume output: facts, screening, modes, replenishment, reference layout, manual order and optional sections passed.');

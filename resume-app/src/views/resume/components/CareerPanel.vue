@@ -5,15 +5,15 @@
     <div class="career-heading"><b>投递方向</b><a-button type="link" size="small" :loading="saving" @click="saveVariant">另存另一方向</a-button></div>
     <a-radio-group v-model:value="store.career.direction" button-style="solid"><a-radio-button value="ai-app">AI 应用开发</a-radio-button><a-radio-button value="algorithm">算法工程</a-radio-button></a-radio-group>
     <div class="page-mode"><b>简历页数</b><a-radio-group v-model:value="store.career.pageMode" aria-label="简历页数模式"><a-radio-button value="multi">多页模式</a-radio-button><a-radio-button value="single">单页模式</a-radio-button></a-radio-group></div>
-    <div v-if="store.career.pageMode === 'single'" class="single-appearance">
-      <b>单页视觉</b>
+    <div v-if="store.career.pageMode === 'single' || store.resumeSetting.currentTemplate === 'pro-reference'" class="single-appearance">
+      <b>强调色与照片</b>
       <div class="accent-options"><button v-for="color in colors" :key="color.value" type="button" :style="{ '--swatch': color.value }" :aria-pressed="accent === color.value" @click="store.resumeSetting.singleAccent = color.value">{{ color.name }}</button><label>自选颜色 <input type="color" aria-label="单页强调色" :value="accent" @input="setAccent" /></label></div>
       <a-checkbox :checked="store.resumeSetting.singleShowAvatar !== false" @update:checked="setAvatarVisible">显示右上角头像</a-checkbox>
       <small>头像在「个人信息」中上传；强调色用于项目名称、章节线条和页边装饰。</small>
     </div>
     <details><summary>岗位要求（可选）</summary><a-textarea v-model:value="store.career.jd" :maxlength="6000" :auto-size="{ minRows: 3, maxRows: 6 }" placeholder="粘贴岗位 JD，用于调整内容重点与项目推荐" aria-label="岗位要求" /></details>
     <div class="career-actions"><a-button :loading="loading" @click="openMaterials">选择记忆素材</a-button><a-button :loading="ranking" @click="rank">推荐项目取舍</a-button></div>
-    <p class="career-help">{{ store.career.pageMode === 'single' ? '单页模式按岗位相关性与实际排版空间精选 2–4 个合格项目，保留职责、技术难题和量化成果，正文保持 10.5 磅；原始内容保留。素材不足时按实际数量展示，仍超页时提示调整。' : '多页模式展示所有勾选且合格的项目，正文按正常大小分页。' }}</p>
+    <p class="career-help">{{ store.career.pageMode === 'single' ? '单页模式按岗位相关性与实际排版空间精选 2–4 个合格项目，保留职责、技术难题和量化成果，使用可读字号；原始内容保留。素材不足时按实际数量展示，仍超页时提示调整。' : '多页模式展示所有勾选且合格的项目，正文按正常大小分页。' }}</p>
     <p v-if="store.career.pageMode === 'single'" class="single-selection">本次精选：{{ output.projects.map(p => p.projectName).join('、') || '暂无合格项目，请补充项目细节' }}</p>
     <div v-if="recommendations.length" class="recommendations"><div v-for="item in recommendations" :key="item.id"><b>{{ item.title }}</b><small>{{ item.missing?.length ? '待补充：' + item.missing.join('；') : item.reason }}</small></div><a-button size="small" @click="applyRanking">采用排序与精选项目</a-button></div>
     <a-modal v-model:open="materialsOpen" title="选择记忆库素材" :confirm-loading="generating" ok-text="生成并追加所选素材" @ok="generateSelected">

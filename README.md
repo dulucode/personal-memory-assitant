@@ -2,6 +2,8 @@
 
 把你的个人信息、荣誉奖项、项目经历存进一个**只属于你的本地记忆库**，随时用自然语言提问找回它们。
 
+新简历默认使用参考布局：居中姓名、两列基本信息、右侧证件照与分项项目介绍；比赛奖项可隐藏、改名或替换为校园经历、开源贡献等补充板块，预览、PDF 与 Word 同步应用。使用说明见 [默认简历布局](docs/RESUME_LAYOUT.md)。
+
 > 🤖 **AI Agent / 二次开发者请先读 [HANDOFF.md](./HANDOFF.md)**——项目渊源、代码级导览、API 清单、数据格式、踩坑记录、验证约定都在那里。
 
 完整交接入口：[操作与运行手册](docs/OPERATIONS.md) · [架构、亮点与开发难点](docs/PROJECT_TECHNICAL_GUIDE.md) · [项目展示与面试讲述](docs/PROJECT_PRESENTATION.md)。三份说明按当前实现组织，历史取舍另见HANDOFF。

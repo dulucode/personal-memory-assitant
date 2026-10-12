@@ -56,6 +56,8 @@
           </a-col>
         </a-row>
         <!-- 头像上传 (base64) -->
+        <a-row gutter="24"><a-col :span="12"><a-input v-model:value="personalInfo.birthDate" placeholder="例如：2004.06" addonBefore="出生年月" /></a-col><a-col :span="12"><a-input v-model:value="personalInfo.hometown" placeholder="例如：江西南昌" addonBefore="籍贯" /></a-col></a-row>
+        <a-input v-model:value="personalInfo.wechat" placeholder="请输入微信号（可选）" addonBefore="微信" />
         <div class="avatar-wrapper">
           <!-- 头像展示 -->
           <img v-show="personalInfo.avatar" :src="personalInfo.avatar" alt="avatar" class="avatar" />
@@ -70,6 +72,7 @@
             </template>
           </a-upload>
         </div>
+        <a-button v-if="personalInfo.avatar" size="small" @click="personalInfo.avatar = ''">移除照片</a-button>
 
       </a-space>
     </a-collapse-panel>

@@ -8,12 +8,24 @@ import re
 import shutil
 import stat
 import tempfile
+import time
 import zipfile
 from pathlib import Path, PurePosixPath
 
 MAX_PACKAGE = 20 * 1024 * 1024
 MAX_FILE = 1024 * 1024
 NAME = re.compile(r'[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}')
+
+
+def _rename(source, destination):
+    """Windows scanners can briefly hold a newly written directory open."""
+    for attempt in range(6):
+        try:
+            return source.rename(destination)
+        except OSError as error:
+            if os.name != 'nt' or getattr(error, 'winerror', None) not in (5, 32, 33) or attempt == 5:
+                raise
+            time.sleep(.05 * (attempt + 1))
 
 
 def root():
@@ -130,14 +142,14 @@ def install(name, files, *, replace=False):
             path.write_bytes(data)
         if target.exists():
             previous = Path(staging) / 'previous'
-            target.rename(previous)
+            _rename(target, previous)
             try:
-                stage.rename(target)
+                _rename(stage, target)
             except Exception:
-                previous.rename(target)
+                _rename(previous, target)
                 raise
         else:
-            stage.rename(target)
+            _rename(stage, target)
     return get(name)
 
 
@@ -178,11 +190,11 @@ def snapshot(name, destination):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(raw)
         previous=Path(temporary)/'previous'
-        if destination.exists():destination.rename(previous)
+        if destination.exists():_rename(destination, previous)
         try:
-            stage.rename(destination)
+            _rename(stage, destination)
         except Exception:
-            if previous.exists():previous.rename(destination)
+            if previous.exists():_rename(previous, destination)
             raise
     return describe(name, files)
 

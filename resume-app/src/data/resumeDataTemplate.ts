@@ -1,10 +1,11 @@
 import { DEFAULT_SECTION_ORDER } from '../constants/sectionOrder';
 
 export const resumeTemplate = {
-  career: { direction: 'ai-app', jd: '', pageMode: 'multi' },
+  career: { direction: 'ai-app', jd: '', pageMode: 'single' },
   // 基本信息
   personalInfo: {
     name: '',             // 姓名
+    birthDate: '', hometown: '', wechat: '',
     gender: '',           // 性别
     phone: '',            // 联系电话
     email: '',            // 电子邮箱
@@ -73,16 +74,19 @@ export const resumeTemplate = {
   // 自我评价
   summary: '',
   sectionOrder: [...DEFAULT_SECTION_ORDER],
+  sectionConfig: {},
+  customSections: [],
   // 简历设置
   resumeSetting: {
-    singleAccent: '#1F4E79',
+    singleAccent: '#597DA5',
     singleShowAvatar: true,
+    hiddenPersonalFields: [],
     themeColor1: "#3653c9",  // 主题颜色1（深色）
     themeColor2: "#bdcbff",  // 主题颜色2（浅色）
     fontSize: 13,
     sectionSpacing: 1,
     paragraphSpacing: 0,
-    currentTemplate: "pro-standard",
+    currentTemplate: "pro-reference",
     padding_top_bottom: 4,
     padding_left_right: 15
   }

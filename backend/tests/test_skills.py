@@ -36,6 +36,37 @@ class PackageTests(unittest.TestCase):
         skills.delete('demo'); self.assertEqual(skills.list_skills(),[])
         self.assertTrue((self.base/'snapshot'/'scripts'/'main.py').is_file())
 
+    @unittest.skipUnless(os.name == 'nt', 'Windows sharing violations only')
+    def test_transient_snapshot_lock_keeps_frozen_files(self):
+        skills.install('demo', {'SKILL.md': b'# Demo', 'scripts/main.py': b'print(123)'})
+        original = Path.rename
+        blocked = False
+        def rename(source, destination):
+            nonlocal blocked
+            if source.name == 'new' and not blocked:
+                blocked = True
+                error = PermissionError('synthetic sharing violation'); error.winerror = 32
+                raise error
+            return original(source, destination)
+        with patch.object(Path, 'rename', rename):
+            snapshot = skills.snapshot('demo', self.base/'snapshot')
+        self.assertTrue(blocked)
+        self.assertEqual(skills.digest(skills.files_at(self.base/'snapshot')), snapshot['revision'])
+        self.assertEqual((self.base/'snapshot'/'scripts'/'main.py').read_bytes(), b'print(123)')
+
+    @unittest.skipUnless(os.name == 'nt', 'Windows sharing violations only')
+    def test_persistent_install_lock_rolls_back_existing_package(self):
+        skills.install('demo', {'SKILL.md': b'# Original'})
+        original = Path.rename
+        def rename(source, destination):
+            if source.name == 'demo' and source.parent.name.startswith('.skill-stage-'):
+                error = PermissionError('synthetic sharing violation'); error.winerror = 32
+                raise error
+            return original(source, destination)
+        with patch.object(Path, 'rename', rename), self.assertRaises(PermissionError):
+            skills.install('demo', {'SKILL.md': b'# Changed'}, replace=True)
+        self.assertEqual(skills.get('demo')['instructions'], '# Original')
+
     def test_invalid_import_preserves_existing_files(self):
         skills.install('demo',{'SKILL.md':b'valid'})
         for relative in ('../outside','/outside','C:/outside','scripts/CON.py','NUL','x.','x ', 'x/../../escape'):

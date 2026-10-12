@@ -5,6 +5,7 @@ import { resumeTemplate } from '../data/resumeDataTemplate.ts';
 import { normalizeSectionOrder } from '../constants/sectionOrder';
 import { message } from 'ant-design-vue';
 import { normalizeProject, mergePendingProject } from '../utils/projectStructure';
+import { normalizeReferenceProject } from '../utils/referenceLayout';
 // 定义类型
 import type {
   Education, Honor, PersonalInfo,
@@ -23,6 +24,9 @@ const hydratePromise: Promise<void> = new Promise((res) => { hydrateResolve = re
 
 function normalizeResume(data: any): ResumeState {
   const defaults = JSON.parse(JSON.stringify(resumeTemplate));
+  if (data && Object.keys(data).length && data.resumeSetting?.currentTemplate !== 'pro-reference') defaults.resumeSetting.singleAccent = '#1F4E79';
+  if (data && Object.keys(data).length && !data.resumeSetting?.currentTemplate) defaults.resumeSetting.currentTemplate = 'pro-standard';
+  if (data && Object.keys(data).length && !data.career?.pageMode) defaults.career.pageMode = 'multi';
   const merged = { ...defaults, ...data,
     personalInfo: { ...defaults.personalInfo, ...data?.personalInfo },
     resumeSetting: { ...defaults.resumeSetting, ...data?.resumeSetting },
@@ -30,12 +34,18 @@ function normalizeResume(data: any): ResumeState {
   };
   if (!['ai-app', 'algorithm'].includes(merged.career.direction)) merged.career.direction = 'ai-app';
   merged.career.jd = String(merged.career.jd || '');
-  merged.career.pageMode = merged.career.pageMode === 'single' ? 'single' : 'multi';
+  merged.career.pageMode = merged.career.pageMode === 'multi' ? 'multi' : 'single';
   for (const key of ['education', 'workExperience', 'skills', 'projects', 'honors']) {
     if (!Array.isArray(merged[key])) merged[key] = [];
   }
   merged.projects = merged.projects.map(normalizeProject);
-  merged.sectionOrder = normalizeSectionOrder(merged.sectionOrder);
+  if (merged.resumeSetting.currentTemplate === 'pro-reference') merged.projects = merged.projects.map(normalizeReferenceProject);
+  const seen = new Set<string>();
+  merged.customSections = (Array.isArray(merged.customSections) ? merged.customSections : []).filter((s: any) => s && /^[A-Za-z0-9_-]{1,64}$/.test(s.id) && !seen.has(s.id) && Boolean(seen.add(s.id)))
+    .map((s: any) => ({ ...s, title:String(s.title || '补充经历').slice(0,40), visible:s.visible !== false,
+      items:(Array.isArray(s.items) ? s.items : []).filter((i: any) => i && typeof i === 'object').map((i: any) => ({title:String(i.title || ''),date:String(i.date || ''),description:String(i.description || '')})) }));
+  merged.sectionConfig = merged.sectionConfig && typeof merged.sectionConfig === 'object' && !Array.isArray(merged.sectionConfig) ? merged.sectionConfig : {};
+  merged.sectionOrder = normalizeSectionOrder(merged.sectionOrder, merged.customSections);
   return merged;
 }
 
@@ -83,7 +93,7 @@ export const useResumeStore = defineStore('resume', {
 
     return {
       ...resumeData,
-      sectionOrder: normalizeSectionOrder(resumeData.sectionOrder),
+      sectionOrder: normalizeSectionOrder(resumeData.sectionOrder, resumeData.customSections),
       currentId,
       isFirstVisit, // 添加到state中
     };
@@ -156,7 +166,7 @@ export const useResumeStore = defineStore('resume', {
       hydrating = true;
       try {
         const merged = normalizeResume(data);
-        merged.sectionOrder = normalizeSectionOrder(merged.sectionOrder);
+        merged.sectionOrder = normalizeSectionOrder(merged.sectionOrder, merged.customSections);
         merged.isFirstVisit = false;
         this.$state = merged;
         this.initializeCurrentId();
@@ -257,6 +267,7 @@ export const useResumeStore = defineStore('resume', {
         honors: pushAll(this.honors as any, draft.honors || [], 'honorName'),
       };
       this.projects = this.projects.map(normalizeProject);
+      if (this.resumeSetting.currentTemplate === 'pro-reference') this.projects = this.projects.map(normalizeReferenceProject);
       if (!this.summary?.trim() && draft.summary) this.summary = draft.summary;
 
       this.initializeCurrentId();
@@ -270,7 +281,7 @@ export const useResumeStore = defineStore('resume', {
     },
 
     setSectionOrder(order: SectionKey[]) {
-      this.sectionOrder = normalizeSectionOrder(order);
+      this.sectionOrder = normalizeSectionOrder(order, this.customSections);
       this.saveToLocalStorage();
     },
 
@@ -291,7 +302,7 @@ export const useResumeStore = defineStore('resume', {
       if (insertIndex < 0) insertIndex = 0;
       if (insertIndex > order.length) insertIndex = order.length;
       order.splice(insertIndex, 0, item);
-      this.sectionOrder = normalizeSectionOrder(order);
+      this.sectionOrder = normalizeSectionOrder(order, this.customSections);
       this.saveToLocalStorage();
     },
 
@@ -304,6 +315,7 @@ export const useResumeStore = defineStore('resume', {
     // 简历设置内容
     updateResumeSetting(updatedSetting: Partial<ResumeSetting>) {
       this.resumeSetting = { ...this.resumeSetting, ...updatedSetting };
+      if (updatedSetting.currentTemplate === 'pro-reference') this.projects = this.projects.map(normalizeReferenceProject);
       this.saveToLocalStorage();
     },
 
@@ -384,7 +396,8 @@ export const useResumeStore = defineStore('resume', {
 
     // 新增项目经验
     addProject(newItem: Omit<Project, 'id'>) {
-      this.addItem(this.projects, normalizeProject({ ...newItem, id: 0 }));
+      const project = normalizeProject({ ...newItem, id: 0 });
+      this.addItem(this.projects, this.resumeSetting.currentTemplate === 'pro-reference' ? normalizeReferenceProject(project) : project);
     },
 
     // 删除项目经验

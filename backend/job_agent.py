@@ -236,8 +236,9 @@ def resume_state(task):
     """Use only literal source excerpts for factual resume fields."""
     state = {'personalInfo': {}, 'education': [], 'projects': [], 'pendingProjects': [],
              'workExperience': [], 'honors': [], 'skills': [], 'summary': '',
-             'career': {'direction': task['input']['direction'], 'jd': task['input']['jd'], 'pageMode': 'multi'},
-             'resumeSetting': {'currentTemplate': 'pro-standard', 'fontSize': 13}}
+             'career': {'direction': task['input']['direction'], 'jd': task['input']['jd']}}
+    from .resume_layout import new_resume_defaults
+    state = new_resume_defaults(state)
     # Reuse the existing fact mapper; no model-generated personal information.
     from .api.resume import _split_fact, _FACT_KEY_MAP, _norm_key, _dates_of
     for source in task['sources'].values():
@@ -277,7 +278,7 @@ def resume_state(task):
                                              'endDate': end, 'description': quotes})
         elif source['category'] == 'honor':
             state['honors'].append({'id': i, 'honorName': source['title'], 'date': source.get('event_time', ''), 'description': quotes})
-    return state
+    return new_resume_defaults(state)
 
 
 async def search_memory(task, query):

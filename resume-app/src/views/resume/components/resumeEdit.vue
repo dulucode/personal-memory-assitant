@@ -1,6 +1,7 @@
 <template>
   <div class="resume-edit">
     <CareerPanel />
+    <SectionManager />
     <a-alert
       message="项目按栏目分别编辑；点击预览中的项目可以定位到编辑区。"
       show-icon
@@ -44,6 +45,7 @@
 </template>
 
 <script setup lang="ts">
+import SectionManager from './SectionManager.vue';
 import { computed, ref } from 'vue';
 import type { Component } from 'vue';
 import { MenuOutlined } from '@ant-design/icons-vue';

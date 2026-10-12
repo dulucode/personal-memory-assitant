@@ -1,6 +1,6 @@
 <template>
   <div class="professional-comparison">
-    <p class="comparison-intro">{{ store.career.pageMode === 'single' ? '三种完整单页预览，按各自版式精选项目；强调色与头像设置同步生效。' : '同一份内容，三种黑白专业排版；编辑内容后预览同步更新。' }}</p>
+    <p class="comparison-intro">同一份内容比较四种专业排版，参考布局支持多页照片；板块标题、显示设置和补充经历同步生效。</p>
     <div class="comparison-grid">
       <article v-for="t in templates" :key="t.id" class="comparison-card" :class="{ selected: store.resumeSetting.currentTemplate === t.id }">
         <header><b>{{ t.name }}</b><span>{{ t.description }}</span></header>
@@ -17,7 +17,7 @@ import ProfessionalRenderer from '../../../template/professional/index.vue';
 import { useResumeStore } from '../../../store';
 import { PROFESSIONAL_TEMPLATES } from '../../../utils/projectStructure';
 const store = useResumeStore();
-const templates = computed(() => PROFESSIONAL_TEMPLATES.map((t,i) => store.career.pageMode === 'single' ? { ...t, name: ['经典专业版','工程项目版','精练单页版'][i], description: ['清晰层级 · 经典单栏','强调项目 · 连贯侧线','紧凑节奏 · 可读正文'][i] } : t));
+const templates = computed(() => PROFESSIONAL_TEMPLATES);
 const emit = defineEmits<{ selected: [] }>();
 const scales = reactive<Record<string, number>>({}), heights = reactive<Record<string, number>>({});
 const enlarge = ref('');

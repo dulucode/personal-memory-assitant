@@ -11,6 +11,9 @@ export interface PersonalInfo {
   major: string;
   applicationPosition: string;
   age: string;
+  birthDate?: string;
+  hometown?: string;
+  wechat?: string;
 }
 
 export interface Education {
@@ -20,6 +23,7 @@ export interface Education {
   major: string;
   startDate: string;
   endDate: string;
+  description?: string;
 }
 
 export interface WorkExperience {
@@ -50,6 +54,7 @@ export interface Project {
   sources?: { id: string; title: string; text: string }[];
   missing?: string[];
   included?: boolean;
+  referenceFormatApplied?: boolean;
 }
 
 export type ProjectBlockKey = 'intro' | 'work' | 'challenge' | 'results' | 'stack';
@@ -77,12 +82,21 @@ export type SectionKey =
   | 'workExperience'
   | 'skills'
   | 'honors'
-  | 'summary';
+  | 'summary'
+  | `custom:${string}`;
+
+export interface CustomSection {
+  id: string;
+  title: string;
+  visible: boolean;
+  items: { title: string; date: string; description: string }[];
+}
 
 
 export interface ResumeSetting {
   singleAccent?: string;
   singleShowAvatar?: boolean;
+  hiddenPersonalFields?: string[];
   themeColor1: string;  // 主题颜色1（深色）
   themeColor2: string;  // 主题颜色2（浅色）
   fontSize: number;     // 字体大小
@@ -103,6 +117,8 @@ export interface ResumeState {
   honors: Honor[];
   summary: string;
   sectionOrder: SectionKey[];
+  sectionConfig: Record<string, { title?: string; visible?: boolean }>;
+  customSections: CustomSection[];
   currentId: number;
   isFirstVisit: boolean;
   resumeSetting: ResumeSetting;

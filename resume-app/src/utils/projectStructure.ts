@@ -5,6 +5,7 @@ export const BLOCK_LABELS: Record<ProjectBlockKey, string> = {
 };
 export const BLOCK_KEYS = Object.keys(BLOCK_LABELS) as ProjectBlockKey[];
 export const PROFESSIONAL_TEMPLATES = [
+  { id: 'pro-reference', name: '参考布局版', description: '居中姓名 · 两列信息 · 右侧照片 · 可替换板块', author: '个人记忆助手', link: '', professional: true },
   { id: 'pro-standard', name: '标准专业版', description: '均衡留白 · 黑白单栏', author: '个人记忆助手', link: '', professional: true },
   { id: 'pro-project', name: '项目重点版', description: '紧凑页首 · 突出个人贡献', author: '个人记忆助手', link: '', professional: true },
   { id: 'pro-compact', name: '紧凑专业版', description: '精简间距 · 保持正文可读', author: '个人记忆助手', link: '', professional: true },

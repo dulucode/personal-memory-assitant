@@ -17,7 +17,8 @@ def accent_color(value):
 
 
 def avatar_bytes(data):
-    if (data.get('career') or {}).get('pageMode') != 'single' or (data.get('resumeSetting') or {}).get('singleShowAvatar') is False:
+    settings = data.get('resumeSetting') or {}
+    if ((data.get('career') or {}).get('pageMode') != 'single' and settings.get('currentTemplate') != 'pro-reference') or settings.get('singleShowAvatar') is False:
         return None
     value = (data.get('personalInfo') or {}).get('avatar', '')
     if not isinstance(value, str) or len(value) > 2800000 or not re.fullmatch(r'data:image/(png|jpeg);base64,[A-Za-z0-9+/=]+', value):
