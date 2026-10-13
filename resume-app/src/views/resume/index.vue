@@ -1,10 +1,10 @@
 <!-- 父组件代码 -->
 <template>
-  <div class="resume resume-workbench">
+  <div class="resume resume-workbench"><input ref="importInput" type="file" accept="application/json,.json" hidden @change="importFile">
 
     <!-- 左侧简历内容编辑组件 -->
     <div class="left">
-      <div class="btn-group">
+      <div v-if="!embedded" class="btn-group">
         <!-- 预览填充 -->
         <a-popconfirm title="填充会覆盖当前数据，确定吗？" ok-text="确定" cancel-text="取消" @confirm="resumeStore.autoFillData">
           <template #icon><question-circle-outlined style="color: red" /></template>
@@ -39,7 +39,7 @@
         </a-upload>
       </div>
 
-      <resumeEdit />
+      <div class="editor-layout"><nav v-if="embedded" class="editor-module-nav" aria-label="简历板块"><button v-for="[key,label,icon] in modules" :key="key" :class="{active:activeModule===key}" @click="focusModule(key)"><span>{{ icon }}</span>{{ label }}</button><button @click="focusSettings">••• 更多板块</button></nav><resumeEdit /></div>
       <!-- 底部致谢：界面展示已移除，来源致谢保留在此注释与本仓库 README —— 项目基于开源项目 AIResume（github.com/weidong-repo/AIResume）改造 -->
     </div>
     <!-- 右侧简历展示组件 -->
@@ -54,10 +54,32 @@ import resumeEdit from './components/resumeEdit.vue';
 import resumePreview from './components/resumePreview.vue';
 import { useResumeStore } from "../../store/useResumeStore";
 import { UploadOutlined } from '@ant-design/icons-vue';
-import { message } from "ant-design-vue";
+import { message, Modal } from "ant-design-vue";
 import type { UploadProps } from "ant-design-vue";
-import { ref } from 'vue';
+import { ref, computed, onMounted, onBeforeUnmount, nextTick } from 'vue';
+import { sectionTitle, sectionVisible } from '../../utils/referenceLayout';
 const resumeStore = useResumeStore();
+const embedded = window.parent !== window;
+const activeModule = ref('personalInfo');
+const modules = computed(()=>resumeStore.sectionOrder.filter(key=>sectionVisible(resumeStore.$state,key)).filter(key=>!['workExperience','honors','summary'].includes(key) || (key==='summary' ? !!resumeStore.summary : (resumeStore[key as 'workExperience'|'honors']?.length || 0)>0)).map(key=>[key,key==='personalInfo'?'个人信息':sectionTitle(resumeStore.$state,key),({personalInfo:'●',education:'◆',projects:'▱',skills:'▥',honors:'★',workExperience:'▣',summary:'▤'} as Record<string,string>)[key] || '▤']));
+async function focusModule(key:string) {
+  activeModule.value=key;
+  const el=document.querySelector(`[data-module="${CSS.escape(key)}"]`);
+  if (el?.querySelector('.ant-collapse-header[aria-expanded="false"]')) (el.querySelector('.ant-collapse-header') as HTMLElement).click();
+  await nextTick(); el?.scrollIntoView({block:'start',behavior:'smooth'});
+}
+function focusSettings() { const el = document.querySelector('.editor-settings') as HTMLDetailsElement; el.open=true; el.scrollIntoView({block:'start',behavior:'smooth'}); }
+const importInput = ref<HTMLInputElement|null>(null);
+function importFile(event:Event) {const input=event.target as HTMLInputElement;if(input.files?.[0])handleFileUpload(input.files[0]);input.value='';}
+function command(event:Event) {
+  const action=(event as CustomEvent).detail;
+  if (action==='export-json') resumeStore.exportData();
+  if (action==='import-json') importInput.value?.click();
+  if (action==='sample') Modal.confirm({title:'填充会覆盖当前数据，确定吗？',okText:'确定',cancelText:'取消',onOk:()=>resumeStore.autoFillData()});
+  if (action==='clear') Modal.confirm({title:'确定要清空当前简历数据吗？',okText:'清空',cancelText:'取消',okButtonProps:{danger:true},onOk:()=>resumeStore.clearData()});
+}
+onMounted(()=>window.addEventListener('resume:command',command));
+onBeforeUnmount(()=>window.removeEventListener('resume:command',command));
 const fileList = ref<UploadProps["fileList"]>([]);
 
 // 处理文件上传

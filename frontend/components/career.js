@@ -1,8 +1,8 @@
 import {esc, toast} from './ui.js';
-import {roleReview, roleSelection} from './resume-role-review.js';
-import {loadResumeView} from './resume.js?v=pm53';
-import {setJobContext, loadJobAgent, openJobAgent} from './job-agent.js?v=pm53';
-import {setInterviewContext, loadInterviewAgent, openInterviewAgent} from './interview-agent.js?v=pm53';
+import {roleReview, roleSelection} from './resume-role-review.js?v=pm54';
+import {loadResumeView} from './resume.js?v=pm54';
+import {setJobContext, loadJobAgent, openJobAgent} from './job-agent.js?v=pm54';
+import {setInterviewContext, loadInterviewAgent, openInterviewAgent} from './interview-agent.js?v=pm54';
 
 const $ = id => document.getElementById(id);
 const status = {running:'执行中',completed:'已完成',waiting_input:'等待回答',waiting_review:'查看反馈',failed:'执行失败',interrupted:'可继续',paused:'已暂停',cancelled:'已取消',created:'已创建'};
@@ -24,6 +24,7 @@ function controls() {
   $('career-resume-clone').disabled = busy || loadingJob || !ready || !current || !current.resumes.some(r=>r.id === openResume);
   $('career-new').disabled = !ready || busy || loadingJob;
   $('career-job-list').querySelectorAll('button').forEach(b=>b.disabled = busy || loadingJob);
+  for (const id of ['career-resume-manage','career-resume-export']) $(id).disabled = busy || loadingJob || !ready || !openResume || !!$('resume-frame').dataset.commandBusy || !!$('resume-frame').dataset.loading;
 }
 
 function rail() {
@@ -46,35 +47,55 @@ function versionOptions() {
 }
 
 function context() {
-  $('career-context').innerHTML = current ? `<div><span class="agent-eyebrow">当前岗位</span><h2>${esc(current.input.title)}</h2><p>${current.input.jd ? '岗位要求已保存，简历与面试共用这份信息' : '可以先编辑简历；分析或面试前补充、调查岗位要求'}</p></div><button class="sb-btn" data-career-action="edit">编辑岗位</button>` : '<div><span class="agent-eyebrow">从你的下一步开始</span><h2>让每一份申请都有准备</h2><p>新建岗位组织申请，也可以直接打开历史简历继续编辑。</p></div>';
+  $('career-context').innerHTML = `<h2>${esc(current?.input.title || '选择或新建岗位')}</h2>`;
   $('career-jd-preview').textContent = current?.input.jd || '暂未提供职责，可选择公开调查并核对资料。';
   $('career-research').hidden = !!current?.input.jd.trim();
+  $('career-analyze').textContent = current?.plan ? '↻ 重新分析' : '↻ 分析岗位与素材';
+  const candidates = current?.plan?.candidates || [];
+  $('career-source-summary').innerHTML = [['folder','合并候选素材',candidates.length],['resume','深入准备记录',current?.jobs.length || 0],['resume','已有简历',current?.resumes.length || 0]].map(([icon,title,count])=>`<div class="career-source-row"><img src="/static/assets/icons/${icon}.svg" alt=""><b>${title}</b><span>${count ? `${count} ${title==='已有简历'?'份':'项'}` : title==='合并候选素材' && !current?.plan ? '分析后显示' : '暂无'}</span></div>`).join('');
 }
 
+function recordDate(date) {
+  if (!date) return '';
+  const value = new Date(typeof date==='number' ? date*1000 : date); return Number.isNaN(value.valueOf()) ? '' : value.toLocaleString('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'});
+}
 function overview() {
   const box = $('career-overview');
   if (!current) {
-    box.innerHTML = `<div class="career-welcome"><img src="/static/assets/sleepy-cat.png" alt=""><span class="agent-eyebrow">A LITTLE PREPARATION, A NEW POSSIBILITY</span><h2>从一个岗位，走向下一段经历</h2><p>岗位分析、简历制作和模拟面试已整合在这里。<br>选择左侧岗位，或新建你的下一份申请。</p><button class="sb-btn primary" data-career-action="new">＋ 新建岗位</button>${unlinked.length?'<button class="sb-btn" data-career-action="resume">继续编辑历史简历</button>':''}</div>`;
+    box.innerHTML = `<div class="career-welcome"><img src="/static/assets/sleepy-cat.png" alt=""><h2>从一个岗位，走向下一段经历</h2><p>选择顶部岗位，或新建下一份申请，整理材料、制作简历并练习面试。</p><button class="sb-btn primary" data-career-action="new">＋ 新建岗位</button>${unlinked.length?'<button class="sb-btn" data-career-action="resume">继续编辑历史简历</button>':''}</div>`;
     return;
   }
   const latest = current.resumes[0], completed = current.interviews.filter(t=>t.status==='completed');
   const gaps = current.plan?.gaps || current.jobs.at(-1)?.materials?.gaps || latest?.career?.gaps || [];
-  box.innerHTML = `<div class="career-next"><div><span class="agent-eyebrow">下一步</span><h2>${!latest?'把相关经历放到合适的位置':!completed.length?'用一次面试，检验简历里的表达':'把练习中的发现，带回下一份版本'}</h2><p>${!latest?'核对职责与素材后生成独立岗位版，也可以关联、编辑已有简历。':!completed.length?'岗位信息自动复用，你可以指定参考版本、从任何一步开始。':'回看反馈，修改真实经历的表达，再安排接下来的练习。'}</p></div><button class="sb-btn primary" data-career-action="${!latest?'analysis':!completed.length?'interview':'feedback'}">${!latest?'分析岗位与素材':!completed.length?'开始面试练习':'查看改进建议'} →</button></div>
-    <div class="career-metrics"><button data-career-action="analysis"><small>岗位材料</small><strong>${current.plan?'已分析':'待梳理'}</strong><span>${current.selection?'素材取舍已确认':'查看匹配与取舍'}</span></button><button data-career-action="resume"><small>简历版本</small><strong>${current.resumes.length}<em>份</em></strong><span>${esc(latest?.name || '关联历史简历或制作岗位版')}</span></button><button data-career-action="interview"><small>面试练习</small><strong>${completed.length}<em>场完成</em></strong><span>${current.interviews.length} 场记录保留在本岗位</span></button></div>
-    <div class="career-overview-grid"><section class="agent-card"><h3>待补充与需要加强</h3>${gaps.length?`<ul>${gaps.map(g=>`<li>${esc(g)}</li>`).join('')}</ul>`:'<p class="agent-caption">岗位分析后会显示材料缺口；不强制加入无关项目。</p>'}${completed.at(-1)?.report?.gaps?.slice(0,3).map(g=>`<p>面试 · ${esc(g.topic)}：${esc(g.improvement)}</p>`).join('') || ''}<button class="sb-btn" data-career-action="analysis">查看材料取舍</button></section><section class="agent-card"><h3>最近记录</h3>${current.resumes.slice(0,3).map(r=>`<button class="career-record" data-career-resume="${esc(r.id)}"><span>简历版本</span><strong>${esc(r.name)}</strong><small>打开编辑 →</small></button>`).join('')}${current.interviews.slice(-3).reverse().map(t=>`<button class="career-record" data-career-interview="${esc(t.id)}"><span>面试 · ${esc(status[t.status]||t.status)}</span><strong>${t.turns.filter(t=>t.review).length} 题已有反馈${t.practice_only?' · 重答练习':''}</strong><small>继续查看 →</small></button>`).join('') || (!latest?'<p class="agent-caption">准备材料、简历和面试记录会集中显示在这里。</p>':'')}</section></div>
-    <section class="agent-card career-plan-card"><div class="agent-section-heading"><h3>准备与练习计划</h3><button class="sb-btn" data-career-action="todos">打开待办</button></div>${current.plans.map(plan=>`<details><summary>${esc(plan.title)} · ${plan.items.length} 项${plan.saved?' · 已加入待办':''}</summary><div class="agent-plan">${plan.items.map(p=>`<article><span>${plan.kind==='job'?`第 ${Number(p.day)} 天`:`第 ${Number(p.round)} 题 · ${esc(p.priority==='high'?'优先补齐':p.priority==='advanced'?'进阶练习':'继续巩固')}`}</span><strong>${esc(p.title)}</strong><p>${esc(p.notes)}</p></article>`).join('')}</div><button class="sb-btn" data-career-plan="${esc(plan.id)}" data-kind="${esc(plan.kind)}">${plan.saved?'再次核对待办':'将这组计划加入待办'}</button></details>`).join('') || '<p class="agent-caption">深入准备和面试总结的计划会汇总到这里，重复加入不会重复创建。</p>'}</section>`;
+  const next = !latest ? ['把相关经历放到合适的位置','核对职责与素材后生成独立岗位版，也可以关联、编辑已有简历。','analysis','分析岗位与素材'] : !completed.length ? ['用一次面试，检验简历里的表达','岗位信息自动复用，你可以指定参考版本、从任何一步开始。','interview','开始面试练习'] : ['把练习中的发现，带回下一份版本','回看反馈，修改真实经历的表达，再安排接下来的练习。','feedback','查看改进建议'];
+  const metrics = [['document-blue','岗位材料',current.plan?'已分析':'待梳理',current.selection?'素材取舍已确认':'查看匹配与取舍','analysis'],['document-green','简历版本',`${current.resumes.length} 份`,latest?.name || '制作或关联岗位版','resume'],['interview','面试练习',`${current.interviews.length} 场记录`,`${completed.length} 场已完成 · 查看练习记录`,'interview']];
+  const progress = [['document-blue','岗位要求',!!current.input.jd,'整理核心职责与要求','查看','edit'],['document-orange','素材分析',!!current.selection,'筛选相关经历与原始素材','去分析','analysis'],['document-green','岗位简历',!!latest,'已创建的简历可继续编辑','编辑','resume'],['interview','模拟面试',!!completed.length,'结合岗位练习，逐题核对反馈','开始练习','interview']];
+  const timestamp = date=>typeof date==='number' ? date*1000 : Date.parse(date)||0;
+  const records = [...current.resumes.map(r=>({kind:'resume',id:r.id,title:'编辑了简历版本',text:r.name,date:r.updated_at})),...current.interviews.map(t=>({kind:'interview',id:t.id,title:status[t.status] === '已完成'?'完成了一次模拟面试':`面试 · ${status[t.status]||t.status}`,text:`${t.practice_only?'重答练习':'标准练习'} · ${t.input.rounds} 题`,date:t.updated_at||t.created_at}))].sort((a,b)=>timestamp(b.date)-timestamp(a.date)).slice(0,3);
+  box.innerHTML = `<div class="career-next"><img src="/static/assets/icons/target.svg" alt=""><div><span class="agent-eyebrow">下一步</span><h2>${next[0]}</h2><p>${next[1]}</p></div><button class="sb-btn primary" data-career-action="${next[2]}">${next[3]} →</button></div>
+    <div class="career-metrics">${metrics.map(([icon,label,value,note,action])=>`<button data-career-action="${action}"><div class="metric-icon"><img src="/static/assets/icons/${icon}.svg" alt=""></div><div class="metric-copy"><small>${label}</small><strong>${esc(value)}</strong><span>${esc(note)}</span></div><span class="metric-arrow">›</span></button>`).join('')}</div>
+    <div class="career-overview-grid"><div class="career-overview-column"><section class="agent-card career-progress-card"><div class="career-card-heading"><h3><span class="career-heading-icon">☑</span>准备进度</h3><button class="career-link" data-career-action="analysis">查看全部 →</button></div>${progress.map(([icon,title,done,note,action,target],i)=>`<div class="career-progress-row"><img src="/static/assets/icons/${icon}.svg" alt=""><strong>${title}</strong><p>${done && i===0?'已保存岗位要求，'+note:note}</p><span class="career-pill ${done?'done':i===3?'wait':''}">${done?'✓ 已完成':i===0?'待补充':i===1?'◷ 待确认':i===2?'待创建':'▶ 待练习'}</span><button class="sb-btn" data-career-action="${target}">${action}</button></div>`).join('')}</section>
+    <section class="agent-card career-plan-card"><div class="career-card-heading"><h3><span class="career-heading-icon">☑</span>准备计划 ${current.plans.length?`(${current.plans.reduce((n,p)=>n+p.items.length,0)})`:''}</h3><button class="sb-btn" data-career-action="todos">打开待办</button></div>${current.plans.map(plan=>`<details open><summary>${esc(plan.title)} · ${plan.items.length} 项${plan.saved?' · 已加入待办':''}</summary><div class="agent-plan">${plan.items.map(p=>`<article><span>${plan.kind==='job'?`第 ${Number(p.day)} 天`:`第 ${Number(p.round)} 题`}</span><strong>${esc(p.title)}</strong><p>${esc(p.notes)}</p></article>`).join('')}</div><button class="sb-btn" data-career-plan="${esc(plan.id)}" data-kind="${esc(plan.kind)}">${plan.saved?'再次核对待办':'添加到待办'}</button></details>`).join('') || '<p class="agent-caption">深入准备和面试总结的计划会汇总在这里。</p><button class="sb-btn" data-career-action="analysis">开始准备</button>'}</section></div>
+    <div class="career-overview-column"><section class="agent-card"><div class="career-card-heading"><h3><span class="career-heading-icon">◷</span>最近记录</h3><button class="career-link" data-career-action="interview">查看全部 →</button></div>${records.map(r=>`<button class="career-record" data-career-${r.kind}="${esc(r.id)}"><img src="/static/assets/icons/${r.kind==='interview'?'interview':'document-blue'}.svg" alt=""><div><strong>${esc(r.title)}</strong><small>${esc(r.text)}</small></div><time>${esc(recordDate(r.date))}</time></button>`).join('') || '<p class="agent-caption">准备材料、简历和面试记录会集中显示在这里。</p>'}</section>
+    <section class="agent-card"><div class="career-card-heading"><h3><span class="career-heading-icon">▣</span>待补充素材</h3><button class="career-link" data-career-action="analysis">查看全部 →</button></div>${gaps.length?gaps.slice(0,3).map(g=>`<div class="career-gap-row"><img src="/static/assets/icons/resume.svg" alt=""><div>${esc(g)}</div><button class="sb-btn" data-career-action="materials">补充经历</button></div>`).join(''):'<p class="agent-caption">分析岗位后展示缺口；无需补充与职责无关的项目。</p>'}${completed.at(-1)?.report?.gaps?.slice(0,2).map(g=>`<div class="career-gap-row"><img src="/static/assets/icons/interview.svg" alt=""><div>${esc(g.topic)}：${esc(g.improvement)}</div><button class="sb-btn" data-career-action="feedback">查看建议</button></div>`).join('') || ''}</section></div></div>`;
 }
 
 function review() {
   const box = $('career-role-review'), plan = current?.plan;
   if (plan && box.dataset.plan === plan.id) return;
   box.dataset.plan = plan?.id || '';
-  box.innerHTML = plan ? `${roleReview(plan)}<div class="career-confirm"><p class="agent-caption">确认一次取舍，直接生成岗位简历；编辑、导出和面试沿用此版本。</p><button id="career-confirm-resume" class="sb-btn primary">确认取舍并生成岗位版</button></div>` : '<p class="agent-caption">先分析职责与真实素材；你可以取消建议项，也可以保留暂未具备的能力缺口。</p>';
+  box.innerHTML = plan ? `${roleReview(plan,{compact:true})}<div class="career-confirm"><p>已选 <b data-role-count></b> 项 · 可随时调整</p><button id="career-confirm-resume" class="sb-btn primary">确认素材，制作岗位简历 →</button></div>` : '<div class="career-review-header"><h3>匹配与取舍</h3><span>等待分析</span></div><div class="agent-empty"><img src="/static/assets/memory-book.svg" alt="" width="100"><h3>从真实经历中找到岗位需要的素材</h3><p>点击“分析岗位与素材”，核对职责、来源和取舍建议，再制作独立岗位简历。</p></div>';
   const chosen = plan && (selections.get(plan.id) || current.selection);
   if (chosen) {
     box.querySelectorAll('[data-role-material]').forEach(el=>el.checked = chosen.selected_ids.includes(el.dataset.roleMaterial));
     const checkbox = box.querySelector('[data-role-research]'); if (checkbox) checkbox.checked = chosen.confirmed_research;
   }
+  updateSelectionCount();
+}
+
+function updateSelectionCount() {
+  const count = $('career-role-review').querySelectorAll('[data-role-material]:checked').length;
+  $('career-role-review').querySelectorAll('[data-role-count]').forEach(el=>el.textContent=count);
 }
 
 function remember() {
@@ -125,6 +146,15 @@ function openVersion(id) {
   if (empty) {controls();return;}
   if (id) $('career-resume-version').value = id;
   loadResumeView(id || '', selected, current?.input.jd || ''); controls();
+  $('career-save-status').textContent = '正在打开简历…';
+}
+
+function resumeCommand(action, route = '') {
+  const frame = $('resume-frame');
+  if (frame.dataset.loading) {toast('简历仍在打开，请稍候','err');return;}
+  if (!openResume || !frame.src || frame.parentElement.hidden) {toast('先打开或新建简历版本','err');return;}
+  frame.contentWindow.postMessage({type:'pm:resume-command',action,route,resumeId:openResume},location.origin);
+  document.querySelector('.career-resume-more').open = false;
 }
 
 function jobDialog(id = '', defaults = {}) {
@@ -153,6 +183,7 @@ async function analyze(research = false) {
     const plan = await api(`/jobs/${identity}/analyze`, {research,resume_id:$('career-analysis-resume').value});
     if (identity !== selected) return;
     current.plan = plan; current.selection = null;
+    context();
     $('career-role-review').dataset.plan = ''; review(); overview();
     toast('岗位与素材已分析，请核对一次取舍后生成','ok');
   });
@@ -197,6 +228,14 @@ async function loadFeedback() {
 }
 
 export function initCareer() {
+  $('career-resume-manage').onclick = ()=>resumeCommand('manage');
+  $('career-resume-export').onclick = ()=>resumeCommand('pdf');
+  $('career-role-review').addEventListener('change',updateSelectionCount);
+  document.addEventListener('click',event=>{
+    if (!event.target.closest('.career-picker')) $('career-picker').open=false;
+    if (!event.target.closest('.career-library')) document.querySelector('.career-library').open=false;
+    if (!event.target.closest('.career-resume-more')) document.querySelector('.career-resume-more').open=false;
+  });
   $('career-new').onclick = ()=>jobDialog();
   $('career-refresh').onclick = ()=>loadCareer().catch(e=>toast(e.message,'err'));
   $('career-dialog-cancel').onclick = ()=>$('career-job-dialog').close();
@@ -246,13 +285,16 @@ export function initCareer() {
   $('view-career').addEventListener('click', async event=>{
     const button = event.target.closest('button'); if (!button || button.disabled) return;
     try {
+      if (button.dataset.resumeRoute) resumeCommand('route',button.dataset.resumeRoute);
+      if (button.dataset.resumeCommand) resumeCommand(button.dataset.resumeCommand);
       if (button.dataset.careerTab) await setTab(button.dataset.careerTab);
-      if (button.dataset.careerJob) await selectJob(button.dataset.careerJob);
+      if (button.dataset.careerJob) {$('career-picker').open=false;await selectJob(button.dataset.careerJob);}
       if (button.dataset.careerResume) await openCareer('resume',button.dataset.careerResume);
       if (button.dataset.careerInterview) {await setTab('interview'); await openInterviewAgent(button.dataset.careerInterview);}
       if (button.dataset.careerLink) await run(async()=>{await api(`/jobs/${selected}/link-resume`,{resume_id:button.dataset.careerLink});await refreshList();await selectJob(selected);});
       if (button.dataset.careerAction==='new') jobDialog();
       if (button.dataset.careerAction==='edit' && current) jobDialog(selected);
+      if (button.dataset.careerAction==='materials') {await setTab('analysis');const advanced=document.querySelector('.career-advanced');advanced.open=true;advanced.scrollIntoView({block:'start',behavior:'smooth'});}
       if (['analysis','resume','interview'].includes(button.dataset.careerAction)) await setTab(button.dataset.careerAction);
       if (button.dataset.careerAction==='feedback') await showFeedback();
       if (button.dataset.careerAction==='todos') window.dispatchEvent(new CustomEvent('open-agent-tool',{detail:{view:'todos'}}));
@@ -298,6 +340,24 @@ export function initCareer() {
   window.addEventListener('message',async event=>{
     const frame = $('resume-frame');
     if (event.origin!==location.origin || event.source!==frame.contentWindow) return;
+    if (event.data?.type==='pm:resume-save-status' && event.data.resumeId===openResume) {
+      const labels={pending:'保存中…',saved:'✓ 已自动保存',error:'保存失败 · 请重试'};
+      $('career-save-status').textContent=labels[event.data.status] || '编辑后自动保存';
+      $('career-save-status').classList.toggle('saved',event.data.status==='saved');
+      return;
+    }
+    if (event.data?.type==='pm:resume-route') {
+      document.querySelectorAll('[data-resume-route]').forEach(b=>b.classList.toggle('active',b.dataset.resumeRoute===event.data.route));
+      return;
+    }
+    if (event.data?.type==='pm:resume-command-state') {
+      if (event.data.busy) frame.dataset.commandBusy='true'; else delete frame.dataset.commandBusy;
+      controls();return;
+    }
+    if (event.data?.type==='pm:resume-result' && !event.data.error) {
+      $('career-save-status').textContent='编辑后自动保存';
+      controls();
+    }
     if (event.data?.type==='pm:resume-mutated') {
       try {
         const {jobId,resumeId,action}=event.data;

@@ -15,11 +15,11 @@ import { initTodos, refreshTodos } from './components/todos.js';
 import { initReminders } from './components/reminders.js';
 import { initAihot, loadAihot } from './components/aihot.js';
 import { initStats, loadStats } from './components/stats.js';
-import { initResumeView } from './components/resume.js?v=pm53';
+import { initResumeView } from './components/resume.js?v=pm54';
 import { initPptView, loadPptView } from './components/ppt.js?v=pm42';
-import { initJobAgent } from './components/job-agent.js?v=pm53';
-import { initInterviewAgent } from './components/interview-agent.js?v=pm53';
-import { initCareer, loadCareer, openCareer } from './components/career.js?v=pm53';
+import { initJobAgent } from './components/job-agent.js?v=pm54';
+import { initInterviewAgent } from './components/interview-agent.js?v=pm54';
+import { initCareer, loadCareer, openCareer } from './components/career.js?v=pm54';
 import { initSkillManager, loadSkillManager } from './components/skill-manager.js?v=pm52';
 
 import { initAccountGate, initBackupAccounts } from './components/accounts.js?v=pm42';

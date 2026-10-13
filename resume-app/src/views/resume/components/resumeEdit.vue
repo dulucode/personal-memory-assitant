@@ -1,8 +1,7 @@
 <template>
   <div class="resume-edit">
-    <CareerPanel />
-    <SectionManager />
     <a-alert
+      v-if="!embedded"
       :message="resumeStore.projects.length ? '项目按栏目分别编辑；点击预览中的项目可以定位到编辑区。' : '按岗位展示相关经历；可在板块设置中调整学生工作、管理经历和技能内容。'"
       show-icon
       type="info"
@@ -32,6 +31,7 @@
       <CustomExperience v-if="module.key.startsWith('custom:')" :section-id="module.key.slice(7)" />
       <component v-else :is="module.component" />
     </div>
+    <details class="editor-settings"><summary>⚙ 板块与排版设置</summary><CareerPanel /><SectionManager /></details>
     <div
       v-show="draggingModule"
       class="module-drop-zone"
@@ -84,6 +84,7 @@ const moduleMap = new Map<SectionKey, ModuleDefinition>(
 );
 
 const resumeStore = useResumeStore();
+const embedded = window.parent !== window;
 
 const orderedModules = computed(() =>
   resumeStore.sectionOrder

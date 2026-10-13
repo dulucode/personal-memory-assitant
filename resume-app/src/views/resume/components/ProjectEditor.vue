@@ -1,8 +1,8 @@
 <template>
   <section class="project-editor">
-    <button class="project-section-toggle" type="button" :aria-expanded="sectionOpen" aria-controls="project-section-body" @click="sectionOpen = !sectionOpen"><span class="section-icon">▣</span><b>项目经历</b><small>展示个人贡献、技术难题与成果</small><span class="section-caret">{{ sectionOpen ? '⌃' : '⌄' }}</span></button>
+    <div class="project-section-heading"><button class="project-section-toggle" type="button" :aria-expanded="sectionOpen" aria-controls="project-section-body" @click="sectionOpen = !sectionOpen"><span class="section-icon">▣</span><b>项目经历</b><small>展示个人贡献、技术难题与成果</small><span class="section-caret">{{ sectionOpen ? '⌃' : '⌄' }}</span></button><a-button v-if="embedded" class="project-add" size="small" @click="add">＋ 添加项目经历</a-button></div>
     <div id="project-section-body" v-show="sectionOpen" class="project-section-body">
-    <div class="editor-heading"><p>按栏目分别编辑，预览实时更新。</p><a-button type="primary" size="small" @click="add">＋ 添加项目</a-button></div>
+    <div v-if="!embedded" class="editor-heading"><p>按栏目分别编辑，预览实时更新。</p><a-button type="primary" size="small" @click="add">＋ 添加项目</a-button></div>
     <div v-if="pending.length" class="pending-projects">
       <div class="pending-heading"><b>待补充项目 · {{ pending.length }}</b><span>已展开 {{ pending.filter(p => editingPending.has(p.id)).length }} 项</span></div>
       <p>勾选下方项目补齐细节；合格后可纳入简历。</p>
@@ -35,6 +35,7 @@
         <span v-if="block.evidence?.length" class="evidence-note">来源依据：{{ block.evidence.join('；') }}</span>
       </div>
       <div class="project-notes" v-if="projectIssues(project).length"><span v-for="issue in projectIssues(project)" :key="issue">{{ issue }}</span></div>
+      <details v-if="embedded" class="project-advanced-controls"><summary>栏目显示、锁定与 AI 改写</summary><div v-for="(block, blockIndex) in project.blocks" :key="block.key" class="block-toolbar"><b>{{ block.label }}</b><a-checkbox v-model:checked="block.visible">展示</a-checkbox><a-checkbox v-model:checked="block.locked">锁定</a-checkbox><button :disabled="blockIndex===0" @click="moveBlock(project,blockIndex,-1)">↑</button><button :disabled="blockIndex===(project.blocks?.length||0)-1" @click="moveBlock(project,blockIndex,1)">↓</button><a-button type="link" size="small" :disabled="block.locked || busyId!==null" @click="suggest(project,block.key)">单项改写</a-button></div></details>
       <details class="source-details"><summary>查看原始材料与来源</summary><p v-if="project.originalDescription">{{ project.originalDescription }}</p><div v-for="source in project.sources" :key="source.id"><b>{{ source.title }}</b><p>{{ source.text }}</p></div><span v-if="!project.originalDescription && !project.sources?.length">暂无原始材料，可直接填写项目内容。</span></details>
     </article>
     <p v-if="!store.projects.length" class="project-empty">添加项目，或从记忆库生成初稿，开始梳理你的技术优势。</p>
@@ -61,6 +62,7 @@ import { getCurrentResumeId } from '../../../store/currentResume';
 import type { Project, ProjectBlock, ProjectBlockKey } from '../../../types/resume';
 import { BLOCK_LABELS, normalizeProject, projectIssues, syncLegacy, projectMissing, projectReady } from '../../../utils/projectStructure';
 const store = useResumeStore();
+const embedded = window.parent !== window;
 const meta = useResumeMeta();
 const pending = computed(() => store.projects.filter(p => !projectReady(p)));
 const sectionOpen = ref(true), pendingExpanded = ref(false), editingPending = ref(new Set<number>());

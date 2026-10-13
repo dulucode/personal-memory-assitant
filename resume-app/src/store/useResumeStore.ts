@@ -22,6 +22,9 @@ let hydrating = true; // 后端数据装载完成前不回写，避免覆盖已�
 // 模块加载即创建，启动装载完成时 resolve；组件可等待它避免首访判断的时序竞态
 let hydrateResolve: () => void = () => {};
 const hydratePromise: Promise<void> = new Promise((res) => { hydrateResolve = res; });
+function saveStatus(id: string, status: 'pending'|'saved'|'error') {
+  if (window.parent !== window) window.parent.postMessage({type:'pm:resume-save-status',resumeId:id,status},location.origin);
+}
 
 function normalizeResume(data: any): ResumeState {
   const defaults = JSON.parse(JSON.stringify(resumeTemplate));
@@ -56,16 +59,20 @@ function scheduleBackendSync(state: ResumeState) {
   if (syncTimer) clearTimeout(syncTimer);
   const id = getCurrentResumeId();
   const data = JSON.parse(JSON.stringify(state));
+  if (id) saveStatus(id,'pending');
   syncTimer = setTimeout(async () => {
     syncTimer = null;
     if (!id) return;
     try {
-      await fetch('/api/resume/data', {
+      const response = await fetch('/api/resume/data', {
         method: 'PUT',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ id, data }),
       });
+      if (!response.ok) throw new Error('简历数据保存失败');
+      saveStatus(id,'saved');
     } catch (e) {
+      saveStatus(id,'error');
       console.warn('简历数据同步到后端失败（本地 localStorage 仍可用）:', e);
     }
   }, 800);
@@ -188,6 +195,8 @@ export const useResumeStore = defineStore('resume', {
       if (syncTimer) { clearTimeout(syncTimer); syncTimer = null; }
       // 无有效当前 id（如刚删除当前简历）时绝不回写，否则会覆盖到别的简历
       if (hydrating || !getCurrentResumeId()) return;
+      const id = getCurrentResumeId();
+      saveStatus(id,'pending');
       try {
         const response = await fetch('/api/resume/data', {
           method: 'PUT',
@@ -195,7 +204,9 @@ export const useResumeStore = defineStore('resume', {
           body: JSON.stringify({ id: getCurrentResumeId(), data: JSON.parse(JSON.stringify(this.$state)) }),
         });
         if (!response.ok) throw new Error('简历保存失败，请稍后再切换账号');
+        saveStatus(id,'saved');
       } catch (e) {
+        saveStatus(id,'error');
         console.warn('切换前同步当前简历失败:', e);
         throw e;
       }

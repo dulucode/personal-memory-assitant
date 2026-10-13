@@ -1,6 +1,6 @@
 # HANDOFF.md · 个人记忆助手 · Agent 交接文档
 
-> 当前源码最新入口：§60「求职工作台整合」（2026-10-12），三入口已合并；旧安装包与真实8000后台尚未加载，运行限制与测试范围见该节。
+> 当前源码最新入口：§61「求职工作台布局落地」（2026-10-13），按用户确认的四张生图参考实现；真实8000已支持工作台且静态资源为pm54，旧安装包未更新。
 
 > **本文档是后续 AI agent 的第一读物**。任何二次开发 / 完善 / 排障前，先通读本文。
 > 配套文档：`README.md`（用户启动说明）· `CLAUDE.md`（速查入口）· `docs/USER_GUIDE.md` · `docs/DEVELOPMENT.md`。项目文档以本次核对的事实为准；用户当前指令及系统、开发者指令优先于本文。
@@ -1124,3 +1124,15 @@ backups/auto-*.zip               自动备份（每日首次启动，保留 10 �
 - 新19项backend/tests/test_career.py；build/career-final-tests.log全量379项378通过/1Windows符号链接权限跳过。Vue类型/构建及resume-output、ai-worker4项通过，产物复制frontend/resume；主ES模块语法/git diff --check通过。
 - build/career-browser-report.json主链路21项、career-extra-browser-report.json补充5项，Edge页面异常均0：历史来源/岗位隔离、一次素材确认/勾选保留/排除、准确版本编辑/复制/刷新、共用JD与custom经历、面试回答/反馈门/提前结束、反馈另存及原稿保护、统一待办幂等、旧工具跳转、空白/深挖共享、760/390px、重答/旧后台提示；补测完整深入准备循环、新建改名删除与关联、调查确认/失败。模拟模型/合成账号、绝对独立PM_DATA_DIR/PM_SKILLS_DIR；实际SQLite/保存/待办/PDF/Word接口。合成管理PDF1页、PDF/Word有管理章节且无无关推荐模型，截图已查看。没有真实付费模型语义质量验收。
 - docs/CAREER_WORKSPACE.md及README/相关指南更新。真实8000只读health200 version1.0.13，/career/capabilities404；此前§52自动审批拒绝停止并重启真实后台(reason: blocked by policy)，不重复停止或绕过，需要用户手动重启。本轮只关闭命令行核对的build.career-qa-server隔离服务，不修改真实账号资料/技能，不打包安装版，提交本地推backup main、不推origin。
+
+
+## 61. 求职工作台布局落地（2026-10-13）
+
+- 用户先确认保留原奶油猫风格和全部背景装饰，要求使用当前 ChatGPT 内置生图模型生成四个页面预览后再实施；本轮批准按布局实现，并提出98%相似度目标。没有客观相似度测量，不能宣称实测98%；不同动态数据、字体与文档模板仍有差异。四张参考及精确提示词记录在docs/design/career-layout，原素材不删减。
+- 主前端新增frontend/career.css，仅body[data-view=career]调整侧栏/状态栏；岗位高侧列改为顶部下拉，统一标题/四标签/底部历史入口。总览进度/计划与最近/缺口两列；分析职责/来源与匹配取舍两列，真实候选及计数、底部确认条、折叠深入准备不变。补充经历入口定位深入准备，不误开岗位编辑。
+- 简历合并外层版本/管理/复制/PDF，More保留Word/JSON导出导入/示例填充/清空确认；子应用同源父窗口消息严格检验resumeId，复用原动作与后端。嵌入Header隐藏重复橙色导航，管理Modal保留新建/改名/删除；模块导航/紧凑个人信息照片/项目编辑/右预览，设置与高级栏目折叠可访问，独立/resume入口保留。打印模板未为视觉匹配替换或伪造。
+- Vue嵌入样式career.css在workbench.css之后载入，需高于组件scoped默认布局优先级；桌面54/46编辑/预览网格，小屏整列堆叠可滚动，嵌入模板/深挖不再被旧narrow提示遮住。后端保存返回成功后才post已保存，失败显示错误。主frame加载时inert+遮罩，只有最新requestId成功才放行，避免异步切换中编辑旧版本；岗位菜单只在明确选岗位时关闭，修复初始化请求结束自动关闭用户刚打开菜单。
+- 面试左右工作/历史进度报告，真实题目与原反馈/验证/恢复/重答/下载/待办/改进版入口保留；未出题主题不假装提前规划。草稿按account pmStorage/task/round存本机，提交成功后清理，保存失败不报成功。frontend/assets/interview-robot.png为内置生图透明素材，SVG为简单图标/通用照片占位，未改用户技能/资料。
+- pm54主缓存；Vue类型检查及构建成功复制frontend/resume，resume-output与ai-worker4项通过。build/career-layout-backend-tests.log全量379项378通过/1 Windows符号链接权限跳过；主ES模块语法与git diff --check通过。
+- 隔离Edge浏览器主流程21项、补充5项、布局/外层真实PDF/Word/JSON/草稿/1280/760/390px/其他模块11项通过，页面异常0；同尺寸1672×941实际四页面截图与窄屏产物在build/career-layout-*.png已目视查看。模拟模型但实际API/SQLite/成品/待办/导出，绝对独立PM_DATA_DIR+PM_SKILLS_DIR，不测试真实付费模型语义质量。build报告不提交。
+- 真实8000只读auth/session后capabilities workspace=true version1，首页career.css?v=pm54；本轮没有停止真实服务或绕过此前§52拒绝，刷新静态前端即可；Vue成品已更新，安装EXE未打包。仅关闭核对命令行的build.career-qa-server自有隔离服务。源码/本地图片/文档提交并推backup main，不推origin。

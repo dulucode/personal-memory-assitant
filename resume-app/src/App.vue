@@ -5,15 +5,31 @@ import NarrowScreen from './components/narrow/index.vue';
 import { useResumeStore } from './store/useResumeStore';
 import { useResumeMeta } from './store/useResumeMeta';
 import { useSettingsStore } from './store/useSettingsStore';
-import { onMounted, ref, onBeforeMount, onBeforeUnmount, nextTick } from 'vue';
+import { onMounted, ref, onBeforeMount, onBeforeUnmount, nextTick, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import router from './router';
 const route = useRoute();
+const embedded = window.parent !== window;
+if (embedded) document.documentElement.classList.add('career-embedded');
+watch(() => route.path, path => { if (embedded) window.parent.postMessage({type:'pm:resume-route',route:path},location.origin); }, {immediate:true});
 const settingsStore = useSettingsStore();
 const showNarrowScreen = ref(false);
 let resumeRequests: Promise<void> = Promise.resolve();
 function onResumeRequest(event: MessageEvent) {
-  if (window.parent === window || event.origin !== location.origin || event.source !== window.parent || event.data?.type !== 'pm:resume-open') return;
+  if (!embedded || event.origin !== location.origin || event.source !== window.parent) return;
+  if (event.data?.type === 'pm:resume-command') {
+    const {action, route: target, resumeId} = event.data;
+    resumeRequests = resumeRequests.then(async () => {
+      await useResumeStore().whenHydrated();
+      if (resumeId !== useResumeMeta().currentId) return;
+      if (action === 'route' && ['/', '/template', '/aiDeep'].includes(target)) { await router.push(target); return; }
+      if (!['manage','pdf','word','export-json','import-json','sample','clear'].includes(action)) return;
+      if (action !== 'manage') {await router.push('/'); await nextTick();}
+      window.dispatchEvent(new CustomEvent('resume:command',{detail:action}));
+    }).catch(() => {});
+    return;
+  }
+  if (event.data?.type !== 'pm:resume-open') return;
   const { id, requestId } = event.data;
   (window as any).pmCareerJobId = typeof event.data.jobId === 'string' ? event.data.jobId : '';
   (window as any).pmCareerJd = typeof event.data.jd === 'string' ? event.data.jd : '';
@@ -71,12 +87,12 @@ onMounted(async () => {
 </script>
 
 <template>
-  <narrow-screen v-if="showNarrowScreen && route.path !== '/'" />
+  <narrow-screen v-if="showNarrowScreen && route.path !== '/' && !embedded" />
   <template v-else>
     <Header />
     <a-config-provider :theme="{
       token: {
-        colorPrimary: settingsStore.theme,
+        colorPrimary: embedded ? '#ffa42f' : settingsStore.theme,
       },
     }">
       <router-view v-slot="{ Component }">
@@ -85,7 +101,7 @@ onMounted(async () => {
         </keep-alive>
       </router-view>
     </a-config-provider>
-    <ThemeSwitcher />
+    <ThemeSwitcher v-if="!embedded" />
   </template>
 </template>
 

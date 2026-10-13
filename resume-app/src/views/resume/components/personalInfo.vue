@@ -1,80 +1,24 @@
 <template>
   <a-collapse v-model:activeKey="activeKey" class="personal-info-collapse">
     <a-collapse-panel key="1" header="个人信息" class="personal-info-panel">
-      <a-space direction="vertical" style="width: 100%" class="personal-info-space ">
-        <!-- 姓名、联系电话-->
-        <a-row gutter="24">
-          <a-col :span="12">
-            <a-input v-model:value="personalInfo.name" placeholder="请输入姓名" addonBefore="姓名" />
-          </a-col>
-          <a-col :span="12">
-            <a-input v-model:value="personalInfo.phone" placeholder="请输入联系电话" addonBefore="联系电话" />
-          </a-col>
-        </a-row>
-
-        <!-- 电子邮箱、所在大学-->
-        <a-row gutter="24">
-          <a-col :span="12">
-            <a-input v-model:value="personalInfo.email" placeholder="请输入电子邮箱" addonBefore="电子邮箱" />
-          </a-col>
-          <a-col :span="12">
-            <a-input v-model:value="personalInfo.university" placeholder="请输入所在大学" addonBefore="所在大学" />
-          </a-col>
-        </a-row>
-
-        <!-- 政治面貌、性别 -->
-        <a-row gutter="24">
-          <a-col :span="12">
-            <a-select v-model:value="personalInfo.politicalStatus" placeholder="请选择政治面貌" :options="politicalOptions"
-              allowClear style="width: 100%;" />
-          </a-col>
-          <a-col :span="12">
-            <a-select v-model:value="personalInfo.gender" placeholder="请选择性别" :options="genderOptions" allowClear
-              style="width: 100%;" />
-          </a-col>
-        </a-row>
-        <!-- 专业、年龄 -->
-        <a-row gutter="24">
-          <a-col :span="12">
-            <a-input v-model:value="personalInfo.major" placeholder="请输入专业" addonBefore="专业" />
-          </a-col>
-          <a-col :span="12">
-            <a-input v-model:value="personalInfo.age" placeholder="请输入年龄" addonBefore="年龄" />
-          </a-col>
-        </a-row>
-
-
-
-        <a-row gutter="24">
-          <a-col :span="12">
-            <!-- 个人网站 -->
-            <a-input v-model:value="personalInfo.website" placeholder="请输入个人网站" addonBefore="个人网站" />
-          </a-col>
-          <a-col :span="12">
-            <!-- 应聘岗位 -->
-            <a-input v-model:value="personalInfo.applicationPosition" placeholder="应聘岗位" addonBefore="岗位" />
-          </a-col>
-        </a-row>
-        <!-- 头像上传 (base64) -->
-        <a-row gutter="24"><a-col :span="12"><a-input v-model:value="personalInfo.birthDate" placeholder="例如：2004.06" addonBefore="出生年月" /></a-col><a-col :span="12"><a-input v-model:value="personalInfo.hometown" placeholder="例如：江西南昌" addonBefore="籍贯" /></a-col></a-row>
-        <a-input v-model:value="personalInfo.wechat" placeholder="请输入微信号（可选）" addonBefore="微信" />
-        <div class="avatar-wrapper">
-          <!-- 头像展示 -->
-          <img v-show="personalInfo.avatar" :src="personalInfo.avatar" alt="avatar" class="avatar" />
-
-          <!-- 上传按钮始终存在，但根据头像情况切换显示 -->
-          <a-upload listType="picture-card" :show-upload-list="false" :before-upload="beforeUpload" accept="image/png,image/jpeg">
-            <template #default>
-              <div class="upload-area">
-                <PlusOutlined />
-                <div style="margin-top: 8px">{{ personalInfo.avatar ? '更换头像' : '上传头像' }}</div>
-              </div>
-            </template>
-          </a-upload>
-        </div>
-        <a-button v-if="personalInfo.avatar" size="small" @click="personalInfo.avatar = ''">移除照片</a-button>
-
-      </a-space>
+      <div class="personal-fields">
+        <label>姓名<a-input v-model:value="personalInfo.name" placeholder="请输入姓名" /></label>
+        <label>求职意向<a-input v-model:value="personalInfo.applicationPosition" placeholder="应聘岗位" /></label>
+        <label class="personal-photo">个人照片<a-upload :show-upload-list="false" :before-upload="beforeUpload" accept="image/png,image/jpeg"><img :src="personalInfo.avatar || '/static/assets/photo-placeholder.svg'" alt="个人照片预览"><small>{{ personalInfo.avatar ? '更换照片' : '上传照片' }}</small></a-upload><button v-if="personalInfo.avatar" type="button" class="photo-remove" @click="personalInfo.avatar=''">移除照片</button></label>
+        <label>电话<a-input v-model:value="personalInfo.phone" placeholder="请输入联系电话" /></label>
+        <label>邮箱<a-input v-model:value="personalInfo.email" placeholder="请输入电子邮箱" /></label>
+      </div>
+      <details class="personal-optional"><summary>更多个人信息与显示字段</summary><div class="personal-extra-grid">
+        <label>所在大学<a-input v-model:value="personalInfo.university" placeholder="所在大学" /></label>
+        <label>专业<a-input v-model:value="personalInfo.major" placeholder="专业" /></label>
+        <label>政治面貌<a-select v-model:value="personalInfo.politicalStatus" :options="politicalOptions" allowClear /></label>
+        <label>性别<a-select v-model:value="personalInfo.gender" :options="genderOptions" allowClear /></label>
+        <label>年龄<a-input v-model:value="personalInfo.age" placeholder="年龄" /></label>
+        <label>个人网站<a-input v-model:value="personalInfo.website" placeholder="个人网站" /></label>
+        <label>出生年月<a-input v-model:value="personalInfo.birthDate" placeholder="例如：2004.06" /></label>
+        <label>籍贯<a-input v-model:value="personalInfo.hometown" placeholder="籍贯" /></label>
+        <label>微信<a-input v-model:value="personalInfo.wechat" placeholder="微信号（可选）" /></label>
+      </div></details>
     </a-collapse-panel>
   </a-collapse>
 </template>
@@ -82,11 +26,10 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue';
 import { useResumeStore } from '../../../store';
-import { PlusOutlined } from '@ant-design/icons-vue';
 import { message, Upload } from 'ant-design-vue';
 
 // 默认展开
-const activeKey = ref<string[]>([]);
+const activeKey = ref<string[]>(['1']);
 
 // 获取 store 实例
 const resumeStore = useResumeStore();

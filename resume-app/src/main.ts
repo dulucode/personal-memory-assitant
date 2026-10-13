@@ -11,6 +11,7 @@ import './assets/styles/theme.css';
 import './assets/styles/dark.css';
 import './assets/styles/readability.css';
 import './assets/styles/workbench.css';
+import './assets/styles/career.css';
 // 持久化pinia
 import piniaPersist from 'pinia-plugin-persistedstate'
 import lazyLoad from './directives/lazyLoad';

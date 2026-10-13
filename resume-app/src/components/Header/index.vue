@@ -1,5 +1,5 @@
 <template>
-  <header class="navbar">
+  <header v-show="!embedded" class="navbar">
     <!-- 多简历切换器：与导航同视觉家族 -->
     <a-dropdown :trigger="['click']" @openChange="refreshSwitcher">
       <button type="button" class="resume-switcher" title="切换 / 管理简历">
@@ -41,6 +41,7 @@
     </div>
   </header>
   <RoleResumeModal />
+  <a-modal v-model:open="managerOpen" title="管理版本" :footer="null"><p>当前版本：{{ resumeMeta.currentName }}</p><a-space><a-button @click="managerOpen=false; openCreate()">新建简历</a-button><a-button @click="managerOpen=false; openRename()">重命名</a-button><a-button danger :disabled="resumeMeta.list.length <= 1" @click="managerOpen=false; openDelete()">删除版本</a-button></a-space></a-modal>
 
   <!-- 新建 / 重命名 / 删除 简历 -->
   <a-modal v-model:open="createOpen" title="新建简历" ok-text="创建" cancel-text="取消" @ok="doCreate">
@@ -62,7 +63,7 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from "vue";
+import { onMounted, onBeforeUnmount, ref } from "vue";
 import { message } from "ant-design-vue";
 import { DownOutlined, CheckOutlined } from "@ant-design/icons-vue";
 import SvgIcon from '../SvgIcon.vue';
@@ -74,6 +75,10 @@ import type { TourProps } from 'ant-design-vue';
 const store = useResumeStore();
 const resumeMeta = useResumeMeta();
 const embedded = window.parent !== window;
+const managerOpen = ref(false);
+const onCommand = (event: Event) => { if ((event as CustomEvent).detail === 'manage') managerOpen.value=true; };
+onMounted(()=>window.addEventListener('resume:command',onCommand));
+onBeforeUnmount(()=>window.removeEventListener('resume:command',onCommand));
 function changed(action: string, jobId = (window as any).pmCareerJobId || '') {
   if (embedded) window.parent.postMessage({type: 'pm:resume-mutated', action, resumeId: resumeMeta.currentId, jobId}, location.origin);
 }

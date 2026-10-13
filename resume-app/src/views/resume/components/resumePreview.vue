@@ -1,7 +1,7 @@
 <template>
   <div class="resume-preview-workbench">
   <div class="setting" ref="toolbar">
-    <div class="preview-controls">
+    <h3 v-if="embedded" class="preview-title">实时预览</h3><div v-if="!embedded" class="preview-controls">
     <a-select v-model:value="currentTemplate" class="template-quick-select" aria-label="预览版式"><a-select-option v-for="item in templates" :key="item.id" :value="item.id" :disabled="resumeStore.career.pageMode === 'single' && !isProfessional(item.id)">{{ item.name }}</a-select-option></a-select>
     <a-button @click="compareOpen = true" aria-label="比较专业版式" title="同时预览专业版式">版式对比</a-button>
     <span v-if="isProfessional(currentTemplate)" class="page-check">{{ pageCheck }}</span>
@@ -9,8 +9,10 @@
     <div class="preview-actions">
     <a-button-group v-if="isProfessional(currentTemplate)"><a-button aria-label="缩小预览" @click="state.scale = Math.max(.25, state.scale - .1)">−</a-button><a-button @click="fitToPage" title="点击适合宽度" aria-label="适合宽度">{{ Math.round(state.scale * 100) }}%</a-button><a-button aria-label="放大预览" @click="state.scale = Math.min(1.3, state.scale + .1)">+</a-button></a-button-group>
     <!-- 弹框模板设置 -->
-    <a-button type="primary" @click="resumeSettingClick">简历设置</a-button>
+    <a-select v-if="embedded" v-model:value="resumeStore.career.pageMode" aria-label="简历页数模式" @change="resumeStore.saveToLocalStorage"><a-select-option value="single">单页精选</a-select-option><a-select-option value="multi">完整多页</a-select-option></a-select>
+    <a-button @click="resumeSettingClick" :title="embedded?'简历设置':''">{{ embedded ? '⚙' : '简历设置' }}</a-button>
     <a-modal v-model:open="open" title="简历基本设置">
+      <a-button @click="compareOpen = true">版式对比</a-button>
       <template #footer>
         <a-button key="submit" type="primary" @click="resumeSettingClickOK">确定</a-button>
       </template>
@@ -54,8 +56,8 @@
       </a-form-item>
     </a-modal>
 
-    <a-button type="primary" @click="exportToPDF" :loading="exportingPdf" :disabled="referenceUnsupported" id="export-button">导出PDF</a-button>
-    <a-button type="primary" @click="exportToWord" :loading="exportingWord" :disabled="referenceUnsupported">导出Word</a-button>
+    <a-button v-if="!embedded" type="primary" @click="exportToPDF" :loading="exportingPdf" :disabled="referenceUnsupported" id="export-button">导出PDF</a-button>
+    <a-button v-if="!embedded" type="primary" @click="exportToWord" :loading="exportingWord" :disabled="referenceUnsupported">导出Word</a-button>
     </div>
   </div>
   <a-modal v-model:open="compareOpen" title="选择专业版式" :width="1320" :footer="null"><TemplateComparison @selected="compareOpen = false" /></a-modal>
@@ -92,6 +94,16 @@ const toolbar = ref<HTMLElement | null>(null);
 function focusProject(id: number) { window.dispatchEvent(new CustomEvent('resume:focus-project', { detail: id })); }
 // 主题色部分功能
 const resumeStore = useResumeStore();
+const embedded = window.parent !== window;
+async function onCommand(event:Event) {
+  const action=(event as CustomEvent).detail;
+  if (!['pdf','word'].includes(action) || exportingPdf.value || exportingWord.value) return;
+  if (referenceUnsupported.value) {message.error('当前后台尚不支持参考布局导出，请重启后刷新');return;}
+  window.parent.postMessage({type:'pm:resume-command-state',busy:true},location.origin);
+  try { await resumeStore.flushSync(); await (action==='pdf'?exportToPDF():exportToWord()); }
+  catch {message.error('简历保存失败，请重试');}
+  finally { window.parent.postMessage({type:'pm:resume-command-state',busy:false},location.origin); }
+}
 const professionalPaper = ref<{ settle: () => Promise<void> } | null>(null);
 const { resumeSetting } = storeToRefs(resumeStore);
 const themeColor1 = computed({
@@ -381,6 +393,7 @@ const exportToWord = async () => {
 onMounted(() => {
   fitToPage();
   window.addEventListener("resize", fitToPage);
+  window.addEventListener('resume:command',onCommand);
 });
 // 获取预览容器的引用
 const resumePreview = ref<HTMLElement | null>(null);
@@ -529,6 +542,7 @@ const contentStyle = computed(() => ({
 // 组件销毁前移除事件监听
 onBeforeUnmount(() => {
   window.removeEventListener("resize", fitToPage);
+  window.removeEventListener('resume:command',onCommand);
 });
 </script>
 
