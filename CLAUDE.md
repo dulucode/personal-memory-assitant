@@ -5,7 +5,7 @@
 
 ## 当前交接入口（2026-10-13）
 
-- **前端布局优化 Skill**：HANDOFF §63；可维护源码在[docs/skills/frontend-layout-optimizer](docs/skills/frontend-layout-optimizer/SKILL.md)，本机同步到Codex技能目录和项目`.PsnMory/skills`，参考图/响应式/滚动/内嵌页面/真实功能验证分层组织。脚本10个正常页及4个故意失败页验证通过，三份结构校验、文件一致性及ZIP回读通过；未重新改前端或调用模型。
+- **前端布局优化 Skill**：HANDOFF §64（§63为初版）；[源码](docs/skills/frontend-layout-optimizer/SKILL.md)已按用户纠正重写，以ChatGPT内置生图（用户称image2.5）设计为默认先行步骤，覆盖新项目、已有截图改版、预览选定、物件独立生图、按图实现/截图对照及多屏/功能验证；两处安装和ZIP同步，调用名不变。既有几何检查脚本保留，结构/引用/文件一致性/ZIP回读校验通过，本轮仅修改Skill及文档。
 
 - **全站窗口适配**：HANDOFF §62及[布局规则与验证](docs/RESPONSIVE_LAYOUT.md)；主页面统一1680×1080 CSS像素工作区上限、侧栏/状态栏/间距、1000/760px断点和滚动规则，保留猫咪及全部背景装饰；PPT大纲按钮移至标题栏，Vue模板/深挖/编辑器同步适配。新增样式缓存pm55，10组110页面、22项子页面及18项操作、37项求职浏览器检查通过；真实服务无需重启，刷新静态页面，安装包未更新。
 

@@ -1,6 +1,6 @@
 # HANDOFF.md · 个人记忆助手 · Agent 交接文档
 
-> 当前交接最新入口：§63「前端布局优化 Skill」（2026-10-13）；前端实现以§62全站窗口适配与§61参考布局为准，静态资源pm55，旧安装包未更新。
+> 当前交接最新入口：§64「前端布局优化 Skill：生图先行与新项目」（2026-10-13）；前端实现以§62全站窗口适配与§61参考布局为准，静态资源pm55，旧安装包未更新。
 
 > **本文档是后续 AI agent 的第一读物**。任何二次开发 / 完善 / 排障前，先通读本文。
 > 配套文档：`README.md`（用户启动说明）· `CLAUDE.md`（速查入口）· `docs/USER_GUIDE.md` · `docs/DEVELOPMENT.md`。项目文档以本次核对的事实为准；用户当前指令及系统、开发者指令优先于本文。
@@ -1156,3 +1156,12 @@ backups/auto-*.zip               自动备份（每日首次启动，保留 10 �
 - 本机安装到C:/Users/Win11/.codex/skills/frontend-layout-optimizer与项目.PsnMory/skills/frontend-layout-optimizer，使用backend.skills安装器验证项目包，未覆盖已有技能；源文件与两份安装字节一致。Codex后续会话可用$frontend-layout-optimizer，项目对话输入/可选择。项目共享定义是本次用户创建技能请求范围，既有账号资料与其他技能不改。
 - build/frontend-layout-skill-qa.cjs自有临时HTTP夹具：5窗口/DPR×主页面/iframe=10正常页通过，相同窗口DPR1/2外壳几何一致；2窗口×故意溢出/隐藏=4坏页面正确返回非零与失败报告，夹具自行关闭。build/frontend-layout-skill-qa/summary.json记录结果；没有为创建技能改生产UI或重启服务，没有使用真实模型。
 - 源码与两处安装的quick_validate通过，Node语法检查、git diff --check及ZIP回读通过。build/frontend-layout-optimizer.zip含完整包且通过backend.skills.unzip逐文件比对，可在管理页导入或复制到其他本机；build/与.PsnMory仍不提交，提交可维护源码和文档并推backup main，不推origin、不更新安装包。
+
+## 64. 前端布局优化 Skill：生图先行与新项目（2026-10-13）
+
+- 用户再次显式调用skill-creator，纠正初版范围：不止上一轮响应式优化，还须包括之前发送截图生图、根据设计稿改前端、所需物件再次生图；新项目没有当前截图也必须先生成页面设计。已重读skill-creator及UI元数据说明，保留调用名frontend-layout-optimizer并重写内容，不另留一个会混淆的旧版技能。
+- 核心入口现为需求/参考→实际ChatGPT内置生图→展示选定→图中素材独立生成→按图实现→实际截图对照→多屏/业务验证。生图默认先行，不再写成仅用户要求配图时才用；本任务已有选定生图可继续，后续用户明确跳过时尊重最新指令。先预览再确认的用户要求须等待，已授权自动完成不重复问审批。
+- 新增references/new-project.md；visual-design.md扩为生图入口/已有截图与新项目提示词/主页面及关联页/物件生成/按图还原，verification.md增加生图成果与同尺寸截图对照。难以重建的插画/背景/角色再次生图，透明输出检查，实际引用资产存项目；DOM/CSS实现真实文字及操作，不将整张图冒充界面，不固定本案例的猫咪与配色。
+- image2.5保留为用户指定的ChatGPT生图能力称呼；按环境内置工具真实schema调用，不凭空添加model参数、不假称工具返回了确切型号，不向用户索要项目生图Key、不给业务文字LLM描述冒充生成图。内置入口不可用时说明能力缺失，依赖部分暂停，替代入口由用户明确选择。此次是重写Skill，没有真的重新生图或改应用界面。
+- 来源源码共8文件，既有check-layout.js/package.json未改，原10正常/4坏页面脚本验证仍见§63，不以文档修改重跑全量前端。三份quick_validate、UTF-8 UI元数据及长度、Markdown资源引用、两处安装文件与源码逐字节一致、ZIP导入回读、git diff --check通过。
+- build/update-frontend-layout-skill.py先用HEAD源码核对已安装包（换行归一），确认无独立用户改动后，backend.skills.install(replace=True)同步项目包并更新Codex包；两份保持同名，完整ZIP重新生成。只更新该Skill定义，不改其他Skill、账号、业务资料或真实服务；源码及文档提交本地并推backup main，不推origin。
