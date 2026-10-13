@@ -30,6 +30,7 @@ from .api.interview_agent import router as interview_agent_router
 from .api.conversation_agent import router as conversation_agent_router
 from .api.skills import router as skills_router
 from .api.career import router as career_router
+from .version import VERSION
 
 
 BASE_DIR = Path(__file__).parent.parent
@@ -44,7 +45,7 @@ log = logging.getLogger("personal-memory")
 
 app = FastAPI(
     title="个人记忆助手 · Personal Memory",
-    version="1.0.13",
+    version=VERSION,
     description="个人记忆系统 · DeepSeek + 本地向量检索 · FastAPI + 原生前端（含 AI 简历、学术PPT 子应用）",
 )
 

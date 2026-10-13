@@ -3,15 +3,15 @@ import hashlib
 import json
 from pathlib import Path
 
-from verify_icons import verify_executable, verify_rounding
+from verify_icons import VERSION, verify_executable, verify_rounding
 
 root = Path(__file__).resolve().parents[1]
 bundle = root / 'dist' / 'PersonalMemory'
-private = {'accounts.json', 'local-session.json', 'legacy-claims.json', 'settings.json', 'todos.json', 'vectors.npy'}
+private = {'accounts.json', 'local-session.json', 'legacy-claims.json', 'settings.json', 'todos.json', 'vectors.npy', 'agents.sqlite3'}
 files = [p for p in bundle.rglob('*') if p.is_file()]
 bad = [p.relative_to(bundle).as_posix() for p in files
        if p.name in private or p.name.startswith('memories.')
-       or any(part in {'profiles','backups','attachments','presentations','promo'} for part in p.relative_to(bundle).parts)
+       or any(part in {'profiles','backups','attachments','presentations','promo','.PsnMory'} for part in p.relative_to(bundle).parts)
        or '/backend/data/' in '/' + p.relative_to(bundle).as_posix()]
 if bad:
     raise SystemExit('Private data found in bundle: ' + ', '.join(bad))
@@ -23,6 +23,8 @@ for source in tls.values():
     if not target.exists() or hashlib.sha256(original.read_bytes()).digest() != hashlib.sha256(target.read_bytes()).digest():
         raise SystemExit('Python TLS DLL was overwritten by a tool dependency')
 required = ['frontend/components/accounts.js', 'frontend/components/legacy-migration.js', 'frontend/resume/index.html',
+            'frontend/career.css', 'frontend/responsive.css', 'frontend/components/career.js',
+            'frontend/components/conversation-agent.js', 'frontend/components/skill-manager.js',
             'frontend/assets/desktop-icon.png', 'packaging/assets/app.png',
             'tools/node/node.exe', 'tools/LibreOffice/program/soffice.exe',
             'tools/poppler-24.08.0/Library/bin/pdftoppm.exe',
@@ -33,6 +35,9 @@ for name in required:
         raise SystemExit('Missing functional resource: ' + name)
 if (runtime/'frontend/resume/index.html').read_bytes() != (root/'resume-app/dist/index.html').read_bytes():
     raise SystemExit('Stale resume build staged')
+for name in ('index.html','app.js','styles.css','career.css','responsive.css'):
+    if (runtime/'frontend'/name).read_bytes() != (root/'frontend'/name).read_bytes():
+        raise SystemExit('Stale frontend resource staged: ' + name)
 icon = (root/'packaging/assets/app.png').read_bytes()
 for name in ('packaging/assets/app.png', 'frontend/assets/desktop-icon.png'):
     if (runtime/name).read_bytes() != icon:
@@ -51,9 +56,9 @@ for path in files:
         payload = path.read_bytes()
         if any(secret in payload for secret in secrets):
             raise SystemExit('Local model secret detected in shipped resource')
-report = {'ok':True, 'version':'1.0.13', 'files':len(files),
+report = {'ok':True, 'version':VERSION, 'files':len(files),
           'private_data_excluded':True, 'local_secrets_excluded':True,
           'fresh_resume_build':True, 'desktop_icons_verified':True, 'required_resources':required,
           'total_bytes':sum(p.stat().st_size for p in files)}
-(root/'build/bundle-audit-1.0.13.json').write_text(json.dumps(report,indent=2),encoding='utf-8')
+(root/f'build/bundle-audit-{VERSION}.json').write_text(json.dumps(report,indent=2),encoding='utf-8')
 print(json.dumps(report))

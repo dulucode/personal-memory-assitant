@@ -1,4 +1,4 @@
-param(
+﻿param(
     [string]$Python = "packaging\.venv\Scripts\python.exe",
     [string]$InnoCompiler = "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe",
     [string]$LibreOffice = 'C:\Program Files\LibreOffice'
@@ -16,6 +16,8 @@ if (-not (Test-Path -LiteralPath $InnoCompiler)) { throw "找不到 Inno Setup �
 
 & $Python -m pip install -q -r backend\requirements.txt -r packaging\requirements-build.txt
 if ($LASTEXITCODE -ne 0) { throw '依赖安装失败' }
+$appVersion = & $Python -c "from backend.version import VERSION; print(VERSION)"
+if ($LASTEXITCODE -ne 0 -or -not ($appVersion -match '^\d+\.\d+\.\d+$')) { throw '无法读取应用版本' }
 & $Python packaging\make_assets.py
 if ($LASTEXITCODE -ne 0) { throw '安装界面素材生成失败' }
 & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File packaging\test_shortcuts.ps1
@@ -37,7 +39,7 @@ if (Test-Path -LiteralPath $runtimeFrontend) {
     Remove-Item -LiteralPath $resolved -Recurse -Force
 }
 New-Item -ItemType Directory -Path $runtimeFrontend -Force | Out-Null
-Copy-Item frontend\index.html,frontend\app.js,frontend\styles.css -Destination $runtimeFrontend
+Copy-Item frontend\index.html,frontend\app.js,frontend\styles.css,frontend\career.css,frontend\responsive.css -Destination $runtimeFrontend
 Copy-Item frontend\components,frontend\assets -Destination $runtimeFrontend -Recurse
 Copy-Item resume-app\dist -Destination (Join-Path $runtimeFrontend 'resume') -Recurse
 
@@ -67,10 +69,13 @@ $tlsJson = & $Python -c "import json,sys; from pathlib import Path; roots=[Path(
 if ($LASTEXITCODE -ne 0) { throw '无法确定Python的TLS运行库' }
 $tls = $tlsJson | ConvertFrom-Json
 $tlsJson | Set-Content -LiteralPath (Join-Path $root 'build\python-tls.json') -Encoding utf8
+& $Python packaging\write_version.py
+if ($LASTEXITCODE -ne 0) { throw '程序版本资源生成失败' }
 
 & $Python -m PyInstaller --noconfirm --clean --onedir --windowed `
     --name PersonalMemory `
     --icon packaging\assets\app.ico `
+    --version-file packaging\assets\version-info.txt `
     --add-binary "$($tls.ssl);." `
     --add-binary "$($tls.crypto);." `
     --add-data "build\runtime-frontend;frontend" `
@@ -91,25 +96,31 @@ $smokeHome = Join-Path $env:TEMP ('personal-memory-packaged-smoke-' + [guid]::Ne
 $smoke = Join-Path $smokeHome 'result.json'
 $previousAppHome = $env:PM_APP_HOME
 $previousDataDir = $env:PM_DATA_DIR
+$previousSkillsDir = $env:PM_SKILLS_DIR
 $previousLocalAppData = $env:LOCALAPPDATA
 try {
     $env:PM_APP_HOME = $smokeHome
     $env:PM_DATA_DIR = Join-Path $smokeHome 'data'
+    $env:PM_SKILLS_DIR = Join-Path $smokeHome '.PsnMory\skills'
     $env:LOCALAPPDATA = $smokeHome
     $process = Start-Process -FilePath (Join-Path $root 'dist\PersonalMemory\PersonalMemory.exe') `
         -ArgumentList @('--smoke-result', $smoke) -Wait -PassThru -WindowStyle Hidden
 } finally {
     $env:PM_APP_HOME = $previousAppHome
     $env:PM_DATA_DIR = $previousDataDir
+    $env:PM_SKILLS_DIR = $previousSkillsDir
     $env:LOCALAPPDATA = $previousLocalAppData
 }
 if ($process.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $smoke)) { throw '安装版启动检查失败' }
 $result = Get-Content -LiteralPath $smoke -Raw | ConvertFrom-Json
 if (-not $result.ok) { throw "安装版健康检查失败：$($result.error)" }
-Copy-Item -LiteralPath $smoke -Destination (Join-Path $root 'build\packaged-smoke-1.0.13.json') -Force
+Copy-Item -LiteralPath $smoke -Destination (Join-Path $root "build\packaged-smoke-$appVersion.json") -Force
 
-& $InnoCompiler packaging\personal-memory.iss
+& $InnoCompiler "/DAppVersion=$appVersion" packaging\personal-memory.iss
 if ($LASTEXITCODE -ne 0) { throw '安装包编译失败' }
 & $Python packaging\verify_icons.py
 if ($LASTEXITCODE -ne 0) { throw '程序或安装包未嵌入新图标' }
-Write-Host "安装包已生成：$root\dist\installer\PersonalMemory-Setup-1.0.13.exe"
+$installerPath = Join-Path $root "dist\installer\PersonalMemory-Setup-$appVersion.exe"
+$installerHash = (Get-FileHash -LiteralPath $installerPath -Algorithm SHA256).Hash
+Set-Content -LiteralPath ($installerPath + '.sha256') -Value ($installerHash + "  PersonalMemory-Setup-$appVersion.exe") -Encoding ascii
+Write-Host "安装包已生成：$root\dist\installer\PersonalMemory-Setup-$appVersion.exe"

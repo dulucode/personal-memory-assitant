@@ -1,6 +1,6 @@
 # HANDOFF.md · 个人记忆助手 · Agent 交接文档
 
-> 当前交接最新入口：§64「前端布局优化 Skill：生图先行与新项目」（2026-10-13）；前端实现以§62全站窗口适配与§61参考布局为准，静态资源pm55，旧安装包未更新。
+> 当前交接最新入口：§65「Windows安装包1.0.14」（2026-10-13），已纳入最新Agent、求职和布局；§64为生图先行Skill，§61–62为前端实现，静态pm55。本轮生成安装器，未替用户安装升级或停止真实服务。
 
 > **本文档是后续 AI agent 的第一读物**。任何二次开发 / 完善 / 排障前，先通读本文。
 > 配套文档：`README.md`（用户启动说明）· `CLAUDE.md`（速查入口）· `docs/USER_GUIDE.md` · `docs/DEVELOPMENT.md`。项目文档以本次核对的事实为准；用户当前指令及系统、开发者指令优先于本文。
@@ -1165,3 +1165,15 @@ backups/auto-*.zip               自动备份（每日首次启动，保留 10 �
 - image2.5保留为用户指定的ChatGPT生图能力称呼；按环境内置工具真实schema调用，不凭空添加model参数、不假称工具返回了确切型号，不向用户索要项目生图Key、不给业务文字LLM描述冒充生成图。内置入口不可用时说明能力缺失，依赖部分暂停，替代入口由用户明确选择。此次是重写Skill，没有真的重新生图或改应用界面。
 - 来源源码共8文件，既有check-layout.js/package.json未改，原10正常/4坏页面脚本验证仍见§63，不以文档修改重跑全量前端。三份quick_validate、UTF-8 UI元数据及长度、Markdown资源引用、两处安装文件与源码逐字节一致、ZIP导入回读、git diff --check通过。
 - build/update-frontend-layout-skill.py先用HEAD源码核对已安装包（换行归一），确认无独立用户改动后，backend.skills.install(replace=True)同步项目包并更新Codex包；两份保持同名，完整ZIP重新生成。只更新该Skill定义，不改其他Skill、账号、业务资料或真实服务；源码及文档提交本地并推backup main，不推origin。
+
+## 65. Windows安装包1.0.14（2026-10-13）
+
+- 用户要求生成对应新PC安装包，已按既有流程完成；仅本机交付，不安装到其原目录，不改现有桌面链接、不停止旧服务，不上传origin/GitHub Release。成品dist/installer/PersonalMemory-Setup-1.0.14.exe，374361585字节（约357MiB），SHA256 B1BB877488E750C3CBA995F5593ABD43F6AAC77418E0F3D13463032220692088，旁有.sha256文件。
+- 纳入§49–64最新对话工具/项目Skill、热点与通知批量待办、岗位素材筛选、求职工作台/面试、简历参考布局及全站适配；原打包只复制styles.css会漏career.css/responsive.css，已补白名单及审计逐字节核对。Vue重新类型检查/构建，仅新dist产物入包，主缓存pm55。图标/快捷方式沿用圆角猫与版本化ICO，AppId及用户级安装设置保留。
+- backend/version.py集中VERSION=1.0.14，main、launcher健康判断、build.ps1、审计和图标检查使用；write_version.py生成PyInstaller PE资源，Inno通过/DAppVersion传入。最终verify_icons核对嵌入图标及FileVersion或ProductVersion，Inno默认FileVersion为空格、ProductVersion为1.0.14，初次严格只读FileVersion的检查失败后修正并重新验证，通过后才交付；无需更改已正确的程序/安装器载荷。
+- 安装版PM_SKILLS_DIR默认APP_HOME/.PsnMory/skills，独立于只读冻结资源，显式环境覆盖保留；源码仍项目目录。构建冒烟隔离PM_APP_HOME、PM_DATA_DIR、PM_SKILLS_DIR及LOCALAPPDATA，finally恢复。用户源码Skill不随安装器打包，可独立导入ZIP；真实.Skill定义和账号不改。
+- 新Node执行优先随包tools/node/node.exe；Python冻结sys.executable原本会重新启动应用，新增--run-skill-python/--script-log独立工作进程，通过runpy执行快照、传参及记录日志，保留SystemExit/异常返回码，无GUI/服务启动；Agent原权限/快照/超时/输出限制不变，额外依赖不自动安装。新backend/tests/test_packaged_skill_worker.py三项覆盖中文/类应用参数与同目录导入、非零退出、异常记录及不创建应用目录。
+- build/release-tests-1.0.14.log原379项378通过/1Windows符号链接权限跳过；新增3项build/skill-worker-tests-1.0.14.log通过。现测试发现382项（不是重跑全382），Vue两组测试/类型/构建、Node语法/差异检查通过。Windows PowerShell含中文的build.ps1须UTF-8 BOM，编辑后已补回，不以编码错误误判构建依赖失败。
+- 真实冻结EXE隔离冒烟通过：登录/账号隔离、七类（含agents）AES与通用ZIP进度/预览/恢复、错误账号拒绝、旧数据迁移源保留、岗位/空白简历关联、对话version3、Skill持久目录及实际Python/Node结果、PPT两页Node生成/LO/Poppler预览/质检。报告build/packaged-smoke-1.0.14.json；资源审计9794文件/1381903692字节，排除用户SQLite/技能/资料/密钥，Python TLS哈希/前端/Vue新产物校对通过。build/icon-audit-1.0.14.json图标与版本通过。
+- build/packaged-ui-1.0.14.cjs通过冻结工作进程启动自有无GUI测试HTTP服务（单独绝对数据/Skill路径），Edge1920×1080、1366×768、1280×720@DPR1.5，每组11视图、准确版本真实编辑自动保存、内嵌模板/深挖/编辑路由，实际PDF与Word导出，共41项通过，页面错误0。报告build/packaged-ui-report-1.0.14.json，截图/成品目录写在报告；已目视检查1366简历页。窄屏保存提示可隐藏，测试改核对真实后端值而非要求提示可见；重试夹具采用全新目录，避免同名测试账号409。测试服务已由自有child句柄关闭，不调用真实模型/热点外网。
+- 安装编译用时244.593秒；日志build/release-build-1.0.14.log保留初次最后版本判定失败，build/verify-installer-1.0.14.log为修正后的完整成功验证，不隐瞒原失败。源码/安装包版本、README、开发/操作/Agent/布局说明和发布检查更新；历史§中的旧未打包状态保留作记录。源码提交并推backup main，安装器/日志/夹具仍在忽略目录。用户运行升级前备份并退出旧版托盘；没有真实安装/升级或付费模型语义验收。

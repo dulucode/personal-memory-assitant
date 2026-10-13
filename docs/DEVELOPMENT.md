@@ -60,15 +60,17 @@ backend\.venv\Scripts\python.exe -m uvicorn backend.main:app --host 127.0.0.1 --
 powershell -ExecutionPolicy Bypass -File packaging\build.ps1
 ```
 
-当前版本为v1.0.13。脚本自动构建Vue并只暂存本次新产物，以白名单复制前端、PPT渲染资源、Node、LibreOffice和Poppler，再用PyInstaller生成程序。`audit_bundle.py`核对必要资源、Vue新构建、Python TLS库哈希并检查没有账号、会话、个人数据或本机密钥。安装版隔离冒烟检查通过后，Inno Setup才生成`dist/installer/PersonalMemory-Setup-1.0.13.exe`。保留原AppId和产品名称，数据在应用目录之外，升级与卸载不清理数据。
+当前版本为v1.0.14，统一来自`backend/version.py`；构建脚本读取后传给安装器，`write_version.py`生成程序PE版本资源。脚本自动构建Vue并只暂存本次新产物，以白名单复制主页面和全部必要样式（含career.css/responsive.css）、PPT资源、Node、LibreOffice和Poppler，再用PyInstaller生成程序。`audit_bundle.py`核对前端/Vue新构建、Python TLS库哈希并排除账号、会话、个人数据、SQLite任务、项目技能或本机密钥。隔离冒烟通过后，Inno Setup生成`dist/installer/PersonalMemory-Setup-1.0.14.exe`；图标验证同时检查程序及安装器的FileVersion或ProductVersion，Inno默认FileVersion可能留空。保留原AppId和产品名称，升级与卸载不清理外部数据。
 
 注意原生工具的DLL冲突：Python自己的匹配OpenSSL对需显式打包，Poppler同名DLL保留在工具目录；冻结程序启动Node/LibreOffice/Poppler使用`external_programs.run_program`，在创建子进程期间清除并随后恢复PyInstaller的DLL搜索目录。PPT预览和质检说明必须进程内调用Python函数，不能以冻结程序的`sys.executable -m`启动模块；LibreOffice使用独立临时用户目录。
 
 安装向导使用现代版式、品牌插画、中文说明、安装路径选择与可选桌面快捷方式。程序使用系统 Edge 的无地址栏窗口；若没有 Edge，回退到默认浏览器。关闭窗口时服务保留在托盘，退出托盘才停止服务。
 
-图标原图保存在`packaging/branding/app-source.png`。`make_rounded_icon.ps1`使用Windows GDI+按当前1254×1254素材的徽章区域导出透明圆角；原图不修改，换新构图时需重新核对区域。`make_assets.py`转换为16/24/32/48/64/128/256像素ICO、512像素托盘PNG、网页favicon和向导图片；`verify_icons.py`核对各尺寸alpha及EXE/安装包嵌入资源，报告`build/icon-audit-1.0.13.json`，favicon参数cat2。
+图标原图保存在`packaging/branding/app-source.png`。`make_rounded_icon.ps1`使用Windows GDI+按当前1254×1254素材的徽章区域导出透明圆角；原图不修改，换新构图时需重新核对区域。`make_assets.py`转换为16/24/32/48/64/128/256像素ICO、512像素托盘PNG、网页favicon和向导图片；`verify_icons.py`核对各尺寸alpha及EXE/安装包嵌入资源，报告`build/icon-audit-1.0.14.json`，favicon参数cat2。
 
-安装器另复制版本化`app-icon-1.0.13.ico`到程序目录，用IconFilename明确设置快捷方式。安装结束执行`repair_shortcuts.ps1`，只更新目标为本应用EXE的桌面/开始菜单/任务栏固定链接并通知Shell，保留原参数和工作目录；`test_shortcuts.ps1`在全新临时目录验证不改其他链接、重复安全和非法路径拒绝。Windows PowerShell5.1读取的脚本若含中文需保存UTF-8 BOM。不要以重启Explorer或删除全部图标缓存代替这项修复。
+安装器另复制版本化`app-icon-1.0.14.ico`到程序目录，用IconFilename明确设置快捷方式。安装结束执行`repair_shortcuts.ps1`，只更新目标为本应用EXE的桌面/开始菜单/任务栏固定链接并通知Shell，保留原参数和工作目录；`test_shortcuts.ps1`在全新临时目录验证不改其他链接、重复安全和非法路径拒绝。Windows PowerShell5.1读取的脚本若含中文需保存UTF-8 BOM。不要以重启Explorer或删除全部图标缓存代替这项修复。
+
+安装版Skill定义默认在`%LOCALAPPDATA%/PersonalMemory/.PsnMory/skills`，可由`PM_SKILLS_DIR`覆盖；打包冒烟也独立设置此目录。Node脚本优先使用随包Node；Python脚本以`--run-skill-python`启动独立冻结工作进程，记录UTF-8日志、转发参数、保留返回码和错误，不启动服务或触碰账号根目录。审批、快照与超时仍由Agent负责，额外依赖不自动安装。
 
 ## 验证
 
@@ -78,9 +80,9 @@ backend\.venv\Scripts\python.exe -m unittest discover -s backend\tests -v
 Remove-Item Env:PM_DATA_DIR
 ```
 
-此前243项后端测试通过，必须每次使用全新绝对数据目录。`test_accounts.py`覆盖未登录拦截、隔离、旧数据保留、任务占用、自动登录/退出、不同盐与ID的换机恢复、错误凭据零写入和批量账号预验证。Vue构建含TypeScript检查；`npm run test:ai-worker`和`npm run test:resume-output`分别覆盖AI任务池与简历输出（在resume-app执行）。主前端pm42，账号浏览器QA位于忽略的`build/accounts-browser-qa.cjs`，使用Edge和合成数据，核对登录、切换、简历保存、备份选择、1366/900/700布局与页面异常。
+本轮后端原379项检查378通过/1项Windows符号链接权限跳过，新增Python工作进程3项另行通过；现在发现测试共382项。必须使用全新绝对`PM_DATA_DIR`和`PM_SKILLS_DIR`。账号、Agent、岗位素材筛选、工作台、备份和输出均有回归；Vue类型/构建、AI流式处理及简历输出通过。主前端pm55，冻结程序在1920/1366/1280@DPR1.5窗口共41项页面/内嵌路由/编辑保存/PDF及Word导出检查通过；报告`build/packaged-ui-report-1.0.14.json`。
 
-打包脚本额外运行`PersonalMemory.exe --smoke-result <临时文件>`，使用随机新目录核对真实EXE的版本、登录保护/账号隔离、备份任务进度、六类AES/通用ZIP预览与恢复、错误账号拒绝、前端资源，以及Node实际生成两页PPT、LibreOffice/Poppler渲染和质检说明。报告为`build/packaged-smoke-1.0.13.json`与`build/bundle-audit-1.0.13.json`。验证不调用收费模型、不更新正在运行的旧安装版，也不操作用户数据。发布前核对`docs/RELEASE_REVIEW.md`。
+打包脚本额外运行`PersonalMemory.exe --smoke-result <临时文件>`，使用随机新目录核对版本、登录保护/账号隔离、备份任务进度、含agents的七类AES/通用ZIP预览与恢复、错误账号拒绝、岗位/简历关联、对话能力和Skill实际Python/Node执行，以及Node生成两页PPT、LibreOffice/Poppler预览和质检。报告为`build/packaged-smoke-1.0.14.json`与`build/bundle-audit-1.0.14.json`。不调用收费模型、不安装到用户现有目录或操作其数据；实际升级向导仍由用户运行。发布前核对`docs/RELEASE_REVIEW.md`。
 
 ## GitHub 预览包
 

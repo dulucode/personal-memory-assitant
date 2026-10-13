@@ -170,13 +170,13 @@ async def terminate(process):
 
 async def run_script(task, args):
     file = skills.safe_path(snapshot_dir(task),args['path'])
-    executable = sys.executable if file.suffix.lower()=='.py' else shutil.which('node') if file.suffix.lower()=='.js' else (shutil.which('pwsh') or shutil.which('powershell'))
+    node = Path(getattr(sys, '_MEIPASS', '')) / 'tools' / 'node' / 'node.exe'
+    executable = sys.executable if file.suffix.lower()=='.py' else (str(node) if getattr(sys, 'frozen', False) and node.is_file() else shutil.which('node')) if file.suffix.lower()=='.js' else (shutil.which('pwsh') or shutil.which('powershell'))
     if not executable:
         raise ValueError('本机尚未安装该脚本需要的运行时')
     command = [executable]
     if file.suffix.lower()=='.ps1':
         command += ['-NoProfile','-NonInteractive','-File']
-    command += [str(file),*args['args']]
     workspace = artifact_dir(task)/'workspace'
     workspace.mkdir(parents=True,exist_ok=True)
     from .api.attachments import find_file, _safe_filename
@@ -190,6 +190,10 @@ async def run_script(task, args):
         await asyncio.to_thread(shutil.copyfile,source,target)
         input_files.append({'name':item['filename'],'path':str(target)})
     logfile = artifact_dir(task)/f'script-{len(task["events"])}.txt'
+    if file.suffix.lower()=='.py' and getattr(sys, 'frozen', False):
+        command += ['--run-skill-python', str(file), '--script-log', str(logfile), '--', *args['args']]
+    else:
+        command += [str(file), *args['args']]
     environment = {k:v for k,v in os.environ.items() if not any(part in k.upper() for part in ('API_KEY','TOKEN','PASSWORD','SECRET'))}
     environment.update(PSNMORY_WORKSPACE=str(workspace),PSNMORY_SKILL_DIR=str(snapshot_dir(task)),
                        PSNMORY_INPUT_FILES=json.dumps(input_files,ensure_ascii=False))

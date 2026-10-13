@@ -5,6 +5,8 @@
 
 ## 当前交接入口（2026-10-13）
 
+- **Windows 1.0.14安装包**：HANDOFF §65；最新对话Agent/Skill、热点/通知待办、岗位简历、统一求职与全站布局已纳入。修复样式漏打包，集中版本号及程序PE信息，Skill持久目录独立，Node/Python冻结工作进程实际执行通过；资源/图标/版本、七类备份/PPT渲染冒烟及41项冻结页面/导出检查通过。仅生成本机安装器，未替用户升级或停止旧服务，SHA与路径见[发布检查](docs/RELEASE_REVIEW.md)。
+
 - **前端布局优化 Skill**：HANDOFF §64（§63为初版）；[源码](docs/skills/frontend-layout-optimizer/SKILL.md)已按用户纠正重写，以ChatGPT内置生图（用户称image2.5）设计为默认先行步骤，覆盖新项目、已有截图改版、预览选定、物件独立生图、按图实现/截图对照及多屏/功能验证；两处安装和ZIP同步，调用名不变。既有几何检查脚本保留，结构/引用/文件一致性/ZIP回读校验通过，本轮仅修改Skill及文档。
 
 - **全站窗口适配**：HANDOFF §62及[布局规则与验证](docs/RESPONSIVE_LAYOUT.md)；主页面统一1680×1080 CSS像素工作区上限、侧栏/状态栏/间距、1000/760px断点和滚动规则，保留猫咪及全部背景装饰；PPT大纲按钮移至标题栏，Vue模板/深挖/编辑器同步适配。新增样式缓存pm55，10组110页面、22项子页面及18项操作、37项求职浏览器检查通过；真实服务无需重启，刷新静态页面，安装包未更新。
@@ -22,11 +24,11 @@
 - **源码新阶段**：用户授权开展求职 Agent 第一阶段，见 [使用与开发说明](docs/JOB_AGENT.md) 和 HANDOFF §49；模型选择受限工具、本地 SQLite 任务、引文核对、补充/恢复、独立简历与待办、任务备份。已安装程序和安装包尚未更新。任务引入 SQLite 已获本轮用户授权，其余记忆文件与主前端架构沿用。
 
 - **当前阶段**：项目学习文档整理（HANDOFF §48），[学习指南](docs/PROJECT_LEARNING_GUIDE.md)面向仅有 Python 基础的读者，按实际实现区分模型应用、工作流与 Agent，包含完整技术栈、十四个难点与三阶段练习，配套 22 页 Word。软件功能和版本未改变。§47为73.4秒动态宣传片，编辑与复现见[新版宣传片工程](frontend/promo/studio-motion-2026/README.md)；§46原60秒版独立保留。此前已完成私有GitHub上传（§45）、圆角图标与完整交接（§44）。先读HANDOFF §0与对应段落，再按需读运行、技术交接和展示说明。
-- **版本**：源码与Windows安装包 **v1.0.13**；构建自动带入新Vue产物、Node/LibreOffice/Poppler并检查不含个人数据。
+- **版本**：源码与本轮生成的Windows安装包 **v1.0.14**；构建自动带入新Vue、完整布局样式及Node/LibreOffice/Poppler，不含个人数据或项目Skill定义；已安装旧程序未自动升级。
 - **git**：用户已于2026-10-10授权上传完整项目到私有GitHub。`origin` = `https://github.com/123dulu123/personal-memory-assitant.git`，开发分支 `main`；本地裸备份远端 `backup` = `H:\buffer\personal-memory-backup.git`。GitHub从当前源码快照开始，旧开发历史保存在本地 `master` 及 `backup`，含旧个人样例，不向GitHub推送 `master`、`--all` 或 `--mirror`。私有仓库也不提交真实账号、数据、密钥和构建产物，维护见[GitHub说明](docs/GITHUB.md)。
 - **功能全景**：主应用八选项卡（对话/记忆库/待办/统计/AI热点/导入/AI简历/设置）+ 奶油猫主题；AI 简历子应用（`resume-app/`，Vue 3）：多简历管理（§21.3）、记忆库一键初稿（第一人称文风）、模板市场（6 套内置 + 导入模板包/他人简历生成空白模板 + 通用渲染器）、AI 润色/深挖/模拟面试（走本地后端流式代理）、PDF/Word 双导出、对话附简历文件直达生成模板。
 - **数据要点**：根目录`accounts.json`、`local-session.json`分别保存哈希和DPAPI保护的自动登录令牌；数据在`data/profiles/<账号ID>/`。旧目录可手动迁移，归属记录为`legacy-claims.json`；原文件仍保留。账号备份六分类并加密身份，换机先注册同名同密码；旧ZIP不能冒充账号备份。源码与安装版根目录独立，先查`/api/backup/source-info`。
-- **测试**：243项后端unittest沿用§42；本轮快捷方式回归、透明圆角与EXE图标验证通过，报告`build/shortcut-tests-1.0.13.json`和`build/icon-audit-1.0.13.json`。冻结六类备份/PPT渲染/迁移报告`build/packaged-smoke-1.0.13.json`及资源审计全通过，八份交接的链接与代码路径已核对。主缓存pm42、favicon cat2；桌面链接已修，真实程序未重启，重启前保护旧工作记忆（§27–29）。
+- **测试**：本轮原379后端检查378通过1权限跳过，新Python工作进程3项通过；Vue类型/构建与两组输出测试通过，实际冻结页面/编辑/内嵌路由及PDF/Word导出41项通过。`build/packaged-smoke-1.0.14.json`七类备份/账号/迁移/Skill运行/PPT渲染、bundle-audit及icon-audit通过。主缓存pm55、favicon cat2；本轮未升级或停止真实程序，用户升级前应备份并退出旧版托盘。
 
 ## 1. 项目一句话
 

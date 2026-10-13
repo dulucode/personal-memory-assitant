@@ -4,11 +4,14 @@
 
 ## 本次交付
 
-- Windows 用户级安装包：`dist/installer/PersonalMemory-Setup-1.0.13.exe`。
-- 安装资源审计：`build/bundle-audit-1.0.13.json`；冻结程序实际导出验证：`build/packaged-smoke-1.0.13.json`。
+- Windows 用户级安装包：`dist/installer/PersonalMemory-Setup-1.0.14.exe`，374361585字节，旁有同名`.sha256`。
+- SHA256：`B1BB877488E750C3CBA995F5593ABD43F6AAC77418E0F3D13463032220692088`。
+- 资源审计：`build/bundle-audit-1.0.14.json`；冻结程序隔离功能验证：`build/packaged-smoke-1.0.14.json`；实际页面及PDF/Word导出41项：`build/packaged-ui-report-1.0.14.json`。
 - 本次未重建GitHub源码预览包，不应将历史预览包视为本次版本。
 - 完整用户说明和开发打包说明。
-- v1.0.13采用用户提供的橙色猫咪素材导出透明圆角，统一程序、快捷方式、托盘、网页favicon及安装向导；各尺寸alpha及嵌入图标报告为`build/icon-audit-1.0.13.json`。版本化ICO引用与定向快捷方式刷新解决升级后旧图标缓存，保留原参数、不改其他应用链接。
+- v1.0.14沿用橙色猫咪透明圆角，统一程序、快捷方式、托盘、favicon及向导；alpha、嵌入图标与版本报告为`build/icon-audit-1.0.14.json`，版本化ICO及定向快捷方式修复保留。
+- 本包包含对话Agent/Skill管理、热点与通知待办、按岗位制作简历、统一求职工作台/模拟面试、参考布局及全站窗口适配；七类备份恢复、独立Skill目录、实际Python/Node执行和PPT渲染已验证。用户的源码Skill定义不随包复制，可单独导入ZIP。
+- 未在用户现有安装目录实际执行安装/升级，未停止其服务；隔离EXE与合成数据验证不能代替用户在真实资料上的最终验收，真实付费模型未调用。
 - 新交接说明为`docs/OPERATIONS.md`、`docs/PROJECT_TECHNICAL_GUIDE.md`、`docs/PROJECT_PRESENTATION.md`，分别说明运行步骤、工程亮点与十二类难点、项目展示和面试表达。
 - 保留v1.0.10「迁移旧版数据」入口：目录预览、当前账号密码确认、AES安全备份、合并、原文件保留及归属隔离；冻结程序使用合成数据验证。
 
@@ -26,4 +29,4 @@
 3. 确认安装程序的应用名称、版本号、发布者名称和图标。当前发布者标为 `Personal Memory`，安装包未签名。
 4. 若计划公开宣传片或歌曲，先单独核实音乐授权；预览包不包含这些素材。
 
-通过审核后再由项目所有者明确授权上传 GitHub。GitHub 仓库地址与公开/私有设置届时再确定。
+本轮仅本机安装包交付及本地backup源码备份；公开发布、GitHub Release或上传安装器须另行授权。已存在的私有源码仓库信息见`docs/GITHUB.md`。

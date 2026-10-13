@@ -1,6 +1,6 @@
 # 操作与运行手册
 
-核对日期：2026-10-10。面向实际使用者、接手开发者和安装包维护者；安装包版本以README及发布检查单为准。历史开发记录在[HANDOFF](../HANDOFF.md)，技术实现与故障分析在[技术交接](PROJECT_TECHNICAL_GUIDE.md)。
+核对日期：2026-10-13，安装包1.0.14。面向实际使用者、接手开发者和安装包维护者；历史开发记录在[HANDOFF](../HANDOFF.md)，技术实现与故障分析在[技术交接](PROJECT_TECHNICAL_GUIDE.md)。本轮只生成安装器，未替用户安装或停止正在运行的程序。
 
 2026-10-12 源码更新：原 AI 简历、求职 Agent、模拟面试入口已合并为[求职工作台](CAREER_WORKSPACE.md)的「简历」「岗位分析 → 深入准备」「面试」分区；以下旧名称指对应分区，已安装旧包不自动变化。
 
@@ -11,6 +11,7 @@
 | 项目源码 | `H:\buffer\个人记忆助手\personal-memory` | 开发、测试和打包；换机可放其他目录 |
 | 已安装程序 | 本次核对为`E:\C_Software\PersonalMemory` | EXE、前端和渲染工具；安装向导可选择位置 |
 | 安装版数据 | `%LOCALAPPDATA%\PersonalMemory\data` | 本机账号注册表、各账号资料，与程序安装位置分离 |
+| 安装版Skill | `%LOCALAPPDATA%\PersonalMemory\.PsnMory\skills` | 本机共享定义，与账号任务和程序资源分离；源码技能可用ZIP导入 |
 | 源码版数据 | 项目中的`backend\data` | 与安装版独立，不会因同一个用户名自动同步 |
 | 自定义数据 | 启动前的`PM_DATA_DIR` | 覆盖数据根目录；必须明确使用绝对路径 |
 
@@ -112,8 +113,10 @@ Remove-Item Env:PM_DATA_DIR
 
 ```powershell
 $env:PM_DATA_DIR = Join-Path $env:TEMP ('pm-tests-' + [guid]::NewGuid().ToString('N'))
+$env:PM_SKILLS_DIR = Join-Path $env:TEMP ('pm-skills-tests-' + [guid]::NewGuid().ToString('N'))
 & backend\.venv\Scripts\python.exe -m unittest discover -s backend\tests -v
 Remove-Item Env:PM_DATA_DIR
+Remove-Item Env:PM_SKILLS_DIR
 npm.cmd run test:ai-worker --prefix resume-app
 npm.cmd run test:resume-output --prefix resume-app
 npm.cmd run build --prefix resume-app

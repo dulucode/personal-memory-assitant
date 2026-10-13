@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 import struct
+import sys
 from pathlib import Path
 
 import pefile
@@ -11,6 +12,8 @@ from PIL import Image
 
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from backend.version import VERSION
 
 
 def verify_rounding() -> dict:
@@ -63,15 +66,19 @@ def verify_executable(executable: Path) -> dict:
                 break
         if not matched:
             raise ValueError(f"Embedded icon does not match the new artwork: {executable}")
+        versions = [entry.StringTable for group in getattr(pe, 'FileInfo', []) for entry in group if hasattr(entry, 'StringTable')]
+        version_values = [table.entries.get(key, b'').decode('utf-8').strip() for group in versions for table in group for key in (b'FileVersion', b'ProductVersion')]
+        if not any(value in (VERSION, VERSION + '.0') for value in version_values):
+            raise ValueError(f'Executable version differs from release {VERSION}: {executable}')
     return {"file": executable.name, "embedded_icon_matches": True,
-            "sizes": [16, 24, 32, 48, 64, 128, 256]}
+            "sizes": [16, 24, 32, 48, 64, 128, 256], "release_version_verified": VERSION}
 
 
 if __name__ == "__main__":
-    report = {"ok": True, "version": "1.0.13",
+    report = {"ok": True, "version": VERSION,
               **verify_rounding(),
               "source_sha256": hashlib.sha256((ROOT / "packaging/branding/app-source.png").read_bytes()).hexdigest(),
               "executables": [verify_executable(ROOT / "dist/PersonalMemory/PersonalMemory.exe"),
-                              verify_executable(ROOT / "dist/installer/PersonalMemory-Setup-1.0.13.exe")]}
-    (ROOT / "build/icon-audit-1.0.13.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
+                              verify_executable(ROOT / f"dist/installer/PersonalMemory-Setup-{VERSION}.exe")]}
+    (ROOT / f"build/icon-audit-{VERSION}.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     print(json.dumps(report))

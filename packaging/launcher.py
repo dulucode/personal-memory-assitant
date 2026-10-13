@@ -16,6 +16,9 @@ import urllib.request
 import webbrowser
 from pathlib import Path
 
+if not getattr(sys, "frozen", False):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from backend.version import VERSION
 
 APP_HOME = Path(os.environ.get("PM_APP_HOME") or
                 (Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local") / "PersonalMemory"))
@@ -30,6 +33,34 @@ def _notify_error(message: str) -> None:
         ctypes.windll.user32.MessageBoxW(0, message, "个人记忆助手", 0x10)
     else:
         print(message, file=sys.stderr)
+
+
+def run_skill_python(script: Path, logfile: Path, arguments: list[str]) -> int:
+    """Run an approved Python Skill in a separate frozen worker without starting the app."""
+    import runpy
+    import traceback
+    if script.suffix.lower() != '.py' or not script.is_file():
+        return 1
+    with logfile.open('a', encoding='utf-8') as output:
+        previous_stdout, previous_stderr = sys.stdout, sys.stderr
+        sys.stdout = sys.stderr = output
+        sys.argv = [str(script), *arguments]
+        sys.path.insert(0, str(script.parent))
+        try:
+            runpy.run_path(str(script), run_name='__main__')
+            return 0
+        except SystemExit as exc:
+            if exc.code is None:
+                return 0
+            if isinstance(exc.code, int):
+                return exc.code
+            print(exc.code, file=output)
+            return 1
+        except BaseException:
+            traceback.print_exc(file=output)
+            return 1
+        finally:
+            sys.stdout, sys.stderr = previous_stdout, previous_stderr
 
 
 def _edge_path() -> str | None:
@@ -60,7 +91,7 @@ def _health(port: int) -> bool:
     try:
         with urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=2) as response:
             body = json.load(response)
-        return body.get("status") == "ok" and body.get("version") == "1.0.13"
+        return body.get("status") == "ok" and body.get("version") == VERSION
     except (OSError, ValueError, KeyError):
         return False
 
@@ -134,7 +165,7 @@ def _smoke_backup(port: int) -> None:
     import zipfile
     base = f"http://127.0.0.1:{port}"
     password = 'packaged-backup-smoke'
-    categories = ['memory','todos','resumes','presentations','llm_key','embedding']
+    categories = ['memory','todos','resumes','presentations','llm_key','embedding','agents']
     with httpx.Client(base_url=base, timeout=60) as client:
         if client.get('/api/todos').status_code != 401:
             raise RuntimeError('未登录数据接口没有被保护')
@@ -144,8 +175,41 @@ def _smoke_backup(port: int) -> None:
         if client.get('/api/todos').headers.get('cache-control') != 'no-store':
             raise RuntimeError('个人数据响应缺少账号隔离缓存控制')
         client.post('/api/todos',json={'title':'Packaged isolated task'}).raise_for_status()
+        capabilities = client.get('/api/conversation-agent/capabilities'); capabilities.raise_for_status()
+        if capabilities.json().get('version', 0) < 3 or not {'query_ai_news','create_todos'}.issubset(capabilities.json()['tools']):
+            raise RuntimeError('安装版缺少新版对话Agent能力')
+        capability = client.get('/api/career/capabilities'); capability.raise_for_status()
+        if not capability.json().get('workspace'):
+            raise RuntimeError('安装版缺少求职工作台')
+        skill_directory = Path(capabilities.json()['directory']).resolve()
+        if not skill_directory.is_relative_to(APP_HOME.resolve()):
+            raise RuntimeError('安装版Skill未使用独立持久目录')
+        job = client.post('/api/career/jobs',json={'title':'安装版合成岗位','jd':'负责实验室日常管理、设备登记和学生事务协调。'}); job.raise_for_status()
+        job_id = job.json()['id']
+        blank = client.post(f'/api/career/jobs/{job_id}/blank-resume',json={}); blank.raise_for_status()
+        resume_id = blank.json()['resume_id']
+        detail = client.get(f'/api/career/jobs/{job_id}'); detail.raise_for_status()
+        if resume_id not in detail.json()['resume_ids']:
+            raise RuntimeError('冻结程序无法保存岗位简历关联')
+        skill_name = 'packaged-runtime-qa'
+        installed = client.put('/api/skills/' + skill_name,json={'instructions':'---\nname: packaged-runtime-qa\ndescription: Synthetic packaging test\n---\nRead local inputs.','enabled':True}); installed.raise_for_status()
+        for filename, content in [('scripts/main.py', 'import sys\nfrom pathlib import Path\nprint("packaged-python-worker", sys.argv[1])\nPath("python-result.txt").write_text("ok")\n'),
+                                  ('scripts/main.js', 'console.log("packaged-node-worker");require("fs").writeFileSync("node-result.txt","ok");')]:
+            saved = client.put('/api/skills/' + skill_name + '/file',json={'path':filename,'content':content}); saved.raise_for_status()
+        import asyncio
+        from uuid import uuid4
+        from backend import conversation_agent as conversation, skills
+        from backend.runtime_paths import account_scope
+        with account_scope(alice):
+            task = {'id':uuid4().hex,'input':conversation.AgentInput(text='Synthetic local script test',skill=skill_name,permission='full').model_dump(),'events':[]}
+            task['skill_info'] = skills.snapshot(skill_name, conversation.snapshot_dir(task))
+            for filename, marker, artifact in [('scripts/main.py','packaged-python-worker','python-result.txt'),('scripts/main.js','packaged-node-worker','node-result.txt')]:
+                result = asyncio.run(conversation.run_script(task,{'path':filename,'args':['worker-argument'],'timeout':20}))
+                if result['exit_code'] != 0 or marker not in result['output'] or not (conversation.artifact_dir(task)/'workspace'/artifact).is_file():
+                    raise RuntimeError('安装版Skill脚本执行失败：' + filename + ': ' + str(result))
         for path, marker in [('/', 'bk-export-accounts'),('/static/components/accounts.js','initAccountGate'),
-                             ('/resume/', '/resume/assets/'),('/static/components/settings.js','showSaveFilePicker')]:
+                             ('/resume/', '/resume/assets/'),('/static/components/settings.js','showSaveFilePicker'),
+                             ('/static/career.css','.career-shell'),('/static/responsive.css','--pm-workspace-width')]:
             resource = client.get(path)
             resource.raise_for_status()
             if marker not in resource.text:
@@ -244,6 +308,7 @@ def run(smoke_result: Path | None = None) -> int:
     APP_HOME.mkdir(parents=True, exist_ok=True)
     DATA_HOME.mkdir(parents=True, exist_ok=True)
     os.environ["PM_DATA_DIR"] = str(DATA_HOME)
+    os.environ.setdefault("PM_SKILLS_DIR", str(APP_HOME / ".PsnMory" / "skills"))
     logging.basicConfig(
         filename=str(APP_HOME / "app.log"),
         level=logging.INFO,
@@ -302,7 +367,11 @@ def run(smoke_result: Path | None = None) -> int:
                                                "account_isolation_verified": True,
                                                "legacy_migration_verified": True,
                                                "resume_resources_verified": True,
-                                               "ppt_toolchain_verified": True}), encoding="utf-8")
+                                               "ppt_toolchain_verified": True,
+                                               "career_workspace_verified": True,
+                                               "conversation_capabilities_verified": True,
+                                               "skill_persistence_verified": True,
+                                               "skill_python_node_verified": True}), encoding="utf-8")
             return 0
 
         PORT_FILE.write_text(json.dumps({"port": port}), encoding="utf-8")
@@ -334,5 +403,13 @@ def run(smoke_result: Path | None = None) -> int:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--smoke-result", type=Path, help="无界面启动并写入健康检查结果")
-    args = parser.parse_args()
+    parser.add_argument("--run-skill-python", type=Path, help=argparse.SUPPRESS)
+    parser.add_argument("--script-log", type=Path, help=argparse.SUPPRESS)
+    args, remaining = parser.parse_known_args()
+    if args.run_skill_python:
+        if not args.script_log:
+            parser.error('Python Skill worker requires --script-log')
+        raise SystemExit(run_skill_python(args.run_skill_python, args.script_log, remaining[1:] if remaining[:1] == ['--'] else remaining))
+    if remaining or args.script_log:
+        parser.error('Unsupported application arguments')
     raise SystemExit(run(args.smoke_result))
