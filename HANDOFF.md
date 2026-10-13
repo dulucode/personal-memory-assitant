@@ -1,6 +1,6 @@
 # HANDOFF.md · 个人记忆助手 · Agent 交接文档
 
-> 当前源码最新入口：§62「全站窗口适配」（2026-10-13），统一各模块尺寸、断点与滚动；新增静态样式pm55，求职布局参考沿用§61，旧安装包未更新。
+> 当前交接最新入口：§63「前端布局优化 Skill」（2026-10-13）；前端实现以§62全站窗口适配与§61参考布局为准，静态资源pm55，旧安装包未更新。
 
 > **本文档是后续 AI agent 的第一读物**。任何二次开发 / 完善 / 排障前，先通读本文。
 > 配套文档：`README.md`（用户启动说明）· `CLAUDE.md`（速查入口）· `docs/USER_GUIDE.md` · `docs/DEVELOPMENT.md`。项目文档以本次核对的事实为准；用户当前指令及系统、开发者指令优先于本文。
@@ -1147,3 +1147,12 @@ backups/auto-*.zip               自动备份（每日首次启动，保留 10 �
 - build/responsive-frame-report.json：6尺寸22项实际可见编辑器/深挖发送按钮/模板滚动/独立窄窗路由通过；responsive-actions-report.json：1366/1280/390px18项长待办保存/修改/完成、记忆表单保存、项目Skill保存及斜杠发现、PPT按钮原校验通过。求职主流程21项与补充5项通过；工具栏/实际PDF/Word/JSON下载/草稿/窄窗布局11项通过。合成账号/模型，真实SQLite/文件/导出，绝对独立PM_DATA_DIR和PM_SKILLS_DIR；不修改用户资料和项目技能。
 - build/responsive-chat-scroll-report.json在1920/1366/1280/390px补测8项，合成30条历史及普通对话长回复，主滚动区自动到底且发送可用。resume-output与ai-worker4项通过，Vue类型/构建、主ES模块语法及git diff --check通过；本轮只改前端/文档，没有重复跑后端379项（前一轮结果见§61）。截图在build/responsive-*.png，已目视查看笔记本/缩放待办/PPT/求职/编辑器/深挖/手机设置等页面；这些脚本和合成数据不提交。
 - 真实8000只读health200 version1.0.13，首页含responsive.css?v=pm55；未重启真实服务，Ctrl+F5刷新即可。安装包未重新打包，本地提交并推backup main、不推origin。关闭本轮命令行核对的8787隔离服务。
+
+## 63. 前端布局优化 Skill（2026-10-13）
+
+- 用户显式调用skill-creator，要求把上述前端优化过程形成新Skill；已读取系统skill-creator入口及openai.yaml说明，使用初始化器与quick_validate。名称frontend-layout-optimizer，中文显示「前端布局优化」，自动发现沿用默认策略，不另加审批或强制提问流程。
+- 可版本管理源码在docs/skills/frontend-layout-optimizer：SKILL.md、agents/openai.yaml、参考图流程/验证说明/项目案例三份references、scripts/check-layout.js与用于固定CommonJS的scripts/package.json，共7文件。通用流程保留用户主题/装饰/功能，区分生图预览和已有批准方案，依据有效窗口统一外壳、断点、滚动及iframe；本项目具体像素值/猫咪/端口/历史测试数仅置于案例，不推广为所有项目的要求。
+- 检查脚本接受外部JSON页面/视图/窗口/DPR配置、已有Playwright模块与浏览器路径、可选隔离storageState；输出截图/几何/滚动/主操作位置/iframe/页面异常报告，不自动新增业务资料。根据本项目run_script只接受.py/.js/.ps1，脚本使用.js并通过目录package.json确定CommonJS，不新增npm依赖。真实保存/导出等业务行为由参考说明另行验证，不能以几何脚本代替。
+- 本机安装到C:/Users/Win11/.codex/skills/frontend-layout-optimizer与项目.PsnMory/skills/frontend-layout-optimizer，使用backend.skills安装器验证项目包，未覆盖已有技能；源文件与两份安装字节一致。Codex后续会话可用$frontend-layout-optimizer，项目对话输入/可选择。项目共享定义是本次用户创建技能请求范围，既有账号资料与其他技能不改。
+- build/frontend-layout-skill-qa.cjs自有临时HTTP夹具：5窗口/DPR×主页面/iframe=10正常页通过，相同窗口DPR1/2外壳几何一致；2窗口×故意溢出/隐藏=4坏页面正确返回非零与失败报告，夹具自行关闭。build/frontend-layout-skill-qa/summary.json记录结果；没有为创建技能改生产UI或重启服务，没有使用真实模型。
+- 源码与两处安装的quick_validate通过，Node语法检查、git diff --check及ZIP回读通过。build/frontend-layout-optimizer.zip含完整包且通过backend.skills.unzip逐文件比对，可在管理页导入或复制到其他本机；build/与.PsnMory仍不提交，提交可维护源码和文档并推backup main，不推origin、不更新安装包。
