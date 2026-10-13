@@ -1,6 +1,6 @@
 # HANDOFF.md · 个人记忆助手 · Agent 交接文档
 
-> 当前源码最新入口：§61「求职工作台布局落地」（2026-10-13），按用户确认的四张生图参考实现；真实8000已支持工作台且静态资源为pm54，旧安装包未更新。
+> 当前源码最新入口：§62「全站窗口适配」（2026-10-13），统一各模块尺寸、断点与滚动；新增静态样式pm55，求职布局参考沿用§61，旧安装包未更新。
 
 > **本文档是后续 AI agent 的第一读物**。任何二次开发 / 完善 / 排障前，先通读本文。
 > 配套文档：`README.md`（用户启动说明）· `CLAUDE.md`（速查入口）· `docs/USER_GUIDE.md` · `docs/DEVELOPMENT.md`。项目文档以本次核对的事实为准；用户当前指令及系统、开发者指令优先于本文。
@@ -1136,3 +1136,14 @@ backups/auto-*.zip               自动备份（每日首次启动，保留 10 �
 - pm54主缓存；Vue类型检查及构建成功复制frontend/resume，resume-output与ai-worker4项通过。build/career-layout-backend-tests.log全量379项378通过/1 Windows符号链接权限跳过；主ES模块语法与git diff --check通过。
 - 隔离Edge浏览器主流程21项、补充5项、布局/外层真实PDF/Word/JSON/草稿/1280/760/390px/其他模块11项通过，页面异常0；同尺寸1672×941实际四页面截图与窄屏产物在build/career-layout-*.png已目视查看。模拟模型但实际API/SQLite/成品/待办/导出，绝对独立PM_DATA_DIR+PM_SKILLS_DIR，不测试真实付费模型语义质量。build报告不提交。
 - 真实8000只读auth/session后capabilities workspace=true version1，首页career.css?v=pm54；本轮没有停止真实服务或绕过此前§52拒绝，刷新静态前端即可；Vue成品已更新，安装EXE未打包。仅关闭核对命令行的build.career-qa-server自有隔离服务。源码/本地图片/文档提交并推backup main，不推origin。
+
+## 62. 全站窗口适配（2026-10-13）
+
+- 用户10项确认均为是：覆盖所有模块，保留奶油猫风格与全部背景装饰、批准的求职布局，桌面结构/密度接近，大屏可居中限宽，小屏可收紧侧栏/间距，常用按钮首屏可见、减少嵌套滚动，考虑100/125/150%缩放，手机及尤其窄窗口可独立排列。按有效CSS窗口适配，不根据物理英寸或DPR猜测布局，不使用整体zoom/transform抵消用户缩放。
+- frontend/responsive.css在styles.css/career.css之后加载，缓存pm55；统一1680×1080 CSS像素工作区上限、居中、侧栏比例/字号/顶部栏/面板间距。1001px以上保留桌面分栏，761–1000px窄窗内容纵向，760px以下横向导航。较矮窗口收紧菜单和猫咪尺寸；12个原背景装饰不删除。宽屏不再触发旧求职CSS扩大卡片和间距。
+- 对话输入固定，消息和任务使用主滚动区；chat.js统一scrollChatToEnd选择实际主滚动容器，避免原log.scrollTop在overflow:visible下失效。主入口及chat模块缓存同步pm55。记忆/导入/设置正文滚动，待办表单/清单分别滚动且桌面保存按钮吸附底部，窄窗外层滚动。Skill/PPT减少内层滚动，Skill保存可保持可见；原ppt-outline-btn移至标题栏并sticky，复用原监听器/禁用状态/素材校验，生成与配图逻辑不变。
+- Vue新增assets/styles/responsive.css：编辑器route分配剩余高度，个人信息/照片桌面位置一致，模板grid随容器排列，深挖按iframe实际高度布局，欢迎内容不挤压或覆盖模式按钮。去掉旧窄屏阻断提示；移除条件后必须同时移除原无条件内层template标签，否则浏览器会将内容作为隐藏template元素。简历打印模板/A4尺度不改。类型/构建通过并复制产物frontend/resume。
+- build/responsive-layout-report.json：10组尺寸/DPR、11视图共110页面无横向溢出/脚本异常，桌面分栏/主操作位置/12装饰核对，相同1366×768窗口DPR1和2外壳几何一致。1920/2560、1366/1024、1536×864@1.25、1280×720@1.5、911×512@1.5、760/390px；125/150%为有效窗口+DPR模拟，没有实际修改Windows显示设置或实体双显示器验收。
+- build/responsive-frame-report.json：6尺寸22项实际可见编辑器/深挖发送按钮/模板滚动/独立窄窗路由通过；responsive-actions-report.json：1366/1280/390px18项长待办保存/修改/完成、记忆表单保存、项目Skill保存及斜杠发现、PPT按钮原校验通过。求职主流程21项与补充5项通过；工具栏/实际PDF/Word/JSON下载/草稿/窄窗布局11项通过。合成账号/模型，真实SQLite/文件/导出，绝对独立PM_DATA_DIR和PM_SKILLS_DIR；不修改用户资料和项目技能。
+- build/responsive-chat-scroll-report.json在1920/1366/1280/390px补测8项，合成30条历史及普通对话长回复，主滚动区自动到底且发送可用。resume-output与ai-worker4项通过，Vue类型/构建、主ES模块语法及git diff --check通过；本轮只改前端/文档，没有重复跑后端379项（前一轮结果见§61）。截图在build/responsive-*.png，已目视查看笔记本/缩放待办/PPT/求职/编辑器/深挖/手机设置等页面；这些脚本和合成数据不提交。
+- 真实8000只读health200 version1.0.13，首页含responsive.css?v=pm55；未重启真实服务，Ctrl+F5刷新即可。安装包未重新打包，本地提交并推backup main、不推origin。关闭本轮命令行核对的8787隔离服务。

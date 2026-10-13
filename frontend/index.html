@@ -10,6 +10,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;700;800&family=Manrope:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/static/styles.css?v=pm54">
   <link rel="stylesheet" href="/static/career.css?v=pm54">
+  <link rel="stylesheet" href="/static/responsive.css?v=pm55">
   <!-- ThreeUI 官方组件样式（CloudField 3D 背景） -->
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@designcodeio/threeui@1.2.0/lib-dist/style.css" media="print" onload="this.media='all'">
 </head>
@@ -553,7 +554,7 @@
       <div class="view-ppt-grid">
         <div class="ppt-col-main">
           <div class="panel ppt-panel" style="--i:1">
-            <header class="panel-head"><h2 class="panel-title"><span class="title-glyph" aria-hidden="true">🎓</span>新建学术汇报</h2></header>
+            <header class="panel-head"><h2 class="panel-title"><span class="title-glyph" aria-hidden="true">🎓</span>新建学术汇报</h2><button type="button" id="ppt-outline-btn" class="sb-btn primary">生成大纲</button></header>
             <div class="ppt-form">
               <fieldset>
                 <legend>① 基本信息</legend>
@@ -629,7 +630,6 @@
               </fieldset>
               <fieldset>
                 <legend>③ 大纲与生成</legend>
-                <button type="button" id="ppt-outline-btn" class="sb-btn primary">生成大纲</button>
                 <div id="ppt-outline-list" class="ppt-outline-list"></div>
                 <div class="ppt-gen-row" id="ppt-gen-row" hidden>
                   <button type="button" id="ppt-outline-add" class="sb-btn">＋ 添加一页</button>
@@ -771,6 +771,6 @@
     }
   }
   </script>
-  <script type="module" src="/static/app.js?v=pm54"></script>
+  <script type="module" src="/static/app.js?v=pm55"></script>
 </body>
 </html>

@@ -272,6 +272,12 @@ function renderSuggestions() {
   }
 }
 
+function scrollChatToEnd(log) {
+  const main = log.closest('.chat-main');
+  const scroller = main && ['auto', 'scroll'].includes(getComputedStyle(main).overflowY) ? main : log;
+  scroller.scrollTop = scroller.scrollHeight;
+}
+
 function appendMsg(role, text, isErr = false, attachments = []) {
   const log = document.getElementById('chat-log');
   const div = document.createElement('div');
@@ -287,7 +293,7 @@ function appendMsg(role, text, isErr = false, attachments = []) {
     </div>
   `;
   log.appendChild(div);
-  log.scrollTop = log.scrollHeight;
+  scrollChatToEnd(log);
   return div;
 }
 
@@ -335,7 +341,7 @@ function appendRecallFiles(log, recall) {
     });
   });
   log.appendChild(div);
-  log.scrollTop = log.scrollHeight;
+  scrollChatToEnd(log);
 }
 
 /** 固化结果小气泡：告诉用户这轮对话存了什么进记忆库 */
@@ -355,7 +361,7 @@ function appendConsolidationNote(log, c) {  if (!c || (!c.facts && !c.archive &&
     </div>
   `;
   log.appendChild(div);
-  log.scrollTop = log.scrollHeight;
+  scrollChatToEnd(log);
 }
 
 /* ---------- 思考中：五阶段步进器 ---------- */
@@ -394,7 +400,7 @@ function appendThinking() {
     </div>
   `;
   log.appendChild(div);
-  log.scrollTop = log.scrollHeight;
+  scrollChatToEnd(log);
   return div;
 }
 

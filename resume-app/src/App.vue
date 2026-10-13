@@ -1,11 +1,10 @@
 <script setup lang="ts">
 import Header from "./components/Header/index.vue";
 import ThemeSwitcher from './components/ThemeSwitcher/index.vue';
-import NarrowScreen from './components/narrow/index.vue';
 import { useResumeStore } from './store/useResumeStore';
 import { useResumeMeta } from './store/useResumeMeta';
 import { useSettingsStore } from './store/useSettingsStore';
-import { onMounted, ref, onBeforeMount, onBeforeUnmount, nextTick, watch } from 'vue';
+import { onMounted, onBeforeMount, onBeforeUnmount, nextTick, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import router from './router';
 const route = useRoute();
@@ -13,7 +12,6 @@ const embedded = window.parent !== window;
 if (embedded) document.documentElement.classList.add('career-embedded');
 watch(() => route.path, path => { if (embedded) window.parent.postMessage({type:'pm:resume-route',route:path},location.origin); }, {immediate:true});
 const settingsStore = useSettingsStore();
-const showNarrowScreen = ref(false);
 let resumeRequests: Promise<void> = Promise.resolve();
 function onResumeRequest(event: MessageEvent) {
   if (!embedded || event.origin !== location.origin || event.source !== window.parent) return;
@@ -54,18 +52,10 @@ function onResumeRequest(event: MessageEvent) {
 }
 
 
-// 检查屏幕宽度
-const checkScreenWidth = () => {
-  showNarrowScreen.value = window.innerWidth < 768;
-};
-
 onBeforeMount(() => {
-  checkScreenWidth();
-  window.addEventListener('resize', checkScreenWidth);
   window.addEventListener('message', onResumeRequest);
 });
 onBeforeUnmount(() => {
-  window.removeEventListener('resize', checkScreenWidth);
   window.removeEventListener('message', onResumeRequest);
 });
 
@@ -87,8 +77,6 @@ onMounted(async () => {
 </script>
 
 <template>
-  <narrow-screen v-if="showNarrowScreen && route.path !== '/' && !embedded" />
-  <template v-else>
     <Header />
     <a-config-provider :theme="{
       token: {
@@ -97,12 +85,11 @@ onMounted(async () => {
     }">
       <router-view v-slot="{ Component }">
         <keep-alive include="aiDeep">
-          <component :is="Component" />
+          <component :is="Component" class="resume-route" />
         </keep-alive>
       </router-view>
     </a-config-provider>
     <ThemeSwitcher v-if="!embedded" />
-  </template>
 </template>
 
 
