@@ -1,5 +1,7 @@
 # HANDOFF.md · 个人记忆助手 · Agent 交接文档
 
+> 2026-10-15 动态执行与记忆演进（最新）：agent_safety预算默认200步/1800秒，可配置；模型自主finish/request_input，超限paused保存观察，人工continue重置预算，审批不重置、不计等待时间。remember_fact统一注册为memory权限，无逐条审批，程序核对任务中真实用户/已读附件ID和原文，正文保存引文，同主题聚合、来源/置信度/理由/历史及冲突待核对；旧聊天兼容入口同样核对用户原文。knowledge.py派生图谱，不新增图数据库；整理建议每批120条，原文与合并预览后人工apply，指纹过期拒绝，JSONL单次提交，旧条目merged_into保留历史并解析旧ID。详情支持来源时间/引文/置信度编辑及冲突核对，更新先准备副本再提交，取消不留未落盘内存修改。前端沿用原生ESM/奶油猫，图谱缩放聚焦与窄屏；清单38项、能力v6、缓存memory1。docs/MEMORY_EVOLUTION.md为完整说明，428项测试426通过2 Windows权限跳过、隔离浏览器7项数据断言与实际UI操作通过，1440/1280/390px截图已检查，模型为合成响应。真实8000已核对进程并加载新版，未改真实记忆和模型配置，安装器未重新生成；本地提交，不推origin，当前无backup远端。以下无整体上限/全部写入审批说明为历史记录。
+
 > 2026-10-15 通用工具与统一接口：现有23项+新增14项可发现工具全部由backend/tool_registry.py的ToolSpec注册，描述/Schema/权限/处理函数共用同一清单；模型按原生tools选择，Decision不再维护工具枚举。简历/PPT两个内部提交工具也注册但不向模型暴露。前端「工具与目录」显示定义并保存当前账号agent_tools.allowed_directories；文件授权、差异确认、冲突检查、Python/PowerShell完整代码确认、文档/网页分段与日期计算已实现。capabilities version5，缓存tools1。见docs/GENERAL_TOOLS.md及backend/tests/test_general_tools.py；本次未更新安装包。
 
 > 2026-10-15 主对话 ReAct 更新：默认自动规划，使用设置中模型的原生 tools/function calling；完整 assistant/tool 消息按调用ID配对，审批检查点后继续。查询自动执行，所有写操作含生成/导出统一批准，full不再绕过；原12次/100次限制已移除，不增加整体超时或主对话取消按钮。新增记忆/待办修改删除、待办完成、附件分段读取和简历查询。工具失败作为观察返回模型，重试写入再次确认。能力 version4/strategy=react，前端缓存react1。见 docs/CONVERSATION_AGENT.md、backend/tests/test_react_loop.py。安装包未更新。

@@ -30,6 +30,9 @@ class FakeSemanticMemory:
     async def list_all(self):
         return list(self.items)
 
+    def resolve_id(self, item_id):
+        return item_id
+
     async def write(self, item: MemoryItem):
         self.items.append(item)
         return item

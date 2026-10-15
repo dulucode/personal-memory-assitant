@@ -18,7 +18,7 @@ class ToolSpec:
     name: str
     description: str
     parameters: type[BaseModel]
-    permission: Literal['read', 'confirm', 'execute']
+    permission: Literal['read', 'confirm', 'execute', 'memory']
     handler: Callable[[dict, dict], Awaitable[object]]
     discoverable: bool = True
 
@@ -35,7 +35,7 @@ class ToolRegistry:
     def register(self, spec: ToolSpec):
         if spec.name in self._tools:
             raise ValueError('工具名称重复：' + spec.name)
-        if spec.permission not in ('read', 'confirm', 'execute') or not spec.description.strip():
+        if spec.permission not in ('read', 'confirm', 'execute', 'memory') or not spec.description.strip():
             raise ValueError('工具定义缺少描述或权限等级')
         self._tools[spec.name] = spec
 
@@ -51,7 +51,7 @@ class ToolRegistry:
         return self.get(name).parameters.model_validate(arguments).model_dump(mode='json')
 
     def needs_approval(self, name):
-        return self.get(name).permission != 'read'
+        return self.get(name).permission in ('confirm', 'execute')
 
     def native_tools(self):
         result = []
@@ -63,7 +63,7 @@ class ToolRegistry:
                 'type': 'string', 'description': '向用户说明本次行动的一句话，不包含内部思维过程'}
             schema['required'] = [*schema.get('required', []), 'action_summary']
             permission = {'read': '只读，自动执行', 'confirm': '修改或生成，逐次确认',
-                          'execute': '本机代码执行，逐次确认'}[spec.permission]
+                          'execute': '本机代码执行，逐次确认', 'memory':'有来源的长期记忆，自动保存'}[spec.permission]
             result.append({'type': 'function', 'function': {'name': spec.name,
                 'description': spec.description + '【权限：' + permission + '】', 'parameters': schema}})
         return result

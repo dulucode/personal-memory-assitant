@@ -1,5 +1,7 @@
 # CLAUDE.md · 个人记忆助手
 
+> 2026-10-15 动态预算与记忆图谱：主对话模型自行完成，默认200步/1800秒安全网，可在设置修改；超限暂停保留检查点，手动继续刷新预算，审批等待不计时。remember_fact新增memory权限，有真实用户/附件逐字引用才自动保存，同主题聚合、保留来源/置信度/历史及待核对冲突；旧记忆批量整理先预览再确认。记忆库保留列表，新增SVG关联图谱、聚焦放大、来源编辑和历史。清单38项，capabilities version6，缓存memory1。见docs/MEMORY_EVOLUTION.md，428项测试426通过2跳过，隔离浏览器验证通过；8000源码服务已加载本轮代码，刷新生效，安装包未重新生成。以下无整体上限/全部写入审批说明为历史记录，以此条为准。
+
 > 2026-10-15 统一工具注册表：ToolSpec(name/description/parameters/permission/handler) 驱动37项工具的模型发现、参数校验、权限与分发；新增14项联网/文件/文档/代码/日期工具。主对话「工具与目录」可查看Schema、管理账号目录授权；文件差异确认与变更冲突检查，代码逐次确认。capabilities version5，缓存tools1，见 docs/GENERAL_TOOLS.md；源码已更新，安装包未重新生成。
 
 > 2026-10-15 源码主对话升级为默认 ReAct：原生工具调用、观察后持续规划、写入统一确认、无轮次上限，后台能力 version4。细节及测试见 docs/CONVERSATION_AGENT.md 和 backend/tests/test_react_loop.py；旧版文档中的 full/12次/100次限制不适用于当前主对话。本次未重新打包安装器。

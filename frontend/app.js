@@ -3,12 +3,12 @@
 
 import { initStatusBar, initClock } from './components/status-bar.js';
 import { initEventStream } from './components/event-stream.js';
-import { initChat } from './components/chat.js?v=tools1';
-import { initLibrary, refreshLibrary, refreshStats } from './components/memory-browser.js';
+import { initChat } from './components/chat.js?v=memory1';
+import { initLibrary, refreshLibrary, refreshStats } from './components/memory-browser.js?v=memory1';
 import { initEntryForm } from './components/memory-form.js';
-import { initDrawer } from './components/memory-detail.js';
+import { initDrawer } from './components/memory-detail.js?v=memory1';
 import { initImporter } from './components/importer.js';
-import { initSettings, loadSettingsView } from './components/settings.js?v=pm52';
+import { initSettings, loadSettingsView } from './components/settings.js?v=memory1';
 import { toast } from './components/ui.js';
 import { initThreeBg } from "./components/three-bg.js";
 import { initTodos, refreshTodos } from './components/todos.js';
@@ -93,7 +93,7 @@ window.addEventListener('open-agent-tool', async event => {
 
 /* ---------- 全局事件联动 ---------- */
 // 聊天里固化了新记忆 → 刷新记忆库统计
-window.addEventListener('memory-consolidated', () => refreshStats());
+window.addEventListener('memory-consolidated', () => document.body.dataset.view==='library'?refreshLibrary():refreshStats());
 window.addEventListener('todo-changed', () => refreshTodos());
 // 附件/条目变化 → 刷新（由各组件自行调用 window.refreshLibrary）
 
@@ -105,3 +105,4 @@ window.gotoLibrary = (mode) => {
     btn?.click();
   }
 };
+window.switchView=switchView;

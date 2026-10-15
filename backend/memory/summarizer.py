@@ -5,10 +5,8 @@
 - consolidate()：每轮对话后增量固化——新内容即时抽取（事实 upsert → semantic，
                 荣誉/项目/经历 → 新档案条目），累积满阈值写情景摘要（→ episodic）。
 
-抽取结果分两类（EXTRACT_MEMORY_PROMPT）：
-- fact    ：可更新字段（姓名/职业/偏好），按 key upsert，新值覆盖旧值并记版本
-- archive ：荣誉/项目/工作/技能，独立成条，只增不改，带 title/event_time/tags，
-            入库前做同类别标题轻量去重
+兼容聊天入口也使用 knowledge.remember：模型判断值得记的信息，逐字核对用户来源，
+同主题聚合，冲突保留待核对；不会从助手回复或生成的摘要中提取个人事实。
 """
 from __future__ import annotations
 
@@ -20,7 +18,7 @@ from typing import Optional
 from ..config import config
 from ..events.bus import bus
 from ..llm.client import llm_client
-from ..llm.prompts import EXTRACT_MEMORY_PROMPT, SUMMARIZE_PROMPT
+from ..llm.prompts import GROUNDED_MEMORY_PROMPT, SUMMARIZE_PROMPT
 from .episodic import episodic_memory
 from .schema import MemoryItem
 from .semantic import semantic_memory
@@ -95,13 +93,20 @@ class Summarizer:
             log.warning("summarize failed: %s, using fallback", e)
             return "[fallback] " + conv_text[:200]
 
-    async def _extract_memories(self, text: str, source_id: Optional[str] = None) -> dict:
-        """从文本抽取记忆写入 semantic。返回 {facts: n, archive: n}。best-effort。"""
+    async def _extract_memories(self, items: list[MemoryItem]) -> dict:
+        """Legacy chat uses the same grounded write path as the main ReAct tool."""
+        from uuid import uuid4
+        from .knowledge import RememberInput,add_source,remember
         stats = {"facts": 0, "archive": 0}
+        users=[it for it in items if it.metadata.get('role')=='user']
+        if not users or not config.settings.get('memory',{}).get('auto_semantic',True): return stats
+        task={'id':'consolidation-'+uuid4().hex}
+        for it in users:add_source(task,it.id,it.text,kind='user_message',recorded_at=it.created_at)
         try:
             raw = await llm_client.chat(
-                [{"role": "user", "content": EXTRACT_MEMORY_PROMPT.format(text=text)}],
-                temperature=0.1, max_tokens=600,
+                [{'role':'system','content':GROUNDED_MEMORY_PROMPT+'\n参数schema：'+json.dumps(RememberInput.model_json_schema(),ensure_ascii=False)},
+                 {'role':'user','content':json.dumps(list(task['memory_sources'].values()),ensure_ascii=False)}],
+                temperature=0.1, max_tokens=3000,
             )
             m = re.search(r"\[.*\]", raw, re.S)
             if not m:
@@ -110,39 +115,12 @@ class Summarizer:
             for f in entries:
                 if not isinstance(f, dict):
                     continue
-                kind = f.get("kind", "fact")
-                if kind == "fact":
-                    key, value = f.get("key"), f.get("value")
-                    cat = f.get("category", "info")
-                    if key and value:
-                        await self.semantic.upsert_by_key(
-                            key=key, value=value, category=cat, source_id=source_id
-                        )
-                        stats["facts"] += 1
-                elif kind == "archive":
-                    category = f.get("category", "other")
-                    title = (f.get("title") or "").strip()
-                    body = (f.get("text") or "").strip()
-                    if not body:
-                        continue
-                    # 轻量去重：同类别已有高度相似标题就跳过
-                    dup = await self.semantic.find_similar_existing(category, title or body)
-                    if dup:
-                        continue
-                    item = MemoryItem(
-                        memory_type="semantic",
-                        storage_tier="long",
-                        text=body,
-                        category=category if category in (
-                            "info", "honor", "project", "work", "skill", "preference", "other",
-                        ) else "other",
-                        tags=[str(t) for t in (f.get("tags") or []) if str(t).strip()][:6],
-                        event_time=(f.get("event_time") or "").strip() or None,
-                        metadata={"title": title, "source": "chat"},
-                        source_id=source_id,
-                    )
-                    await self.semantic.write(item)
-                    stats["archive"] += 1
+                try:
+                    result=await remember(task,f)
+                    if not result.get('deduplicated') and not result.get('skipped'):
+                        stats['facts' if f.get('category') in ('info','preference') else 'archive']+=1
+                except ValueError:
+                    continue
             return stats
         except Exception as e:
             log.info("extract memories skipped: %s", e)
@@ -201,8 +179,8 @@ class Summarizer:
             "evicted_count": len(evicted),
             "importance": 0.7,
         })
-        if ep and ep.summary:
-            await self._extract_memories(ep.summary, source_id=ep.id)
+        if ep:
+            await self._extract_memories(evicted)
         self._resync_cursors()
         return ep
 
@@ -223,7 +201,7 @@ class Summarizer:
         # 1) 记忆抽取：仅对未抽取过的新内容
         fact_items = items[self._fact_cursor:]
         if fact_items:
-            stats = await self._extract_memories(self._conv_text(fact_items))
+            stats = await self._extract_memories(fact_items)
             result["facts"] = stats["facts"]
             result["archive"] = stats["archive"]
             self._fact_cursor = n

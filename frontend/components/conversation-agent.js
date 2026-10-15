@@ -8,6 +8,7 @@ const labels={search_memory:'检索记忆',query_ai_news:'查询AI热点',list_t
 Object.assign(labels,{update_memory:'修改记忆',delete_memory:'删除记忆',update_todo:'修改待办',complete_todo:'完成待办',delete_todo:'删除待办',read_attachment:'读取附件',list_resumes:'查询简历'});
 Object.assign(labels,{web_search:'搜索互联网',read_webpage:'读取网页',list_files:'查找文件',search_files:'检索文件内容',read_file:'读取文本',write_file:'写入文件',edit_file:'修改文件',copy_file:'复制文件',move_file:'移动文件',make_directory:'创建目录',parse_document:'解析文档',run_python:'执行 Python',run_powershell:'执行 PowerShell',date_calculate:'计算日期'});
 const phases={planning:'规划下一步',acting:'执行工具',observing:'观察结果',waiting_approval:'等待确认',waiting_input:'等待补充',completed:'已完成'};
+labels.remember_fact='自主保存长期记忆';
 let selected=null,timer=null,ready=false,skill='',skills=[],sequence=0,busy=false,renderedStatus='';
 let canEditTodos=false,pendingTodo=null;
 const liveTasks=new Set(),replies=new Set();
@@ -71,9 +72,11 @@ function render(task){
  box.innerHTML=`<div class="agent-section-heading"><strong>ReAct 助手 · ${esc(states[task.status]||task.status)}</strong><a class="sb-btn" href="/api/conversation-agent/tasks/${encodeURIComponent(task.id)}/download" download>下载执行记录</a></div>
  <section class="agent-notice" aria-label="当前执行进度"><strong>${esc(phases[task.phase]||states[task.status])} · 第 ${Number(task.calls||0)} 轮</strong><p>${esc([...task.events].reverse().find(e=>e.tool==='plan')?.message||'根据你的要求选择下一步行动')}</p>${task.observations.length?`<p>最近观察：${esc(labels[task.observations.at(-1).tool]||task.observations.at(-1).tool)} · ${task.observations.at(-1).result?.error?esc(task.observations.at(-1).result.error):'已取得结果'}</p>`:''}</section>
  <p class="agent-caption">${esc(task.input.text)}${task.input.skill?` · Skill：${esc(task.input.skill)}`:''} · ${task.input.permission==='full'?'完全访问':'需要批准'}</p>
+ ${task.safety?`<p class="agent-caption">本次预算：${Number(task.safety.steps)} / ${Number(task.safety.max_steps)} 步 · 累计运行 ${Math.round(task.safety.elapsed_seconds||0)} / ${Number(task.safety.timeout_seconds)} 秒 · 完成即停止</p>`:''}
  ${task.error?`<p class="agent-notice">${esc(task.error)}</p>`:''}
  ${task.reply&&!replies.has(task.id)?`<div class="agent-reply">${mdToHtml(task.reply)}</div>`:''}
  ${task.observations.filter(o=>o.tool==='query_ai_news'&&o.result?.items).map(o=>newsPreview(o.result)).join('')}
+ ${task.observations.filter(o=>o.tool==='remember_fact'&&o.result?.memory_id&&!o.result.deduplicated).map(o=>`<section class="agent-notice"><strong>已记住：${esc(o.result.title)}</strong><p>${o.result.merged?'已补充到同主题记忆':'已写入长期记忆'} · ${Math.round(o.result.confidence*100)}% 来源支持度${o.result.conflict_pending?' · 有不同说法待核对':''}</p><button class="sb-btn" data-memory-graph="${esc(o.result.memory_id)}">查看记忆与来源</button></section>`).join('')}
  ${task.observations.filter(o=>o.tool==='create_todos'&&o.result?.todo_ids).map(o=>`<section class="agent-notice"><strong>已创建 ${o.result.todo_ids.length} 项待办</strong>${todoPreview(o.result)}${links(o.result)}</section>`).join('')}
  ${task.observations.filter(o=>o.tool==='commit_resume'&&o.result?.resume_id).map(o=>`<section class="agent-notice"><p>独立岗位版本已保存到当前账号的 AI 简历，可继续调整板块与内容。</p>${links(o.result)}</section>`).join('')}
  ${task.tool_progress?`<p class="agent-notice">${esc(task.tool_progress.message)} · ${Number(task.tool_progress.pct||0)}%</p>`:''}
@@ -87,6 +90,7 @@ function render(task){
  ${task.observations.map(o=>`<details class="agent-point"><summary>${esc(labels[o.tool]||o.tool)} · 查看结果</summary><pre>${esc(JSON.stringify(o.result,null,2))}</pre><div class="agent-actions">${links(o.result)}</div></details>`).join('')}
  <details class="agent-events"><summary>规划 → 执行 → 观察</summary><ol>${task.events.slice(-20).map(e=>`<li><div>${esc(e.message)}${e.reason?`<small>${esc(e.reason)}</small>`:''}</div></li>`).join('')}</ol></details>`;
  box.querySelectorAll('button').forEach(b=>b.disabled=busy);
+ box.querySelectorAll('[data-memory-graph]').forEach(b=>b.onclick=()=>window.openMemoryGraph?.(b.dataset.memoryGraph));
  $('chat-agent-answer')?.addEventListener('submit',e=>{e.preventDefault();action('continue',Object.fromEntries(new FormData(e.currentTarget)));});
 }
 
@@ -162,7 +166,7 @@ function picker(input){
 export function initConversationAgent({input,button,appendMsg}){
  appendReply=appendMsg;
  const toggle=$('chat-agent-mode');
- const hint=()=>{$('chat-mode-hint').textContent=ready?'自主规划 · 执行工具 · 观察结果 · 写入前确认':'正在检查 ReAct 后台能力';};
+ const hint=()=>{$('chat-mode-hint').textContent=ready?'自主规划 · 执行工具 · 观察结果 · 记忆可追溯':'正在检查 ReAct 后台能力';};
  toggle.addEventListener('change',hint);
  async function initialize(){
   try{const previous=canEditTodos;const capabilities=await api('/capabilities');if(capabilities.strategy!=='react')throw new Error(upgrade);canEditTodos=Boolean(capabilities.version>=2&&capabilities.tools?.includes('create_todos'));$('chat-tools-upgrade').hidden=canEditTodos&&capabilities.tools?.includes('query_ai_news');ready=true;toggle.disabled=true;toggle.checked=true;$('chat-agent-unavailable').hidden=true;await loadSkills();const tasks=await history();if(!selected&&tasks.length)selected=tasks[0].id;await detail(previous!==canEditTodos);}

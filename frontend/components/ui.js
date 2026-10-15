@@ -78,6 +78,7 @@ export const CATEGORIES = ['info', 'honor', 'project', 'work', 'skill', 'prefere
 export const SOURCE_META = {
   manual: { zh: '手动录入', icon: '✍️' },
   chat:   { zh: '聊天提取', icon: '💬' },
+  'auto-semantic': { zh: '自主记忆', icon: '💭' },
   import: { zh: '文档导入', icon: '📥' },
 };
 

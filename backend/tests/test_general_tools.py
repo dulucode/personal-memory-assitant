@@ -55,9 +55,9 @@ class GeneralToolsTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(set(native), {t['name'] for t in catalog})
         for spec in catalog:
             self.assertTrue(spec['description'])
-            self.assertIn(spec['permission'], ('read','confirm','execute'))
+            self.assertIn(spec['permission'], ('read','confirm','execute','memory'))
             self.assertIn(spec['description'], native[spec['name']]['description'])
-            self.assertEqual(agent.TOOLS.needs_approval(spec['name']), spec['permission'] != 'read')
+            self.assertEqual(agent.TOOLS.needs_approval(spec['name']), spec['permission'] in ('confirm','execute'))
             for key in spec['parameters']['properties']:
                 self.assertEqual(native[spec['name']]['parameters']['properties'][key], spec['parameters']['properties'][key])
         self.assertNotIn('commit_resume', native)

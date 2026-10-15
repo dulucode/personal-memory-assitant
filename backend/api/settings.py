@@ -5,7 +5,7 @@ import logging
 
 import httpx
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from ..config import config
 from ..llm.transport import post_model_json
@@ -36,7 +36,13 @@ async def get_settings():
         "image_gen": _hide_keys(s.get("image_gen", {})),
         "vision": _hide_keys(s.get('vision', {})),
         "memory": s.get("memory", {}),
+        "agent": {"max_steps":200,"timeout_seconds":1800,**s.get('agent',{})},
     }
+
+
+class AgentSafety(BaseModel):
+    max_steps: int = Field(default=200,ge=1,le=5000)
+    timeout_seconds: int = Field(default=1800,ge=10,le=86400)
 
 
 class UpdateSettingsRequest(BaseModel):
@@ -45,6 +51,7 @@ class UpdateSettingsRequest(BaseModel):
     image_gen: dict | None = None
     vision: dict | None = None
     memory: dict | None = None
+    agent: AgentSafety | None = None
 
 
 def _preserve_secret(incoming: dict) -> dict:
@@ -68,7 +75,11 @@ async def update_settings(req: UpdateSettingsRequest):
     if req.vision is not None:
         patch['vision']=_preserve_secret(req.vision)
     if req.memory is not None:
+        if 'auto_semantic' in req.memory and not isinstance(req.memory['auto_semantic'],bool):
+            raise HTTPException(422,'自动长期记忆开关必须为布尔值')
         patch["memory"] = req.memory
+    if req.agent is not None:
+        patch['agent']=req.agent.model_dump()
     config.update(patch)
     return {"ok": True}
 

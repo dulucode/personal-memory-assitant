@@ -38,15 +38,16 @@ def launch(store,task,approved=None):
 
 @router.get('/capabilities')
 async def capabilities():
-    return {'version':5,'strategy':'react','native_tools':True,'automatic':True,'role_selection':True,'skills':True,
+    return {'version':6,'strategy':'react','native_tools':True,'automatic':True,'role_selection':True,'skills':True,
             'directory':str(skills.root()),'tools':[t['name'] for t in agent.TOOLS.catalog()],
-            'permissions':['approval'],'content_confirmation':True,'step_limit':None,'execution_timeout':None}
+            'permissions':['approval'],'content_confirmation':True,'step_limit':agent.agent_safety.limits()['max_steps'],
+            'execution_timeout':agent.agent_safety.limits()['timeout_seconds'],'auto_semantic':True}
 
 
 @router.get('/tools')
 async def tools():
     return {'tools':agent.TOOLS.catalog(), 'directories':agent.general_tools.grants(),
-            'permission_levels':{'read':'只读，自动执行','confirm':'修改或生成，逐次确认','execute':'执行代码，逐次确认'}}
+            'permission_levels':{'read':'只读，自动执行','confirm':'修改或生成，逐次确认','execute':'执行代码，逐次确认','memory':'有来源的长期记忆，自动保存'}}
 
 
 class DirectoryInput(BaseModel):
@@ -170,6 +171,7 @@ async def continue_task(identity:str,payload:ContinueInput):
         await agent.remember_message(task,'user',payload.answer.strip())
     # A failed approved operation is never silently replayed after restart.
     task['pending']=None
+    agent.agent_safety.reset(task)
     launch(store,task)
     return task
 

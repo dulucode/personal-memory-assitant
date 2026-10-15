@@ -20,7 +20,7 @@ from ..memory import (
     semantic_memory,
     working_memory,
 )
-from ..memory.schema import Attachment, MAX_ATTACHMENTS, MemoryItem
+from ..memory.schema import Attachment, MAX_ATTACHMENTS, MemoryItem,now_ms
 from ..memory.semantic import award_features_compatible
 from ..todo_memory import cleanup_unreferenced_files
 from .attachments import canonicalize_attachments
@@ -124,7 +124,10 @@ async def create_entry(req: EntryRequest):
         attachments=attachments,
         metadata={"title": req.title.strip(), "source": "manual"},
     )
-    saved = await semantic_memory.write(item)
+    # Manual entry is explicitly asserted by the user, with an inspectable source.
+    item.metadata.update(confidence=1.0,sources=[{'kind':'manual','source_id':item.id,
+        'quote':item.text,'recorded_at':item.created_at,'confidence':1.0,'label':'手动录入'}])
+    saved=await semantic_memory.write(item)
     return saved.model_dump()
 
 
@@ -135,11 +138,40 @@ class EntryPatch(BaseModel):
     event_time: Optional[str] = None
     tags: Optional[list[str]] = None
     attachments: Optional[list[Attachment]] = Field(default=None, max_length=MAX_ATTACHMENTS)
+    confidence: float | None=Field(default=None,ge=0,le=1)
+    sources: list[dict] | None=Field(default=None,max_length=1000)
+    resolve_conflicts: bool=False
+    expected_updated_at: int | None=None
 
 
 @router.put("/memory/entry/{item_id}")
 async def update_entry(item_id: str, req: EntryPatch):
+    from ..memory.knowledge import locks
+    async with locks.instance():
+        return await _update_entry(item_id,req)
+
+
+async def _update_entry(item_id: str, req: EntryPatch):
+    from ..memory.knowledge import history
+    item_id=semantic_memory.resolve_id(item_id)
+    before=next((x for x in await semantic_memory.list_all() if x.id==item_id),None)
+    if before is None: raise HTTPException(404,'item not found')
+    if req.expected_updated_at is not None and req.expected_updated_at!=before.updated_at:
+        raise HTTPException(409,'记忆已更新，请重新打开详情后核对来源')
     patch = {k: v for k, v in req.model_dump().items() if v is not None}
+    resolve=patch.pop('resolve_conflicts',False)
+    patch.pop('expected_updated_at',None)
+    meta=dict(before.metadata)
+    if 'confidence' in req.model_fields_set: meta['confidence']=req.confidence
+    if 'confidence' in patch: meta['confidence']=patch.pop('confidence')
+    if 'sources' in patch:
+        from ..memory.knowledge import Source
+        try: meta['sources']=[Source.model_validate(s).model_dump(mode='json') for s in patch.pop('sources')]
+        except ValueError: raise HTTPException(422,'来源字段格式无效') from None
+    if resolve:
+        meta['conflicts']=[{**c,'status':'resolved','resolved_at':now_ms()} for c in meta.get('conflicts',[])]
+    meta['history']=[*before.metadata.get('history',[]),history(before,'用户编辑或核对来源')]
+    patch['metadata']=meta
     removed_attachments = []
     if "attachments" in patch:
         try:
@@ -155,10 +187,10 @@ async def update_entry(item_id: str, req: EntryPatch):
         item = next((x for x in await semantic_memory.list_all() if x.id == item_id), None)
         if item is None:
             raise HTTPException(404, "item not found")
-        meta = dict(item.metadata or {})
         meta["title"] = (patch.pop("title") or "").strip()
         patch["metadata"] = meta
-    it = await semantic_memory.update(item_id, patch)
+    try: it = await semantic_memory.update(item_id, patch)
+    except ValueError as exc: raise HTTPException(409,str(exc)) from None
     if it is None:
         raise HTTPException(404, "item not found")
     await cleanup_unreferenced_files(removed_attachments)
@@ -174,6 +206,7 @@ async def delete_item(mem_type: str, tier: str, item_id: str):
         raise HTTPException(400, f"invalid memory type: {mem_type}")
     attachments = []
     if mem_type == "semantic":
+        item_id=semantic_memory.resolve_id(item_id)
         before = next((x for x in await semantic_memory.list_all() if x.id == item_id), None)
         attachments = list(before.attachments) if before else []
     ok = await _TYPE_MAP[mem_type].delete(item_id)

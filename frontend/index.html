@@ -8,9 +8,10 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;700;800&family=Manrope:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/styles.css?v=tools1">
+  <link rel="stylesheet" href="/static/styles.css?v=memory1">
   <link rel="stylesheet" href="/static/career.css?v=pm54">
   <link rel="stylesheet" href="/static/responsive.css?v=pm55">
+  <link rel="stylesheet" href="/static/memory.css?v=memory1">
   <!-- ThreeUI 官方组件样式（CloudField 3D 背景） -->
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@designcodeio/threeui@1.2.0/lib-dist/style.css" media="print" onload="this.media='all'">
 </head>
@@ -184,6 +185,8 @@
           <div class="chat-actions">
             <button type="button" id="lib-mode-archive" class="sb-btn active" title="个人档案（长期记忆条目）">📚 档案</button>
             <button type="button" id="lib-mode-episodes" class="sb-btn" title="历史对话摘要">🕒 对话摘要</button>
+            <button type="button" id="lib-mode-graph" class="sb-btn">关联图谱</button>
+            <button type="button" id="lib-organize" class="sb-btn">整理建议</button>
             <button type="button" id="lib-add" class="sb-btn primary" title="手动录入一条记忆">＋ 添加记忆</button>
           </div>
         </header>
@@ -291,6 +294,14 @@
                   <p class="modal-foot">型号必须支持图片输入；复用密钥时也需单独填写型号。生成大纲时识别已选截图，成功结果会缓存；不配置时按文件名、图号和说明匹配。</p>
                   <button type="button" id="test_vision" class="sb-btn">测试图片输入</button>
                   <p class="modal-foot">测试会发送一张小型测试图并产生少量 API 用量；图片理解用于选图，生图用于创建新图片。</p>
+                </fieldset>
+                <fieldset>
+                  <legend>自主执行与长期记忆</legend>
+                  <label>最大规划步数<input name="agent_max_steps" type="number" min="1" max="5000" value="200" required></label>
+                  <label>每次继续后的运行时限（秒）<input name="agent_timeout" type="number" min="10" max="86400" value="1800" required></label>
+                  <label class="vision-reuse"><input name="auto_semantic" type="checkbox" checked>由模型主动保存值得记的长期信息</label>
+                  <p class="modal-foot">模型完成任务即停止；上限用于兜底，触发后保留进度供你继续，等待审批不计时。新任务和手动继续使用当前设置。</p>
+                  <p class="modal-foot">自动记忆仅接受用户消息或附件的原文引用，保留来源、置信度和历史；旧记忆整理需先预览并确认。</p>
                 </fieldset>
                 <div class="modal-actions">
                   <button type="submit" class="primary">保存设置</button>
@@ -778,6 +789,6 @@
     }
   }
   </script>
-  <script type="module" src="/static/app.js?v=tools1"></script>
+  <script type="module" src="/static/app.js?v=memory1"></script>
 </body>
 </html>

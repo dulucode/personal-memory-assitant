@@ -8,6 +8,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Any, Literal
 from uuid import uuid4
@@ -19,13 +20,14 @@ from .accounts import track_task
 from .llm.client import llm_client
 from .llm.prompts import CONVERSATION_AGENT_PROMPT
 from .memory import semantic_memory, working_memory, summarizer
-from .memory.schema import Attachment, MAX_ATTACHMENTS, MemoryItem
+from .memory.schema import Attachment, MAX_ATTACHMENTS, MemoryItem,now_ms
 from .resumegen import parse_json
 from .runtime_paths import DATA_DIR
 from .todos import TodoBatch, TodoInput, local_now, todo_store
 from .news_chat import NewsQuery, query_news
+from .config import config
 from .tool_registry import ToolRegistry, ToolSpec, EmptyInput, ReplyInput
-from . import general_tools
+from . import general_tools, agent_safety
 
 
 class AgentInput(BaseModel):
@@ -219,8 +221,14 @@ async def perform(store, task, tool, args):
     store.save(task)
     try:
         result=await execute(task,tool,args)
+        if tool in ('read_attachment','parse_document') and args.get('file_id') and isinstance(result,dict) and result.get('text'):
+            from .memory.knowledge import add_source
+            identity=f'attachment:{args["file_id"]}:{args.get("offset",0)}'
+            name=next((a['filename'] for a in task['input'].get('attachments',[]) if a['file_id']==args['file_id']),args['file_id'])
+            add_source(task,identity,result['text'],kind='attachment',file_id=args['file_id'],filename=name,recorded_at=now_ms())
+            result['memory_source_id']=identity
     except Exception as exc:
-        result={'error':safe_error(exc),'may_have_written':TOOLS.needs_approval(tool),
+        result={'error':safe_error(exc),'may_have_written':TOOLS.get(tool).permission!='read',
                 'guidance':'先检查结果再调整方案；不得盲目重复写入'}
         jobs.event(task,'tool.error',result['error'],reason=tool)
     observation(task,tool,result)
@@ -231,8 +239,11 @@ async def perform(store, task, tool, args):
 
 
 async def remember_message(task, role, text, attachments=None):
-    await working_memory.write(MemoryItem(memory_type='working',storage_tier='short',text=text,
+    saved=await working_memory.write(MemoryItem(memory_type='working',storage_tier='short',text=text,
         attachments=attachments or [],metadata={'role':role,'agent_task_id':task['id']}))
+    if role=='user':
+        from .memory.knowledge import add_source
+        add_source(task,saved.id,text,kind='user_message',recorded_at=saved.created_at)
     # Agent planning/results are conversational context, not verified personal facts.
     await working_memory.evict(working_memory.overflow_count())
     summarizer.skip_current()
@@ -384,6 +395,9 @@ async def execute_existing(task, tool, args):
             task['sources'][item.id]={'id':item.id,'title':str(item.metadata.get('title') or item.text[:40])[:100],
                 'text':item.text[:min(6000,remaining)],'category':item.category if item.category in ('info','project','work','skill','honor') else 'other',
                 'event_time':item.event_time or '',
+                'topic':item.metadata.get('topic',''),'fact_key':item.metadata.get('fact_key',item.metadata.get('key','')),
+                'confidence':item.metadata.get('confidence'),
+                'conflict_pending':any(c.get('status')=='pending' for c in item.metadata.get('conflicts',[])),
                 'attachments':[a.model_dump() for a in getattr(item,'attachments',[])]}
         return list(task['sources'].values())
     if tool=='list_todos':
@@ -524,6 +538,24 @@ async def execute_existing(task, tool, args):
 
 
 async def run(store, identity, approved=None):
+    task=store.get(identity); safety=agent_safety.ensure(task); store.save(task)
+    started=time.monotonic()
+    remaining=max(.001,safety['timeout_seconds']-safety['elapsed_seconds'])
+    try:
+        await asyncio.wait_for(run_loop(store,identity,approved),timeout=remaining)
+    except asyncio.TimeoutError:
+        task=store.get(identity)
+        close_tool_call(task,{'error':'运行时间上限已到，工具可能部分完成，请检查后继续','may_have_written':True})
+        task['pending']=None
+        agent_safety.pause(task,'timeout'); store.save(task)
+    finally:
+        task=store.get(identity)
+        if task:
+            agent_safety.ensure(task)['elapsed_seconds']+=round(time.monotonic()-started,3)
+            store.save(task)
+
+
+async def run_loop(store, identity, approved=None):
     task=store.get(identity)
     try:
         general_tools.workspace(task).mkdir(parents=True,exist_ok=True)
@@ -533,15 +565,21 @@ async def run(store, identity, approved=None):
             if task['status']!='running':
                 return
         while task['status']=='running':
+            safety=agent_safety.ensure(task)
+            if safety['steps']>=safety['max_steps']:
+                agent_safety.pause(task,'steps'); store.save(task); return
             context={'request':task['input']['text'],'current_time':local_now().isoformat(timespec='minutes'),'skill':task.get('skill_info'),
                      'attachments':[{'file_id':a['file_id'],'name':a['filename'],'size':a['size']} for a in task['input']['attachments']],
                      'messages':task['messages'][-12:],
                      'observations':[{'tool':o['tool'],'result':json.loads(model_result(o['result']))} for o in task['observations'][-8:]],
                      'recent_task_results':task.get('recent_task_results',[]),
                      'permission':'approval',
+                     'safety':safety,
+                     'memory_sources':[{k:v for k,v in s.items() if k!='text'} for s in task.get('memory_sources',{}).values()],
+                     'auto_semantic':config.settings.get('memory',{}).get('auto_semantic',True),
                      'tool_environment':{**general_tools.grants(), 'workspace':str(general_tools.workspace(task)),
                                          'discovery':'可调用工具及参数以本轮原生tools清单为准'}}
-            task['calls']+=1; task['phase']='planning'; store.save(task)
+            task['calls']+=1; safety['steps']+=1; task['phase']='planning'; store.save(task)
             try:
                 messages=[{'role':'system','content':CONVERSATION_AGENT_PROMPT},
                           {'role':'user','content':json.dumps(context,ensure_ascii=False)}]
@@ -655,6 +693,10 @@ async def create(payload):
     if value.skill:
         task['skill_info']=skills.snapshot(value.skill,snapshot_dir(task))
     previous=await working_memory.read(top_k=8)
+    from .memory.knowledge import add_source
+    for item in previous:
+        if item.metadata.get('role')=='user':
+            add_source(task,item.id,item.text,kind='user_message',recorded_at=item.created_at)
     recent_ids={item.metadata.get('agent_task_id') for item in previous}
     task['messages']=[{'role':item.metadata.get('role','user'),'content':item.text[:16000]}
                       for item in previous if item.metadata.get('role') in ('user','assistant')]+task['messages']
@@ -679,11 +721,13 @@ def prepare_restore(row):
     row.update(pending=None,draft=None,files=[],script_files=[],skill_info=None,observations=[],reply='',ppt_id=None,recent_task_results=[])
     row.update(model_messages=[],phase='interrupted')
     row.pop('open_tool_call',None)
+    row.pop('safety',None);row.pop('safety_exhausted',None);row.pop('memory_sources',None)
     return row
 
 
 def build_registry():
     from .interview_agent import InterviewInput
+    from .memory.knowledge import RememberInput,remember
     registry = ToolRegistry()
     definitions = [
         ('search_memory','按关键词/语义检索当前账号个人记忆，获取真实经历与素材ID',Query,'read'),
@@ -718,6 +762,7 @@ def build_registry():
         registry.register(ToolSpec(name,description,schema,permission,handler,
             discoverable=name not in ('commit_resume','generate_ppt')))
     general_tools.register(registry)
+    registry.register(ToolSpec('remember_fact','判断用户明确陈述或附件中的事实值得长期记忆后主动保存；必须提供真实来源ID和逐字引文、置信度、理由；同主题自动聚合，冲突保留待确认',RememberInput,'memory',remember))
     return registry
 
 

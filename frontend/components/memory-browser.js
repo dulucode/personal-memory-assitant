@@ -6,6 +6,8 @@
 // 卡片点击 → 详情抽屉；卡片上的编辑按钮 → 录入表单。
 
 import { esc, toast, fmtRel, fmtSize, CATEGORY_META, CATEGORIES, SOURCE_META, fileIcon } from './ui.js';
+import { renderGraph } from './memory-graph.js?v=memory1';
+import { organizeMemories } from './memory-organize.js?v=memory1';
 
 const state = {
   mode: 'archive',       // archive | episodes
@@ -14,7 +16,9 @@ const state = {
   sort: 'created',
   items: [],
   stats: null,
+  focus: '',
 };
+let requestId = 0;
 
 export function initLibrary() {
   document.getElementById('lib-add')?.addEventListener('click', () => {
@@ -23,9 +27,25 @@ export function initLibrary() {
 
   document.getElementById('lib-mode-archive')?.addEventListener('click', () => setMode('archive'));
   document.getElementById('lib-mode-episodes')?.addEventListener('click', () => setMode('episodes'));
+  document.getElementById('lib-mode-graph')?.addEventListener('click', () => { state.focus=''; setMode('graph'); });
+  document.getElementById('lib-organize')?.addEventListener('click', async () => {
+    try {
+      const params=new URLSearchParams({q:state.q, sort:state.sort});
+      if(state.category!=='all')params.set('category',state.category);
+      const r=await fetch('/api/memory/entries?'+params);
+      if(!r.ok)throw new Error('读取记忆失败');
+      organizeMemories(await r.json());
+    } catch(e) { toast(e.message,'err'); }
+  });
+  window.openMemoryGraph=(focus='')=>{
+    state.focus=focus; state.category='all'; state.q='';
+    document.getElementById('lib-search').value=''; renderCats();
+    window.switchView?.('library'); setMode('graph');
+  };
 
   document.getElementById('lib-search')?.addEventListener('input', (e) => {
     state.q = e.target.value.trim();
+    state.focus='';
     loadItems();
   });
   document.getElementById('lib-sort')?.addEventListener('change', (e) => {
@@ -41,7 +61,9 @@ function setMode(mode) {
   state.mode = mode;
   document.getElementById('lib-mode-archive')?.classList.toggle('active', mode === 'archive');
   document.getElementById('lib-mode-episodes')?.classList.toggle('active', mode === 'episodes');
-  document.querySelector('.library-toolbar')?.style.setProperty('display', mode === 'archive' ? '' : 'none');
+  document.getElementById('lib-mode-graph')?.classList.toggle('active', mode === 'graph');
+  document.getElementById('lib-organize').hidden=mode==='episodes';
+  document.querySelector('.library-toolbar')?.style.setProperty('display', mode !== 'episodes' ? '' : 'none');
   loadItems();
 }
 
@@ -64,21 +86,35 @@ export async function refreshStats() {
 }
 
 async function loadItems() {
+  const request=++requestId;
   const body = document.getElementById('lib-body');
   if (!body) return;
   body.innerHTML = '<div class="lib-loading">加载中…</div>';
   try {
+    if(state.mode==='graph') {
+      const p=new URLSearchParams({focus:state.focus,limit:'80'});
+      if(state.category!=='all')p.set('category',state.category);
+      if(state.q)p.set('q',state.q);
+      const r=await fetch('/api/memory/graph?'+p); const graph=await r.json();
+      if(request!==requestId)return;
+      if(!r.ok)throw new Error(graph.detail||'图谱加载失败');
+      renderGraph(body,graph,focus=>{state.focus=focus;loadItems();}); return;
+    }
+    let items;
     if (state.mode === 'episodes') {
-      state.items = await fetch('/api/memory/episodes').then(r => r.json());
+      items = await fetch('/api/memory/episodes').then(r => r.json());
     } else {
       const p = new URLSearchParams();
       if (state.category !== 'all') p.set('category', state.category);
       if (state.q) p.set('q', state.q);
       p.set('sort', state.sort);
-      state.items = await fetch('/api/memory/entries?' + p.toString()).then(r => r.json());
+      items = await fetch('/api/memory/entries?' + p.toString()).then(r => r.json());
     }
+    if(request!==requestId)return;
+    state.items=items;
     renderItems();
   } catch (e) {
+    if(request!==requestId)return;
     console.error('[lib load]', e);
     body.innerHTML = '<div class="lib-loading err">加载失败：' + esc(e.message) + '</div>';
   }
@@ -108,6 +144,7 @@ function renderCats() {
   box.querySelectorAll('.lib-cat').forEach(btn => {
     btn.addEventListener('click', () => {
       state.category = btn.dataset.cat;
+      state.focus='';
       box.querySelectorAll('.lib-cat').forEach(b => b.classList.toggle('active', b === btn));
       loadItems();
     });
@@ -165,6 +202,8 @@ function renderCard(it) {
         <span class="mc-src" title="来源：${src.zh}">${src.icon}</span>
       </header>
       <h3 class="mc-title">${esc(title)}</h3>
+      ${it.metadata?.auto_semantic ? '<span class="memory-origin">自主记忆 · '+(it.metadata.confidence==null?'置信度未标注':Math.round(it.metadata.confidence*100)+'% 来源支持度')+'</span>' : ''}
+      ${it.metadata?.conflicts?.some(c=>c.status==='pending') ? '<span class="memory-conflict">有待核对的说法</span>' : ''}
       <p class="mc-text">${esc(it.text || '')}</p>
       <footer class="mc-foot">
         <div class="mc-meta">

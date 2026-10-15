@@ -41,7 +41,9 @@ def _defaults() -> dict[str, Any]:
             "short_capacity": 20,
             "promotion_threshold": 6,
             "importance_llm_judge": False,
+            "auto_semantic": True,
         },
+        "agent": {"max_steps": 200, "timeout_seconds": 1800},
     }
 
 

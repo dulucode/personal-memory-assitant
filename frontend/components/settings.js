@@ -30,6 +30,8 @@ export function initSettings() {
     catch (err) { toast(err.message, 'err'); return; }
     const fd = new FormData(form);
     const payload = {
+      agent: {max_steps: Number(fd.get('agent_max_steps')), timeout_seconds: Number(fd.get('agent_timeout'))},
+      memory: {auto_semantic: fd.get('auto_semantic') === 'on'},
       llm: {
         base_url: fd.get('llm_base_url'),
         api_key:  fd.get('llm_api_key'),
@@ -203,6 +205,9 @@ async function refresh() {
         : '填入 api_key（留空=保持不变）';
     }
     const v=s.vision || {};
+    f.agent_max_steps.value=s.agent?.max_steps ?? 200;
+    f.agent_timeout.value=s.agent?.timeout_seconds ?? 1800;
+    f.auto_semantic.checked=s.memory?.auto_semantic !== false;
     f.vision_base_url.value=v.base_url || ''; f.vision_model.value=v.model || '';
     f.vision_reuse.checked=!!v.use_llm_credentials; f.vision_api_key.value='';
     f.vision_api_key.placeholder=v.api_key ? `已保存 ${v.api_key} · 留空=保持不变` : '填入 api_key（留空=保持不变）';

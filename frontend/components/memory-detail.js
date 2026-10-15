@@ -6,6 +6,7 @@
 // 底部操作：编辑 / 删除。情景记忆（对话摘要）也用这个抽屉，只读展示。
 
 import { TYPE_META, CATEGORY_META, SOURCE_META, esc, fmtFull, fmtRel, fmtSize, fileIcon, toast } from './ui.js';
+import { provenanceHTML, bindProvenance } from './memory-provenance.js?v=memory1';
 
 let currentItem = null;
 
@@ -51,7 +52,7 @@ function renderDetail(it) {
   const title = it.metadata?.title || (it.text || '').slice(0, 26);
   const src = SOURCE_META[it.metadata?.source];
   const meta = it.metadata || {};
-  const metaRows = Object.entries(meta).filter(([k]) => !['importance_detail', 'title'].includes(k));
+  const metaRows = Object.entries(meta).filter(([k]) => !['importance_detail', 'title','sources','history','conflicts','confidence','worth_reason'].includes(k));
   const imp = Math.round((Number(it.importance) || 0) * 100);
 
   const det = meta.importance_detail || null;
@@ -137,10 +138,11 @@ function renderDetail(it) {
       <div class="drawer-badges">${badges}</div>
     </header>
     <div class="drawer-body">
-      ${titleSec}${contentSec}${timeSec}${attachSec}${tagSec}${meterSec}${kvSec}${lifeSec}
+      ${titleSec}${contentSec}${timeSec}${attachSec}${tagSec}${isArchive?provenanceHTML(it):''}${meterSec}${kvSec}${lifeSec}
     </div>
     <footer class="drawer-foot">
       ${isArchive ? '<button class="d-action" type="button" data-act="edit">✏️ 编辑</button>' : ''}
+      ${isArchive ? '<button class="d-action" type="button" data-act="graph">关联图谱</button>' : ''}
       <button class="d-action danger" type="button" data-act="delete">🗑 删除</button>
     </footer>
   `;
@@ -163,6 +165,8 @@ function renderThumb(a) {
 /* ---------- 交互 ---------- */
 
 function bindActions(drawer, it) {
+  bindProvenance(drawer,it,openDrawer);
+  drawer.querySelector('[data-act="graph"]')?.addEventListener('click',()=>{closeDrawer();window.openMemoryGraph?.(it.id);});
   requestAnimationFrame(() => {
     const bar = drawer.querySelector('.d-meter i');
     if (bar) bar.style.width = `${Math.round((Number(it.importance) || 0) * 100)}%`;

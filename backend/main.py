@@ -21,6 +21,7 @@ from .api.chat import router as chat_router
 from .api.events import router as events_router
 from .api.importer import router as importer_router
 from .api.memory import router as memory_router
+from .api.knowledge import router as knowledge_router
 from .api.ppt import router as ppt_router
 from .api.resume import router as resume_router
 from .api.settings import router as settings_router
@@ -90,6 +91,7 @@ app.include_router(legacy_router, prefix="/api")
 app.include_router(events_router, prefix="/api")
 app.include_router(chat_router, prefix="/api")
 app.include_router(memory_router, prefix="/api")
+app.include_router(knowledge_router,prefix='/api')
 app.include_router(attachments_router, prefix="/api")
 app.include_router(backup_router, prefix="/api")
 app.include_router(aihot_router, prefix="/api")
