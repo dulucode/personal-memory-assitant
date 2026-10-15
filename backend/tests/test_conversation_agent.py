@@ -61,14 +61,14 @@ class ExecutionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(fresh['recent_task_results'],[])
         self.assertEqual(len(fresh['messages']),1)
 
-    async def test_mutation_requires_approval_and_full_executes(self):
+    async def test_mutation_requires_approval_even_with_full_parameter(self):
         row,_=await self.run_outputs(task(),[decision('create_todo',{'title':'验证审批'})])
         self.assertEqual(row['status'],'waiting_approval');self.assertEqual(agent.todo_store.list('all'),[])
         approved=row['pending'];row['status']='running'
         row,_=await self.run_outputs(row,[decision('finish',message='已创建')],approved)
         self.assertEqual(len(agent.todo_store.list('all')),1);self.assertIsNone(row['pending'])
         row,_=await self.run_outputs(task('full'),[decision('create_todo',{'title':'完全访问'}),decision('finish',message='已创建')])
-        self.assertEqual(row['status'],'completed');self.assertEqual(len(agent.todo_store.list('all')),2)
+        self.assertEqual(row['status'],'waiting_approval');self.assertEqual(len(agent.todo_store.list('all')),1)
 
     async def test_explicit_attachment_tools_use_canonical_local_files(self):
         from backend.api.attachments import save_upload
@@ -87,11 +87,16 @@ class ExecutionTests(unittest.IsolatedAsyncioTestCase):
         draft={'personalInfo':{},'projects':[{'projectName':'合成项目'}],'skills':[]}
         with patch('backend.resume_roles.create_plan',AsyncMock(return_value={'id':'synthetic-plan','candidates':[]})):
             row,_=await self.run_outputs(task('full'),[decision('prepare_resume',{'title':'测试工程师','jd':'合成测试岗位要求'})])
+            self.assertEqual(row['pending']['tool'],'prepare_resume')
+            pending=row['pending'];row['status']='running'
+            row,_=await self.run_outputs(row,[],pending)
         self.assertEqual(row['status'],'waiting_approval');rid='r-chat-'+row['id']
         self.assertFalse(resume._resume_file(rid).exists());pending=row['pending'];row['status']='running'
         row['draft']['selection']={'selected_ids':[]}
         with patch('backend.resume_roles.generate_plan',AsyncMock(return_value=draft)):
             row,_=await self.run_outputs(row,[decision('export_resume',{'resume_id':rid}),decision('finish',message='已导出')],pending)
+        self.assertEqual(row['pending']['tool'],'export_resume');pending=row['pending'];row['status']='running'
+        row,_=await self.run_outputs(row,[decision('finish',message='已导出')],pending)
         self.assertEqual(row['status'],'completed');self.assertTrue(resume._resume_file(rid).exists())
         self.assertTrue((agent.artifact_dir(row)/'resume.docx').read_bytes().startswith(b'PK'))
 
@@ -99,6 +104,8 @@ class ExecutionTests(unittest.IsolatedAsyncioTestCase):
         draft={'outline_id':'outline-test','outline':{'scenario':'progress','title':'合成汇报','slides':[{'title':'接口测试'}]}}
         with patch.object(ppt,'make_outline',AsyncMock(return_value=draft)) as outline:
             row,_=await self.run_outputs(task('full'),[decision('prepare_ppt',{'title':'合成汇报'})])
+            pending=row['pending'];row['status']='running'
+            row,_=await self.run_outputs(row,[],pending)
         self.assertEqual(row['status'],'waiting_approval');self.assertEqual(outline.call_args.args[0].scenario,'progress')
         async def generate(request):
             async def child():await asyncio.sleep(.01)

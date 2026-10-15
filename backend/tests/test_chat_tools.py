@@ -98,7 +98,7 @@ class ChatToolsTests(unittest.IsolatedAsyncioTestCase):
         full=task('full');store.save(full)
         with patch.object(agent.llm_client,'chat',AsyncMock(side_effect=[decision('create_todos',{'items':[{'title':'全访问待办'}]}),decision('finish',message='已保存')])) as model:
             await agent.run(store,full['id'])
-        self.assertEqual(store.get(full['id'])['status'],'completed')
+        self.assertEqual(store.get(full['id'])['status'],'waiting_approval')
         context=json.loads(model.call_args.args[0][-1]['content']);self.assertTrue(context['current_time'].endswith('+08:00'))
 
     async def test_batch_approval_invalid_edits_keep_pending_and_no_writes(self):

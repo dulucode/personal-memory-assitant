@@ -11,7 +11,7 @@
 import { esc, fmtHM, fmtSize, toast, fileIcon, CATEGORY_META } from './ui.js';
 import { mdToHtml } from './markdown.js';
 import { MAX_ATTACHED_FILES, chooseAttachmentReplacement, uploadAttachment, uploadProgressHTML } from './file-upload.js?v=pm13';
-import { initConversationAgent } from './conversation-agent.js?v=pm52';
+import { initConversationAgent } from './conversation-agent.js?v=react1';
 
 const SUGGESTIONS = [
   '我获得过哪些荣誉？',

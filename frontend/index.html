@@ -116,8 +116,8 @@
             </div>
           </header>
           <div class="chat-agent-toolbar">
-            <label><input id="chat-agent-mode" type="checkbox" disabled> Agent 模式</label>
-            <label>执行权限<select id="chat-agent-permission" title="完全访问允许工具和技能脚本直接执行；脚本拥有当前系统用户权限，可访问项目外文件和网络。简历和PPT草稿仍需确认。"><option value="approval">需要批准</option><option value="full">完全访问</option></select></label>
+            <label>ReAct 自主规划<input id="chat-agent-mode" type="checkbox" checked disabled hidden></label>
+            <label>写入前确认<select id="chat-agent-permission" hidden><option value="approval">需要批准</option></select></label>
             <span id="chat-skill-selected">未选择 Skill</span><button id="chat-skill-clear" type="button" class="sb-btn">清除技能</button>
             <select id="chat-agent-history" aria-label="对话Agent执行记录"><option value="">选择执行记录</option></select><button id="chat-agent-refresh" class="sb-btn" type="button">检查后台</button>
           </div>
@@ -771,6 +771,6 @@
     }
   }
   </script>
-  <script type="module" src="/static/app.js?v=pm55"></script>
+  <script type="module" src="/static/app.js?v=react1"></script>
 </body>
 </html>

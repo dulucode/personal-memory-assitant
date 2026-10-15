@@ -36,7 +36,8 @@ class AgentInput(BaseModel):
 class Decision(BaseModel):
     tool: Literal['search_memory', 'query_ai_news', 'list_todos', 'create_todo', 'create_todos', 'write_memory', 'prepare_resume',
                   'export_resume', 'prepare_ppt', 'start_job', 'start_interview', 'read_skill_file',
-                  'run_script', 'save_skill', 'request_input', 'finish']
+                  'run_script', 'save_skill', 'request_input', 'finish', 'update_memory', 'delete_memory',
+                  'update_todo', 'complete_todo', 'delete_todo', 'read_attachment', 'list_resumes']
     reason: str = Field(min_length=1, max_length=300)
     arguments: dict[str, Any] = Field(default_factory=dict)
     message: str = Field(default='', max_length=5000)
@@ -44,6 +45,28 @@ class Decision(BaseModel):
 
 class Query(BaseModel):
     query: str = Field(min_length=1, max_length=300)
+
+
+class ItemId(BaseModel):
+    item_id: str = Field(min_length=1, max_length=100)
+
+
+class MemoryEdit(ItemId):
+    text: str = Field(min_length=1, max_length=6000)
+    title: str | None = Field(default=None, max_length=100)
+
+
+class TodoEdit(ItemId):
+    title: str | None = Field(default=None, min_length=1, max_length=180)
+    notes: str | None = Field(default=None, max_length=2000)
+    due_at: str | None = None
+    priority: Literal['normal','high','low'] | None = None
+    repeat: Literal['none','daily','weekly','monthly'] | None = None
+
+
+class AttachmentRead(BaseModel):
+    file_id: str = Field(min_length=8, max_length=32)
+    offset: int = Field(default=0, ge=0)
 
 
 class MemoryWrite(BaseModel):
@@ -94,8 +117,28 @@ class SkillSave(BaseModel):
 
 SCHEMAS = {'search_memory':Query, 'query_ai_news':NewsQuery, 'create_todo':TodoCreate, 'create_todos':TodoBatch, 'write_memory':MemoryWrite,
            'prepare_resume':ResumeInput, 'export_resume':ExportInput, 'prepare_ppt':PptInput,
-           'start_job':jobs.AgentInput, 'read_skill_file':SkillFile, 'run_script':ScriptInput, 'save_skill':SkillSave}
-MUTATIONS = {'create_todo','create_todos','write_memory','run_script','save_skill','start_job','start_interview'}
+           'start_job':jobs.AgentInput, 'read_skill_file':SkillFile, 'run_script':ScriptInput, 'save_skill':SkillSave,
+           'update_memory':MemoryEdit, 'delete_memory':ItemId, 'update_todo':TodoEdit,
+           'complete_todo':ItemId, 'delete_todo':ItemId, 'read_attachment':AttachmentRead}
+READ_ONLY = {'search_memory','query_ai_news','list_todos','list_resumes','read_attachment','read_skill_file'}
+MUTATIONS = (set(Decision.model_fields['tool'].annotation.__args__) - READ_ONLY - {'finish','request_input'}) | {'commit_resume','generate_ppt'}
+
+
+def native_tools():
+    """Use the same validated registry for native model calls and local execution."""
+    from .interview_agent import InterviewInput
+    schemas = {**SCHEMAS, 'start_interview':InterviewInput}
+    tools = []
+    for name in Decision.model_fields['tool'].annotation.__args__:
+        schema = schemas[name].model_json_schema() if name in schemas else {'type':'object','properties':{}}
+        schema.setdefault('properties', {})['action_summary'] = {'type':'string','description':'向用户说明本次行动的简短计划，不包含内部思维过程'}
+        schema['required'] = [*schema.get('required', []), 'action_summary']
+        if name in ('finish','request_input'):
+            schema['properties']['message'] = {'type':'string','minLength':1}
+            schema['required'].append('message')
+        description = '直接回复用户或请求补充' if name in ('finish','request_input') else '只读查询' if name in READ_ONLY else '执行前需要用户确认'
+        tools.append({'type':'function','function':{'name':name,'description':description+'：'+name,'parameters':schema}})
+    return tools
 
 
 def artifact_dir(task):
@@ -112,6 +155,12 @@ def validate_decision(task, decision):
     from .interview_agent import InterviewInput
     schema = InterviewInput if decision.tool == 'start_interview' else SCHEMAS.get(decision.tool)
     args = schema.model_validate(decision.arguments).model_dump() if schema else {}
+    if decision.tool == 'update_todo':
+        args = TodoEdit.model_validate(decision.arguments).model_dump(exclude_unset=True)
+        current = todo_store.get(args['item_id'])
+        if current is None:
+            raise ValueError('待办不存在，请先查询当前待办')
+        TodoInput.model_validate({**current.model_dump(), **args})
     if decision.tool in ('read_skill_file','run_script'):
         if not task['input']['skill']:
             raise ValueError('请通过 / 选择一个技能')
@@ -139,6 +188,63 @@ def observation(task, tool, value):
     task['observations'].append({'tool':tool,'result':value})
     task['observations'] = task['observations'][-20:]
     jobs.event(task,tool,'工具完成：' + tool)
+
+
+def close_tool_call(task, result):
+    call=task.pop('open_tool_call',None)
+    if call:
+        task.setdefault('model_messages',[]).append({'role':'tool','tool_call_id':call['id'],
+            'content':model_result(result)})
+        # Keep complete assistant/tool pairs; older results remain in the task record.
+        task['model_messages']=task['model_messages'][-24:]
+
+
+def model_result(result):
+    text=json.dumps(result,ensure_ascii=False)
+    if len(text)>16000:
+        return json.dumps({'preview':text[:16000],'truncated':True,
+                           'note':'完整结果保存在任务记录；按需缩小查询或分段读取附件'},ensure_ascii=False)
+    return text
+
+
+def safe_error(exc):
+    import httpx
+    from fastapi import HTTPException
+    from .config import config
+    if isinstance(exc,httpx.HTTPStatusError):
+        detail=f'模型服务返回 HTTP {exc.response.status_code}'
+    elif isinstance(exc,httpx.TimeoutException):
+        detail='模型请求超时，可检查网络后继续'
+    elif isinstance(exc,httpx.RequestError):
+        detail='无法连接模型服务，请检查模型设置和网络'
+    elif isinstance(exc,HTTPException):
+        detail=str(exc.detail)[:300]
+    elif isinstance(exc,(ValueError,RuntimeError)):
+        from pydantic import ValidationError
+        detail='参数不符合工具 schema，请检查字段和类型' if isinstance(exc,ValidationError) else str(exc)[:300]
+    else:
+        detail='工具执行异常，请检查当前资源或更换方案；写入可能部分完成，应先查询确认，避免重复操作'
+    for cfg in (config.get_llm_cfg(),config.get_embed_cfg(),config.get_image_gen_cfg(),config.get_vision_cfg()):
+        if cfg.get('api_key'):
+            detail=detail.replace(cfg['api_key'],'[已隐藏密钥]')
+    return detail
+
+
+async def perform(store, task, tool, args):
+    """Every actual result, including errors, returns to the planner as observation."""
+    task['phase']='acting'
+    store.save(task)
+    try:
+        result=await execute(task,tool,args)
+    except Exception as exc:
+        result={'error':safe_error(exc),'may_have_written':tool in MUTATIONS,
+                'guidance':'先检查结果再调整方案；不得盲目重复写入'}
+        jobs.event(task,'tool.error',result['error'],reason=tool)
+    observation(task,tool,result)
+    close_tool_call(task,result)
+    task['phase']='observing' if task['status']=='running' else task['status']
+    store.save(task)
+    return result
 
 
 async def remember_message(task, role, text, attachments=None):
@@ -246,6 +352,38 @@ async def run_script(task, args):
 
 async def execute(task, tool, args):
     from .api import resume, ppt
+    if tool == 'list_resumes':
+        # Unlike the page endpoint this must not auto-create an empty resume.
+        return [{'id':p.stem,'name':str(resume._read_resume_file(p).get('name') or '未命名简历')}
+                for p in sorted(resume._resumes_dir().glob('*.json'))]
+    if tool in ('update_memory','delete_memory'):
+        from .api import memory
+        if tool == 'delete_memory':
+            return await memory.delete_item('semantic','long',args['item_id'])
+        return await memory.update_entry(args['item_id'],memory.EntryPatch(text=args['text'],title=args['title']))
+    if tool in ('update_todo','complete_todo','delete_todo'):
+        from .api import todos
+        if tool == 'delete_todo':
+            return await todos.delete_todo(args['item_id'])
+        if tool == 'complete_todo':
+            return todos.complete_todo(args['item_id'])
+        from .todos import TodoPatch
+        return await todos.update_todo(args['item_id'],TodoPatch.model_validate(args))
+    if tool == 'read_attachment':
+        from .api.attachments import find_file
+        from .api.importer import _extract_text_bytes
+        file = find_file(args['file_id'])
+        if file is None:
+            raise ValueError('当前账号中没有这个附件')
+        if file.stat().st_size > 20*1024*1024:
+            raise ValueError('附件超过文本解析大小，请使用 PPT 素材上传流程')
+        text = await asyncio.to_thread(lambda: _extract_text_bytes(file.name, file.read_bytes()))
+        if not text.strip():
+            raise ValueError('该附件没有可抽取文字，请补充文字说明或到相应页面处理')
+        offset=args['offset']
+        return {'file_id':args['file_id'],'text':text[offset:offset+12000],
+                'next_offset':offset+12000 if offset+12000<len(text) else None,
+                'download':f'/api/attachments/{args["file_id"]}'}
     if tool=='query_ai_news':
         return await query_news(NewsQuery.model_validate(args))
     if tool=='search_memory':
@@ -402,34 +540,40 @@ async def run(store, identity, approved=None):
     task=store.get(identity)
     try:
         if approved:
-            result=await execute(task,approved['tool'],approved['arguments'])
-            observation(task,approved['tool'],result)
             task['pending']=None
-            store.save(task)
-        for _ in range(12):
-            if task['calls']>=100:
-                task.update(status='paused',error='达到本任务规划上限，请整理结果后创建新任务')
-                store.save(task); return
-            from .interview_agent import InterviewInput
-            schemas={name:cls.model_json_schema() for name,cls in SCHEMAS.items()}
-            schemas['start_interview']=InterviewInput.model_json_schema()
+            await perform(store,task,approved['tool'],approved['arguments'])
+            if task['status']!='running':
+                return
+        while task['status']=='running':
             context={'request':task['input']['text'],'current_time':local_now().isoformat(timespec='minutes'),'skill':task.get('skill_info'),
-                     'attachments':[{'name':a['filename'],'size':a['size']} for a in task['input']['attachments']],
-                     'tool_schemas':schemas,'messages':task['messages'][-12:],
-                     'observations':task['observations'][-8:], 'schema':Decision.model_json_schema(),
+                     'attachments':[{'file_id':a['file_id'],'name':a['filename'],'size':a['size']} for a in task['input']['attachments']],
+                     'messages':task['messages'][-12:],
+                     'observations':[{'tool':o['tool'],'result':json.loads(model_result(o['result']))} for o in task['observations'][-8:]],
                      'recent_task_results':task.get('recent_task_results',[]),
-                     'permission':task['input']['permission']}
-            task['calls']+=1; store.save(task)
+                     'permission':'approval'}
+            task['calls']+=1; task['phase']='planning'; store.save(task)
             try:
-                output=await llm_client.chat([{'role':'system','content':CONVERSATION_AGENT_PROMPT},
-                            {'role':'user','content':json.dumps(context,ensure_ascii=False)}],temperature=.1,max_tokens=4500)
-                decision=Decision.model_validate(parse_json(output))
+                messages=[{'role':'system','content':CONVERSATION_AGENT_PROMPT},
+                          {'role':'user','content':json.dumps(context,ensure_ascii=False)}]
+                messages+=task.get('model_messages',[])
+                output=await llm_client.chat(messages,temperature=.1,max_tokens=4500,tools=native_tools())
+                raw=parse_json(output)
+                if not isinstance(raw,dict):
+                    raise ValueError('工具决策必须是 JSON 对象')
+                call=raw.pop('native_call',None)
+                if call:
+                    task.setdefault('model_messages',[]).append({'role':'assistant','content':None,'tool_calls':[call]})
+                    task['open_tool_call']=call
+                decision=Decision.model_validate(raw)
+                jobs.event(task,'plan',decision.reason)
                 if decision.tool in ('finish','request_input'):
                     if not decision.message.strip():
                         raise ValueError('请提供回复或问题')
                     task['reply']=decision.message
                     task['status']='completed' if decision.tool=='finish' else 'waiting_input'
                     task['question']=decision.message if decision.tool=='request_input' else ''
+                    close_tool_call(task,{'message':decision.message})
+                    task['phase']='completed' if decision.tool=='finish' else 'waiting_input'
                     task['messages'].append({'role':'assistant','content':decision.message})
                     await remember_message(task,'assistant',decision.message)
                     jobs.event(task,decision.tool,decision.message)
@@ -437,12 +581,22 @@ async def run(store, identity, approved=None):
                     args=validate_decision(task,decision)
                     jobs.event(task,'tool.start',f'准备调用 {decision.tool}',reason=decision.reason,arguments=args)
                     pending={'tool':decision.tool,'arguments':args,'reason':decision.reason}
-                    if decision.tool in MUTATIONS and task['input']['permission']=='approval':
+                    if 'item_id' in args:
+                        if decision.tool in ('update_memory','delete_memory'):
+                            target=next((m for m in await semantic_memory.list_all() if m.id==args['item_id']),None)
+                            if target is None:
+                                raise ValueError('记忆条目不存在，请重新查询')
+                            pending['target']={'text':target.text,'title':target.metadata.get('title','')}
+                        else:
+                            target=todo_store.get(args['item_id'])
+                            if target is None:
+                                raise ValueError('待办不存在，请重新查询')
+                            pending['target']=target.model_dump()
+                    if decision.tool in MUTATIONS:
+                        task['phase']='waiting_approval'
                         task.update(status='waiting_approval',pending=pending)
                     else:
-                        store.save(task)
-                        result=await execute(task,decision.tool,args)
-                        observation(task,decision.tool,result)
+                        await perform(store,task,decision.tool,args)
                 task['consecutive_errors']=0
             except (ValueError,TypeError) as exc:
                 task['consecutive_errors']+=1
@@ -452,13 +606,12 @@ async def run(store, identity, approved=None):
                 from pydantic import ValidationError
                 issue='参数不符合工具 schema，请检查必填字段、取值和类型' if isinstance(exc,ValidationError) else str(exc)[:300]
                 observation(task,'validation',{'error':issue})
+                close_tool_call(task,{'error':issue})
                 if task['consecutive_errors']>=3:
-                    raise RuntimeError('连续三次输出无效') from None
+                    raise RuntimeError('当前模型连续返回无效工具决策，请检查设置中的模型工具调用能力后继续') from None
             store.save(task)
             if task['status']!='running':
                 return
-        task.update(status='paused',error='本轮达到12次规划，可检查记录后继续')
-        store.save(task)
     except asyncio.CancelledError:
         current=store.get(identity)
         if current and current['status']=='running':
@@ -466,19 +619,8 @@ async def run(store, identity, approved=None):
             store.save(current)
         raise
     except Exception as exc:
-        import httpx
-        detail='模型或工具执行未完成，请检查记录和设置后继续'
-        if isinstance(exc,httpx.HTTPStatusError):
-            detail=f'模型服务返回 HTTP {exc.response.status_code}'
-        elif isinstance(exc,httpx.TimeoutException):
-            detail='模型请求超时，可稍后继续'
-        elif isinstance(exc,httpx.RequestError):
-            detail='无法连接模型服务，请检查模型设置和网络'
-        elif isinstance(exc,ValueError):
-            detail=str(exc)[:300]
-            from .config import config
-            for cfg in (config.get_llm_cfg(),config.get_embed_cfg(),config.get_image_gen_cfg(),config.get_vision_cfg()):
-                if cfg.get('api_key'):detail=detail.replace(cfg['api_key'],'[已隐藏密钥]')
+        detail=safe_error(exc)
+        close_tool_call(task,{'error':detail})
         task.update(status='failed',error=detail)
         jobs.event(task,'error',detail)
         store.save(task)
@@ -489,6 +631,7 @@ async def run(store, identity, approved=None):
 def launch(store,task,approved=None):
     if any(key[0]==str(store.path.resolve()) for key in jobs.ACTIVE):
         raise ValueError('当前账号已有 Agent 正在运行')
+    task['input']['permission']='approval'
     task.update(status='running',error='',consecutive_errors=0)
     jobs.event(task,'checkpoint','开始执行' if not task['events'] else '从检查点继续')
     store.save(task)
@@ -500,6 +643,7 @@ def launch(store,task,approved=None):
 async def create(payload):
     from .api.attachments import canonicalize_attachments
     value=AgentInput.model_validate(payload)
+    value.permission='approval'
     if not value.text.strip():
         raise ValueError('请输入任务')
     value.attachments=canonicalize_attachments(value.attachments)
@@ -536,4 +680,6 @@ def prepare_restore(row):
         raise ValueError('对话历史无效')
     row['input']['permission']='approval'
     row.update(pending=None,draft=None,files=[],script_files=[],skill_info=None,observations=[],reply='',ppt_id=None,recent_task_results=[])
+    row.update(model_messages=[],phase='interrupted')
+    row.pop('open_tool_call',None)
     return row

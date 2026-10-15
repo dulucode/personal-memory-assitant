@@ -1,5 +1,7 @@
 # HANDOFF.md · 个人记忆助手 · Agent 交接文档
 
+> 2026-10-15 主对话 ReAct 更新：默认自动规划，使用设置中模型的原生 tools/function calling；完整 assistant/tool 消息按调用ID配对，审批检查点后继续。查询自动执行，所有写操作含生成/导出统一批准，full不再绕过；原12次/100次限制已移除，不增加整体超时或主对话取消按钮。新增记忆/待办修改删除、待办完成、附件分段读取和简历查询。工具失败作为观察返回模型，重试写入再次确认。能力 version4/strategy=react，前端缓存react1。见 docs/CONVERSATION_AGENT.md、backend/tests/test_react_loop.py。安装包未更新。
+
 > 当前交接最新入口：§65「Windows安装包1.0.14」（2026-10-13），已纳入最新Agent、求职和布局；§64为生图先行Skill，§61–62为前端实现，静态pm55。本轮生成安装器，未替用户安装升级或停止真实服务。
 
 > **本文档是后续 AI agent 的第一读物**。任何二次开发 / 完善 / 排障前，先通读本文。

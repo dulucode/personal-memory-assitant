@@ -38,8 +38,9 @@ def launch(store,task,approved=None):
 
 @router.get('/capabilities')
 async def capabilities():
-    return {'version':3,'role_selection':True,'skills':True,'directory':str(skills.root()),'tools':list(agent.Decision.model_fields['tool'].annotation.__args__),
-            'permissions':['approval','full'],'content_confirmation':True}
+    return {'version':4,'strategy':'react','native_tools':True,'automatic':True,'role_selection':True,'skills':True,
+            'directory':str(skills.root()),'tools':list(agent.Decision.model_fields['tool'].annotation.__args__),
+            'permissions':['approval'],'content_confirmation':True,'step_limit':None,'execution_timeout':None}
 
 
 @router.post('/tasks',status_code=202)
@@ -79,6 +80,7 @@ async def approve(identity:str,payload:ApprovalInput):
     if not payload.approve:
         jobs.event(task,'approval','用户拒绝本次操作，未执行')
         task['observations'].append({'tool':task['pending']['tool'],'result':{'rejected':True}})
+        agent.close_tool_call(task,{'rejected':True,'message':'用户拒绝，禁止执行本次操作'})
         task.update(status='paused',pending=None,error='操作已拒绝，可补充要求后继续')
         store.save(task); return task
     pending=task['pending']
@@ -135,8 +137,6 @@ async def continue_task(identity:str,payload:ContinueInput):
     store,task=get_task(identity)
     if task['status'] not in ('waiting_input','failed','paused','interrupted'):
         raise HTTPException(409,'当前任务无法继续')
-    if task['calls']>=100:
-        raise HTTPException(409,'本任务达到规划上限，请创建新任务')
     if any(key[0]==str(store.path.resolve()) for key in jobs.ACTIVE):
         raise HTTPException(409,'当前账号已有 Agent 正在执行')
     if task['status']=='waiting_input' and not payload.answer.strip():

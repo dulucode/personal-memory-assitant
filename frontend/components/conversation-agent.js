@@ -5,9 +5,13 @@ import { mdToHtml } from './markdown.js';
 const $=id=>document.getElementById(id);
 const states={running:'正在执行',waiting_approval:'等待确认',waiting_input:'需要补充',completed:'已完成',failed:'执行失败',paused:'已暂停',interrupted:'运行中断',cancelled:'已取消'};
 const labels={search_memory:'检索记忆',query_ai_news:'查询AI热点',list_todos:'查询待办',create_todo:'创建待办',create_todos:'创建通知待办',write_memory:'保存记忆',prepare_resume:'准备简历草稿',commit_resume:'保存简历',export_resume:'导出简历',prepare_ppt:'准备PPT大纲',generate_ppt:'生成PPT',start_job:'求职准备',start_interview:'模拟面试',read_skill_file:'读取技能资料',run_script:'执行技能脚本',save_skill:'保存新技能'};
+Object.assign(labels,{update_memory:'修改记忆',delete_memory:'删除记忆',update_todo:'修改待办',complete_todo:'完成待办',delete_todo:'删除待办',read_attachment:'读取附件',list_resumes:'查询简历'});
+const phases={planning:'规划下一步',acting:'执行工具',observing:'观察结果',waiting_approval:'等待确认',waiting_input:'等待补充',completed:'已完成'};
 let selected=null,timer=null,ready=false,skill='',skills=[],sequence=0,busy=false,renderedStatus='';
 let canEditTodos=false,pendingTodo=null;
-const upgrade='当前后台尚未加载对话 Agent 和 Skill 功能，请重启后台后刷新；普通对话仍可使用。';
+const liveTasks=new Set(),replies=new Set();
+let appendReply=null;
+const upgrade='当前后台尚未加载 ReAct 功能，请重启后台并刷新，再检查设置中的模型是否支持工具调用。';
 
 async function api(path,body){
  const r=await fetch('/api/conversation-agent'+path,body===undefined?{}:{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});
@@ -56,22 +60,22 @@ function render(task){
  pendingTodo=pending&&canEditTodos&&['create_todo','create_todos'].includes(pending.tool)?{id:task.id,tool:pending.tool,args:JSON.parse(JSON.stringify(pending.arguments))}:null;
  const resumable=['waiting_input','failed','paused','interrupted'].includes(task.status);
  box.hidden=false;
- box.innerHTML=`<div class="agent-section-heading"><strong>对话 Agent · ${esc(states[task.status]||task.status)}</strong><a class="sb-btn" href="/api/conversation-agent/tasks/${encodeURIComponent(task.id)}/download" download>下载执行记录</a></div>
+ box.innerHTML=`<div class="agent-section-heading"><strong>ReAct 助手 · ${esc(states[task.status]||task.status)}</strong><a class="sb-btn" href="/api/conversation-agent/tasks/${encodeURIComponent(task.id)}/download" download>下载执行记录</a></div>
+ <section class="agent-notice" aria-label="当前执行进度"><strong>${esc(phases[task.phase]||states[task.status])} · 第 ${Number(task.calls||0)} 轮</strong><p>${esc([...task.events].reverse().find(e=>e.tool==='plan')?.message||'根据你的要求选择下一步行动')}</p>${task.observations.length?`<p>最近观察：${esc(labels[task.observations.at(-1).tool]||task.observations.at(-1).tool)} · ${task.observations.at(-1).result?.error?esc(task.observations.at(-1).result.error):'已取得结果'}</p>`:''}</section>
  <p class="agent-caption">${esc(task.input.text)}${task.input.skill?` · Skill：${esc(task.input.skill)}`:''} · ${task.input.permission==='full'?'完全访问':'需要批准'}</p>
  ${task.error?`<p class="agent-notice">${esc(task.error)}</p>`:''}
- ${task.reply?`<div class="agent-reply">${mdToHtml(task.reply)}</div>`:''}
+ ${task.reply&&!replies.has(task.id)?`<div class="agent-reply">${mdToHtml(task.reply)}</div>`:''}
  ${task.observations.filter(o=>o.tool==='query_ai_news'&&o.result?.items).map(o=>newsPreview(o.result)).join('')}
  ${task.observations.filter(o=>o.tool==='create_todos'&&o.result?.todo_ids).map(o=>`<section class="agent-notice"><strong>已创建 ${o.result.todo_ids.length} 项待办</strong>${todoPreview(o.result)}${links(o.result)}</section>`).join('')}
  ${task.observations.filter(o=>o.tool==='commit_resume'&&o.result?.resume_id).map(o=>`<section class="agent-notice"><p>独立岗位版本已保存到当前账号的 AI 简历，可继续调整板块与内容。</p>${links(o.result)}</section>`).join('')}
  ${task.tool_progress?`<p class="agent-notice">${esc(task.tool_progress.message)} · ${Number(task.tool_progress.pct||0)}%</p>`:''}
- ${pending?`<section class="agent-answer"><h3>确认${esc(labels[pending.tool]||pending.tool)}</h3><p>${esc(pending.reason)}</p>${['create_todo','create_todos'].includes(pending.tool)?`<p>核对下面的待办；没有具体日期的阶段要求保留在详细要求中。</p>${pending.arguments.attach_current_files?`<p>本次附件将关联到这些待办：${esc(task.input.attachments?.map(a=>a.filename).join('、')||'未附文件')}</p>`:''}${todoPreview(pending.arguments,canEditTodos)}`:`<pre>${esc(JSON.stringify(pending.arguments,null,2))}</pre>`}
+ ${pending?`<section class="agent-answer"><h3>确认${esc(labels[pending.tool]||pending.tool)}</h3><p>${esc(pending.reason)}</p>${pending.target?`<p>当前内容：${esc(pending.target.title||pending.target.text||'')}</p>`:''}${['create_todo','create_todos'].includes(pending.tool)?`<p>核对下面的待办；没有具体日期的阶段要求保留在详细要求中。</p>${pending.arguments.attach_current_files?`<p>本次附件将关联到这些待办：${esc(task.input.attachments?.map(a=>a.filename).join('、')||'未附文件')}</p>`:''}${todoPreview(pending.arguments,canEditTodos)}`:`<pre>${esc(JSON.stringify(pending.arguments,null,2))}</pre>`}
  ${pending.tool==='run_script'?`<p>脚本使用当前系统用户权限，可联网、安装依赖及访问项目之外的文件；此确认只针对本次脚本和参数。</p><p>任务技能版本：${esc(task.skill_info?.revision?.slice(0,12)||'')} <a class="sb-btn" href="/api/conversation-agent/tasks/${encodeURIComponent(task.id)}/skill-file?path=${encodeURIComponent(pending.arguments.path)}" download>查看本次脚本</a></p>`:''}
  ${task.draft?`${draftPreview(task.draft)}${task.draft.kind==='resume_selection'?'':`<details class="agent-sources"><summary>展开编辑草稿</summary><label>${task.draft.kind==='ppt'?'编辑大纲':'编辑简历草稿'}<textarea id="chat-agent-draft" rows="10">${esc(JSON.stringify(task.draft.kind==='ppt'?{outline:task.draft.outline}:{state:task.draft.state},null,2))}</textarea></label></details>`}`:''}
  <div class="agent-actions"><button class="sb-btn primary" data-agent-action="approve">确认并执行</button><button class="sb-btn" data-agent-action="reject">拒绝本次操作</button></div></section>`:''}
  ${resumable?`<form id="chat-agent-answer"><label>${task.question?esc(task.question):'补充要求或检查记录后继续'}<textarea name="answer" rows="3" maxlength="16000" ${task.status==='waiting_input'?'required':''}></textarea></label><button class="sb-btn" type="submit">继续任务</button></form>`:''}
- <div class="agent-actions">${!['completed','cancelled'].includes(task.status)?'<button class="sb-btn" data-agent-action="cancel">取消任务</button>':''}</div>
  ${task.observations.map(o=>`<details class="agent-point"><summary>${esc(labels[o.tool]||o.tool)} · 查看结果</summary><pre>${esc(JSON.stringify(o.result,null,2))}</pre><div class="agent-actions">${links(o.result)}</div></details>`).join('')}
- <details class="agent-events"><summary>规划与执行记录</summary><ol>${task.events.slice(-20).map(e=>`<li><div>${esc(e.message)}${e.reason?`<small>${esc(e.reason)}</small>`:''}</div></li>`).join('')}</ol></details>`;
+ <details class="agent-events"><summary>规划 → 执行 → 观察</summary><ol>${task.events.slice(-20).map(e=>`<li><div>${esc(e.message)}${e.reason?`<small>${esc(e.reason)}</small>`:''}</div></li>`).join('')}</ol></details>`;
  box.querySelectorAll('button').forEach(b=>b.disabled=busy);
  $('chat-agent-answer')?.addEventListener('submit',e=>{e.preventDefault();action('continue',Object.fromEntries(new FormData(e.currentTarget)));});
 }
@@ -87,6 +91,11 @@ async function detail(force=false){
  clearTimeout(timer);if(!selected)return;
  const id=selected,ticket=++sequence,task=await api('/tasks/'+encodeURIComponent(id));
  if(id!==selected||ticket!==sequence)return;
+ if(task.status==='completed'&&task.reply&&liveTasks.has(id)&&!replies.has(id)){
+  replies.add(id);appendReply?.('assistant',task.reply);
+  window.dispatchEvent(new Event('todo-changed'));
+  window.dispatchEvent(new CustomEvent('memory-consolidated',{detail:{}}));
+ }
  if(force||task.status!==renderedStatus||!$('chat-agent-answer')&&!$('chat-agent-draft')&&!$('chat-agent-task').querySelector('.agent-answer [data-todo-field], [data-role-review]')||task.status==='running')render(task);
  if(task.status==='running')timer=setTimeout(()=>detail().catch(e=>toast(e.message,'err')),1400);else await history();
 }
@@ -112,6 +121,7 @@ async function action(name,payload={}){
   }
   await api(`/tasks/${encodeURIComponent(selected)}/${name}`,payload);await detail(true);
   window.dispatchEvent(new Event('todo-changed'));
+  window.dispatchEvent(new CustomEvent('memory-consolidated',{detail:{}}));
  }catch(e){toast(e instanceof SyntaxError?'草稿JSON格式无效，请检查后再确认':e.message,'err');}
  finally{busy=false;$('chat-agent-task').querySelectorAll('button').forEach(b=>b.disabled=false);}
 }
@@ -131,11 +141,12 @@ function picker(input){
 }
 
 export function initConversationAgent({input,button,appendMsg}){
+ appendReply=appendMsg;
  const toggle=$('chat-agent-mode');
- const hint=()=>{$('chat-mode-hint').textContent=ready&&toggle.checked?'从对话调用工具、执行本地 Skill':'说出的事会自动存入记忆库';};
+ const hint=()=>{$('chat-mode-hint').textContent=ready?'自主规划 · 执行工具 · 观察结果 · 写入前确认':'正在检查 ReAct 后台能力';};
  toggle.addEventListener('change',hint);
  async function initialize(){
-  try{const previous=canEditTodos;const capabilities=await api('/capabilities');canEditTodos=Boolean(capabilities.version>=2&&capabilities.tools?.includes('create_todos'));$('chat-tools-upgrade').hidden=canEditTodos&&capabilities.tools?.includes('query_ai_news');ready=true;toggle.disabled=false;toggle.checked=true;$('chat-agent-unavailable').hidden=true;await loadSkills();const tasks=await history();if(!selected&&tasks.length)selected=tasks[0].id;await detail(previous!==canEditTodos);}
+  try{const previous=canEditTodos;const capabilities=await api('/capabilities');if(capabilities.strategy!=='react')throw new Error(upgrade);canEditTodos=Boolean(capabilities.version>=2&&capabilities.tools?.includes('create_todos'));$('chat-tools-upgrade').hidden=canEditTodos&&capabilities.tools?.includes('query_ai_news');ready=true;toggle.disabled=true;toggle.checked=true;$('chat-agent-unavailable').hidden=true;await loadSkills();const tasks=await history();if(!selected&&tasks.length)selected=tasks[0].id;await detail(previous!==canEditTodos);}
   catch(e){ready=false;toggle.checked=false;toggle.disabled=true;$('chat-agent-unavailable').hidden=false;$('chat-agent-unavailable').textContent=upgrade;}
   hint();
  }
@@ -165,18 +176,26 @@ export function initConversationAgent({input,button,appendMsg}){
   const b=e.target.closest('[data-agent-action]');if(b)action(b.dataset.agentAction);
  });
  return {
-  enabled:()=>ready&&toggle.checked,
+  enabled:()=>true,
   async reset(){
-   if(ready){const rows=await api('/tasks');if(rows.tasks.some(t=>t.status==='running')){toast('Agent仍在执行，请等待完成或取消后再开始新对话','warn');return false;}}
+   if(ready){const rows=await api('/tasks');if(rows.tasks.some(t=>t.status==='running')){toast('助手仍在执行，请等待完成后再开始新对话','warn');return false;}}
    clearTimeout(timer);sequence++;selected=null;skill='';$('chat-agent-task').hidden=true;$('chat-agent-history').value='';$('chat-skill-picker').hidden=true;$('chat-skill-selected').textContent='未选择 Skill';return true;
   },
   async send(text,attachments){
    if(busy)return false;
+   if(!ready){toast('ReAct 后台尚未就绪，请点击「检查后台」；模型需在设置中支持工具调用','warn');return false;}
    busy=true;button.disabled=input.disabled=true;
    appendMsg('user',text,false,attachments);
    try{
-    const task=await api('/tasks',{text,attachments,skill,permission:$('chat-agent-permission').value});
-    selected=task.id;await detail(true);await history();return true;
+    const current=selected?await api('/tasks/'+encodeURIComponent(selected)):null;
+    let task;
+    if(current&&['waiting_input','failed','paused','interrupted'].includes(current.status)&&!attachments.length){
+     task=await api(`/tasks/${encodeURIComponent(selected)}/continue`,{answer:text});
+    }else{
+     if(current&&['running','waiting_approval'].includes(current.status))throw new Error(current.status==='waiting_approval'?'请先确认或拒绝当前操作':'当前任务仍在执行');
+     task=await api('/tasks',{text,attachments,skill,permission:'approval'});
+    }
+    liveTasks.add(task.id);selected=task.id;await detail(true);await history();return true;
    }catch(e){appendMsg('assistant','任务未能启动：'+e.message);return false;}
    finally{busy=false;button.disabled=input.disabled=false;$('chat-agent-task').querySelectorAll('button').forEach(b=>b.disabled=false);}
   },

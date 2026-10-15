@@ -1,5 +1,7 @@
 # CLAUDE.md · 个人记忆助手
 
+> 2026-10-15 源码主对话升级为默认 ReAct：原生工具调用、观察后持续规划、写入统一确认、无轮次上限，后台能力 version4。细节及测试见 docs/CONVERSATION_AGENT.md 和 backend/tests/test_react_loop.py；旧版文档中的 full/12次/100次限制不适用于当前主对话。本次未重新打包安装器。
+
 > 给在这个项目里协作的 AI 用的项目说明。
 > **完整交接文档在 [HANDOFF.md](./HANDOFF.md)**（渊源取舍 / 代码级导览 / API 清单 / 数据格式 / 踩坑记录 / 验证约定 / 路线图）。二次开发前先读它，本文件只是速查简版，两者冲突以 HANDOFF.md 为准。
 

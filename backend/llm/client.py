@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import logging
+import json
 import re
 
 import httpx
@@ -49,6 +50,7 @@ class OpenAICompatClient:
         *,
         temperature: float = 0.3,
         max_tokens: int = 512,
+        tools: list[dict] | None = None,
     ) -> str:
         """调用 /v1/chat/completions。"""
         s = self._llm_cfg()
@@ -69,9 +71,29 @@ class OpenAICompatClient:
             "temperature": temperature,
             "max_tokens": max_tokens,
         }
+        if tools is not None:
+            body.update(tools=tools, tool_choice='required', parallel_tool_calls=False)
         r = await post_model_json(url, headers=headers, json=body, timeout=90)
+        if tools is not None and r.status_code in (400, 404, 422):
+            raise RuntimeError('当前模型或接口拒绝工具调用请求，请在设置中选择支持 tools / function calling 的模型并检查接口地址')
         r.raise_for_status()
         data = r.json()
+        if tools is not None:
+            message = data['choices'][0]['message']
+            calls = message.get('tool_calls') or []
+            if len(calls) != 1:
+                raise RuntimeError('当前模型未返回单个有效工具调用，无法执行 ReAct；请在设置中检查模型的工具调用能力')
+            call = calls[0]
+            try:
+                arguments = json.loads(call['function']['arguments'])
+                reason = arguments.pop('action_summary', '')
+                if not call.get('id') or not isinstance(arguments, dict):
+                    raise ValueError('invalid tool call')
+            except (KeyError, TypeError, ValueError, AttributeError):
+                raise ValueError('模型工具参数不是有效 JSON 对象，请重新选择工具并修正参数') from None
+            return json.dumps({'tool':call['function']['name'], 'reason':reason or '执行所选工具',
+                'message':arguments.pop('message', '') if call['function']['name'] in ('finish','request_input') else '',
+                'arguments':arguments, 'native_call':call}, ensure_ascii=False)
         return _strip_think(data["choices"][0]["message"]["content"])
 
     async def embed(self, text: str) -> tuple[list[float] | None, int]:
