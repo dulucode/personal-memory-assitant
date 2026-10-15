@@ -2,6 +2,18 @@
 
 仓库：[123dulu123/personal-memory-assitant](https://github.com/123dulu123/personal-memory-assitant)。2026-10-10用户明确授权上传；通过已认证的GitHub API检查，`private=true`、`visibility=private`，账号具有推送权限，目标仓库初始为空，默认分支为`main`。
 
+## 2026-10-16 当前同步交接
+
+用户本次明确要求更新交接并将当前项目提交到上述仓库。工作目录为 `D:\codex work\personal-memory-assitant`，开发分支为 `main`，当前只配置 `origin`；历史 `backup` 远端已不在当前配置中。同步前 fetch 确认远端无新增提交，将三项本地功能提交及本轮文档提交一并同步到 `origin/main`：
+
+- `01b1a8d`：主对话自动 ReAct、原生工具调用及审批检查点。
+- `4d2a6b7`：统一工具注册接口与通用工具。
+- `dea99de`：动态执行预算、来源校验的自动语义记忆、合并与图谱。
+
+最新实现及验证范围见 [HANDOFF.md §66](../HANDOFF.md#66-react统一工具与记忆演进交接2026-10-16) 和 [记忆演进说明](MEMORY_EVOLUTION.md)。此前全量测试428项，426通过/2项Windows权限跳过，最新记忆专项22项通过；本轮仅更新文档和同步源码，不把历史测试记为重新执行。源码应用版本仍为1.0.14，但本机2026-10-13生成的安装包未包含上述三项功能；安装包需另行重新构建。
+
+每次同步后用 `git ls-remote origin refs/heads/main` 与本地 `git rev-parse HEAD` 核对，并确认工作区干净、分支无领先/落后。开头的仓库可见性是2026-10-10的历史核验，不代表本轮重新检查了GitHub设置。
+
 ## 上传范围
 
 上传完整的当前受版本管理项目：`backend/`全部业务代码和测试、`frontend/`主界面与素材、`resume-app/`Vue/TypeScript源码和锁文件、`backend/pptgen/assets/`Node渲染源码及锁文件、`packaging/`构建/图标/校验脚本、项目说明及`docs/`交接资料。宣传片的已跟踪源码与设计素材也保留；忽略规则中的媒体成品不上传。
@@ -29,9 +41,15 @@ git diff --check
 git add <本次修改的源码或文档路径>
 git diff --cached --stat
 git commit -m "描述本次修改"
+git fetch origin main
+git log --left-right --oneline HEAD...origin/main
 git push origin main
-git push backup main
+git rev-parse HEAD
+git ls-remote origin refs/heads/main
+git status --short --branch
 ```
+
+推送前若发现远端有新提交，先审查并安全整合，不强制覆盖。历史 `backup` 仅在重新配置且核对目标后按实际授权使用，不是当前提交的必需步骤。
 
 原开发分支`master`仅用于本地历史查阅；不要向GitHub推送`master`，也不要执行`git push --all`或`git push --mirror`。`.gitignore`不清除已跟踪文件，也不代替提交前审查。自定义`PM_DATA_DIR`应放在仓库外，避免把新的运行资料目录误加入源码。
 

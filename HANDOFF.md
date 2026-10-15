@@ -1,40 +1,47 @@
 # HANDOFF.md · 个人记忆助手 · Agent 交接文档
 
+> **当前入口（2026-10-16）**：先读本节及 §0，再读 §66「ReAct、统一工具与记忆演进交接」。当前源码已完成自主工具循环、38 项可发现工具、动态执行预算、带来源和置信度的自动语义记忆、记忆合并及可聚焦图谱；详细说明见 `docs/CONVERSATION_AGENT.md`、`docs/GENERAL_TOOLS.md`、`docs/MEMORY_EVOLUTION.md`。用户本次明确授权提交并同步 GitHub 的 `origin/main`；仅配置 `origin`，历史 `backup` 推送要求不适用于当前远端配置。
+>
+> **源码与安装包分开核对**：源码能力版本为 6，静态缓存为 `memory1`；应用版本号仍为 1.0.14。§65 的安装包生成于 2026-10-13，未包含其后这三轮功能，不能用应用版本号推断安装包已包含最新源码。以下按日期保留的旧限制、服务状态及发布授权仅供历史追溯，以本节、§66 和用户最新指令为准。
+
 > 2026-10-15 动态执行与记忆演进（最新）：agent_safety预算默认200步/1800秒，可配置；模型自主finish/request_input，超限paused保存观察，人工continue重置预算，审批不重置、不计等待时间。remember_fact统一注册为memory权限，无逐条审批，程序核对任务中真实用户/已读附件ID和原文，正文保存引文，同主题聚合、来源/置信度/理由/历史及冲突待核对；旧聊天兼容入口同样核对用户原文。knowledge.py派生图谱，不新增图数据库；整理建议每批120条，原文与合并预览后人工apply，指纹过期拒绝，JSONL单次提交，旧条目merged_into保留历史并解析旧ID。详情支持来源时间/引文/置信度编辑及冲突核对，更新先准备副本再提交，取消不留未落盘内存修改。前端沿用原生ESM/奶油猫，图谱缩放聚焦与窄屏；清单38项、能力v6、缓存memory1。docs/MEMORY_EVOLUTION.md为完整说明，428项测试426通过2 Windows权限跳过、隔离浏览器7项数据断言与实际UI操作通过，1440/1280/390px截图已检查，模型为合成响应。真实8000已核对进程并加载新版，未改真实记忆和模型配置，安装器未重新生成；本地提交，不推origin，当前无backup远端。以下无整体上限/全部写入审批说明为历史记录。
 
 > 2026-10-15 通用工具与统一接口：现有23项+新增14项可发现工具全部由backend/tool_registry.py的ToolSpec注册，描述/Schema/权限/处理函数共用同一清单；模型按原生tools选择，Decision不再维护工具枚举。简历/PPT两个内部提交工具也注册但不向模型暴露。前端「工具与目录」显示定义并保存当前账号agent_tools.allowed_directories；文件授权、差异确认、冲突检查、Python/PowerShell完整代码确认、文档/网页分段与日期计算已实现。capabilities version5，缓存tools1。见docs/GENERAL_TOOLS.md及backend/tests/test_general_tools.py；本次未更新安装包。
 
 > 2026-10-15 主对话 ReAct 更新：默认自动规划，使用设置中模型的原生 tools/function calling；完整 assistant/tool 消息按调用ID配对，审批检查点后继续。查询自动执行，所有写操作含生成/导出统一批准，full不再绕过；原12次/100次限制已移除，不增加整体超时或主对话取消按钮。新增记忆/待办修改删除、待办完成、附件分段读取和简历查询。工具失败作为观察返回模型，重试写入再次确认。能力 version4/strategy=react，前端缓存react1。见 docs/CONVERSATION_AGENT.md、backend/tests/test_react_loop.py。安装包未更新。
 
-> 当前交接最新入口：§65「Windows安装包1.0.14」（2026-10-13），已纳入最新Agent、求职和布局；§64为生图先行Skill，§61–62为前端实现，静态pm55。本轮生成安装器，未替用户安装升级或停止真实服务。
+> 最近安装包交付记录：§65「Windows安装包1.0.14」（2026-10-13）；§64为生图先行Skill，§61–62为此前前端实现。当前源码交接入口为§66。
 
 > **本文档是后续 AI agent 的第一读物**。任何二次开发 / 完善 / 排障前，先通读本文。
 > 配套文档：`README.md`（用户启动说明）· `CLAUDE.md`（速查入口）· `docs/USER_GUIDE.md` · `docs/DEVELOPMENT.md`。项目文档以本次核对的事实为准；用户当前指令及系统、开发者指令优先于本文。
 > 按当前功能组织的完整交接：[`docs/OPERATIONS.md`](docs/OPERATIONS.md)（安装/源码/迁移/备份/简历/PPT/发布操作）、[`docs/PROJECT_TECHNICAL_GUIDE.md`](docs/PROJECT_TECHNICAL_GUIDE.md)（架构、实现亮点、十二类难点及验证）、[`docs/PROJECT_PRESENTATION.md`](docs/PROJECT_PRESENTATION.md)（展示、面试讲述与演示）。历史段落不再作为当前操作命令的唯一来源。
-> 最后更新：2026-10-11 · 新增面向 Python 基础读者的项目学习指南与 Word，见§48；当前73.4秒动态宣传片见§47，§46为原60秒版；私有GitHub源码上传与历史隔离见§45；桌面快捷方式图标缓存修复与完整交接补充见§44，圆角素材及最终安装包以该节交付记录为准；§43为v1.0.11图标嵌入，§42为旧目录手动迁移，§41为账号与打包架构。当前实现以§29–48为准；历史记忆引擎的“v1.1”和UI版本不等于安装包版本。
+> 最后更新：2026-10-16。当前功能与验证见§66，最近安装包见§65；学习指南见§48，宣传片见§47，首次GitHub上传与历史隔离见§45，账号与打包架构见§41。历史记忆引擎的“v1.1”、能力版本和静态缓存版本不等于安装包版本。
 
 ---
 
 ## 0. 30 秒速览
 
 - **一句话**：本地个人记忆库（DeepSeek 问答 / 聊天自动抽取 / 文档导入 / 原件存档）+ AI 简历工坊（Vue 子应用：多简历管理、记忆库一键生成初稿、模板市场与自定义模板导入、AI 润色/深挖/模拟面试、PDF/Word 双格式导出）+ 学术PPT 工坊（scholar-ppt-cn 方法论落地：论文/记忆库 → 大纲确认 → 可编辑 PPTX + 渲染预览 + 确定性 QA）。项目对用户的战略意义见 §21（求职武器 + 随身助理 + 面试讲述素材三合一）。
-- **技术栈**：Python 3.10+ FastAPI（异步）+ 原生 ES Module 主前端（**零框架、零 npm 依赖**）+ npy 向量 / JSONL 持久化（**无数据库**）。**例外**（用户批准）：①第八选项卡「AI 简历」是 Vue 3 子应用（`resume-app/`），构建产物由 FastAPI 托管在 `/resume/`；②3D 背景经 importmap 引入 threeui vendor 包；③学术PPT 的 PPTX 写入用本机 Node + PptxGenJS（`backend/pptgen/assets/`）。
-- **当前成果**：§44补齐当前实现的运行手册、技术难点与展示说明，并将快捷方式改为明确引用版本化猫咪ICO；修复实际桌面/开始菜单链接并验证Windows Shell读取猫咪图标。简历、PPT、账号、备份和旧资料迁移保留，既有243项后端检查与本轮针对性快捷方式/冻结验证范围详见§44。
-- **运行状态**：本轮核对桌面快捷方式实际指向`E:\C_Software\PersonalMemory\PersonalMemory.exe`，已安装EXE具有新猫咪资源，托盘也已更新；未重启真实服务或修改用户账号资料。此前8000旧源码reload服务超时是历史状态，接手时需重新核对，不能当作本轮实时探测；真实服务重启前遵守§27–29记忆保护约定。
-- **git**：2026-10-10用户授权完整项目上传到私有仓库。`origin` = `https://github.com/123dulu123/personal-memory-assitant.git`，默认/开发分支为 `main`。当前源码、测试、打包脚本及文档从干净快照开始；旧47条开发历史保存在本地 `master` 和 `backup` = `H:\buffer\personal-memory-backup.git`，含旧个人简历样例，不向GitHub推送。后续只推 `main`，不得使用 `--all`/`--mirror`；详情见§45与`docs/GITHUB.md`。
-- **本机环境**：源码解释器 `backend/.venv/Scripts/python.exe` 为 Python 3.10.18；打包解释器 `packaging/.venv/Scripts/python.exe` 为 Python 3.11.7。优先用这两个路径，不依赖 PATH 中的 `python`。
+- **技术栈**：Python FastAPI（异步）+ 原生 ES Module 主前端 + npy 向量 / JSONL 记忆持久化；Agent 任务与求职关系使用 SQLite。Vue 3 简历子应用位于 `resume-app/`，构建后由 `/resume/` 托管；3D 背景使用 threeui vendor 包，PPT 使用 Node + PptxGenJS、LibreOffice 和 Poppler。记忆图谱由已有记忆派生，未引入图数据库。
+- **当前成果**：主对话原生 ReAct 循环、统一 ToolSpec 工具发现与权限、38 项工具、动态步数/超时安全网、自动 semantic 记忆与来源校验、同主题归并/人工整理及交互图谱已完成。求职工作台、简历/PPT和原有记忆/待办/备份功能保留。最新功能及验证范围见§66。
+- **运行状态**：上轮源码服务已在 `http://127.0.0.1:8000/` 加载能力版本6，应用版本1.0.14；接手时重新核对 `/health` 与能力接口，不依赖文档中历史进程号。源码由 FastAPI 同时提供主前端；Vue 简历源码变更后仍需单独构建。本轮文档与提交操作不需要重启服务。
+- **git**：项目目录 `D:\codex work\personal-memory-assitant`，分支 `main`，唯一配置远端 `origin` = `https://github.com/123dulu123/personal-memory-assitant.git`。2026-10-16用户再次明确授权同步当前项目。旧47条开发历史的隔离背景见§45，历史 `backup` 远端当前未配置；仅推 `main`，不使用 `--all`/`--mirror`。同步流程见 `docs/GITHUB.md`。
+- **本机环境**：2026-10-16核对源码解释器 `backend/.venv/Scripts/python.exe` 为 Python 3.13.9；后端测试使用该路径。打包使用独立 `packaging/.venv/`，下次构建前重新核对解释器及依赖，不沿用历史版本推断。
 
 ### 0.1 接手顺序与当前阶段
 
-1. 先读本节快照，再按需读 §19–21（简历三轮）与 §1–18（架构与历史）。
+1. 先读本节快照和§66，再读三份功能文档；涉及旧模块时按需查阅其历史章节。
 2. `git status --short` 应为空；核对 `/health` 与 `/api/backup/source-info`，确认服务与数据目录（源码 `backend/data/` 与安装版 `%LOCALAPPDATA%\PersonalMemory\data` 相互独立）。
-3. **当前所处阶段**：项目开发学习指南（§48），入口`docs/PROJECT_LEARNING_GUIDE.md`，配套 Word 与可复现的文档脚本，正文不要求阅读源码。此前完成产品宣传片动态改版（§47）、私有GitHub源码上传（§45）、桌面图标缓存/圆角修复与项目交接完善（§44）；操作先读运行手册，再读技术交接和相关历史；保留§42旧数据迁移、§41账号隔离、§40工作台及PPT下载命名。收费模型和公开发布仍须按用户实际指令处理。
-4. 纪律（用户已确认）：改完即提交（本地）+ 推 `backup` 远端；每周日用户手动导出加密 ZIP；**2027-02 起功能 freeze 只修 bug**；新想法进 backlog 不动手。
+3. **当前所处阶段**：最新 ReAct、通用工具和记忆演进源码已完成，本轮补齐交接并按用户授权同步 GitHub。现有安装包未重建；真实模型的规划和记忆语义质量尚需用户实际使用验证，已有自动化测试使用合成模型响应。
+4. 提交后核对远端配置和用户授权再同步；本轮授权目标为 `origin/main`，当前没有 `backup` 远端。保留此前约定：用户每周日手动导出加密 ZIP，**2027-02 起功能 freeze 只修 bug**；范围以用户最新指令为准。
 
 ### 0.2 已完成工作与已确认需求
 
 | 模块 | 已完成和用户已确认的行为 | 主要代码 |
 | --- | --- | --- |
+| 主对话 ReAct 与动态预算（§66） | 模型自主规划/调用/观察/停止；审批检查点恢复；默认最大200步、1800秒，可配置，超限暂停后手工继续 | `backend/conversation_agent.py`、`backend/agent_safety.py` |
+| 统一工具（§66） | ToolSpec 统一名称、描述、参数 Schema、权限与执行器；38项可发现工具及2项内部提交工具 | `backend/tool_registry.py`、`backend/general_tools.py` |
+| 记忆演进（§66） | 自动记忆须匹配真实用户/附件引文；来源/置信度/历史/冲突；人工预览合并，图谱选择聚焦和缩放 | `backend/memory/knowledge.py`、`frontend/components/memory-*.js` |
 | 对话、记忆、待办、统计、导入、设置 | 既有功能保留；待办与长期档案独立，附件共享引用和最多 10 文件规则保留 | `backend/api/`、`backend/todos.py`、`frontend/components/`，细节见 §3、§14–15 |
 | AI 简历 · 基础（§19） | 第八选项卡托管 Vue 子应用（奶油金换肤）；AI 走本地后端流式代理（密钥不出后端）；记忆库一键生成初稿（个人信息补空、板块追加去重） | `resume-app/`、`backend/api/resume.py`、`frontend/components/resume.js` |
 | AI 简历 · 模板与导出（§20） | 模板市场导入（模板包 ZIP / 他人简历→AI 推测空白模板，内容不保留）；通用渲染器 custom 模板；内置模板 6 套；Word 导出（python-docx）+ PDF；删除「简历模板设计」「模型与数据」页；第一人称文风（初稿 AI 改写 + 润色提示词约束） | `resume-app/src/template/custom/`、`backend/llm/prompts.py` |
@@ -64,7 +71,7 @@ AIHOT 适配只请求 `https://aihot.news/api/v1`，不发送个人记忆、附�
 
 ### 0.4 验证证据与交付产物
 
-**当前基线**：`backend/tests/` 共 **70 项 unittest 全过**（27 项备份/待办/文件对话 + 25 项简历接口 + 16 项学术PPT + 备份 presentations 往返），运行前必须设隔离 `PM_DATA_DIR`（命令见 §0.6 末）。简历相关的隔离浏览器 QA 脚本在 `build/resume-browser-qa*.cjs` 与 `build/gen-template-previews.cjs`；学术PPT 端到端脚本在 `build/e2e_ppt.py`（隔离目录 + 真实 LLM 全链路，**必须用 Windows 风格路径设 PM_DATA_DIR**，见 §22.3）。
+**当前基线**：上轮全量 `backend/tests/` 共 **428 项，426通过、2项Windows权限相关跳过**，之后最新记忆专项22项通过；证据及范围见§66。运行前必须将 `PM_DATA_DIR` 和 `PM_SKILLS_DIR` 设置为绝对隔离路径，再导入应用模块。以下旧浏览器脚本及70项基线属于历史记录，不能代替当前回归结果。学术PPT 历史端到端脚本 `build/e2e_ppt.py` 会调用真实模型，执行前按用户实际授权处理。
 
 以下为 **2026-10-05** 的历史测试记录（v1.0.5 备份专项），保留作背景：
 
@@ -84,7 +91,7 @@ AIHOT 适配只请求 `https://aihot.news/api/v1`，不发送个人记忆、附�
 - 历史 v1.0.0–v1.0.4 安装包仍在 `dist/installer/`；不要误交付旧版，也不要未经要求删除它们。
 - 构建日志：`build/installer-build-1.0.5.log`；Python 解释器/构建方法见 §0、`docs/DEVELOPMENT.md`。`packaging/build.ps1` 的 UTF-8 BOM 必须保留，Windows PowerShell 5 曾因无 BOM 的中文脚本解析失败。
 
-### 0.5 git 状态（2026-10-07 起：全部已提交）
+### 0.5 git 历史记录（2026-10-07；当前状态见§0及§66）
 
 两个月累计改动已于 2026-10-06/07 模块化提交，**工作区干净**。历史即文档，`git log --oneline` 可查：
 
@@ -96,11 +103,13 @@ e23aa93 [docs] 交接文档更新至 v1.0.6（§19-21）
 5917da0 [fix] reminders 路由路径归位（此前的最后一步）
 ```
 
-- **备份远端**：`backup` → `H:\buffer\personal-memory-backup.git`（本地裸仓库，防工作区误操作，不防整盘损坏）。提交后顺手 `git push backup master`。
-- **GitHub 推送未授权**：用户明确"后续我授权你去推 GitHub"之前，不得创建远端仓库或推送。`dist/github-ready/` 是早前审核产物，未与 v1.0.6 同步，不得直接发布。
+- **历史备份远端**：当时 `backup` 指向 `H:\buffer\personal-memory-backup.git`。当前未配置该远端，不执行历史 `master` 推送命令。
+- **授权已更新**：此处原先的“GitHub 推送未授权”已被2026-10-10首次上传授权及2026-10-16本次同步授权取代；当前按 `docs/GITHUB.md` 同步 `origin/main`。`dist/github-ready/` 是早期审核产物，不作为当前发布源。
 - 密钥与数据不入库：`backend/data/*`、`resume-app/node_modules|dist`、`frontend/resume/` 均已 gitignore（`frontend/resume/` 是子应用构建产物，换机需重新构建）。
 
-### 0.6 尚待确认、已知限制及建议下一步
+### 0.6 历史待办与限制（2026-10-07；接手先看§66）
+
+以下是当时记录，包含后来已实现的多账号、安装包及 GitHub 同步等事项，不代表当前待办清单；涉及备份性能等旧问题应先核对源码与后续记录。
 
 1. **行动规划 v1 进行中（§21）**：P0/P1 完成；当前等用户完成"记忆库内容重建"（目标 4 周真实条目 ≥100），之后 P2：两条线简历初稿 → 打磨 → 打包 v1.0.6 → 模拟面试 + 项目门面。用户周日的第一次加密备份是否执行，接手时可顺带确认。
 2. **v1.0.6 安装包未构建**：打包前需按 §19.5 清单对齐版本号、把 `frontend/resume/` 拷入打包暂存（先跑 `resume-app` 构建），并检查 launcher 冒烟。
@@ -1183,3 +1192,30 @@ backups/auto-*.zip               自动备份（每日首次启动，保留 10 �
 - 真实冻结EXE隔离冒烟通过：登录/账号隔离、七类（含agents）AES与通用ZIP进度/预览/恢复、错误账号拒绝、旧数据迁移源保留、岗位/空白简历关联、对话version3、Skill持久目录及实际Python/Node结果、PPT两页Node生成/LO/Poppler预览/质检。报告build/packaged-smoke-1.0.14.json；资源审计9794文件/1381903692字节，排除用户SQLite/技能/资料/密钥，Python TLS哈希/前端/Vue新产物校对通过。build/icon-audit-1.0.14.json图标与版本通过。
 - build/packaged-ui-1.0.14.cjs通过冻结工作进程启动自有无GUI测试HTTP服务（单独绝对数据/Skill路径），Edge1920×1080、1366×768、1280×720@DPR1.5，每组11视图、准确版本真实编辑自动保存、内嵌模板/深挖/编辑路由，实际PDF与Word导出，共41项通过，页面错误0。报告build/packaged-ui-report-1.0.14.json，截图/成品目录写在报告；已目视检查1366简历页。窄屏保存提示可隐藏，测试改核对真实后端值而非要求提示可见；重试夹具采用全新目录，避免同名测试账号409。测试服务已由自有child句柄关闭，不调用真实模型/热点外网。
 - 安装编译用时244.593秒；日志build/release-build-1.0.14.log保留初次最后版本判定失败，build/verify-installer-1.0.14.log为修正后的完整成功验证，不隐瞒原失败。源码/安装包版本、README、开发/操作/Agent/布局说明和发布检查更新；历史§中的旧未打包状态保留作记录。源码提交并推backup main，安装器/日志/夹具仍在忽略目录。用户运行升级前备份并退出旧版托盘；没有真实安装/升级或付费模型语义验收。
+
+## 66. ReAct、统一工具与记忆演进交接（2026-10-16）
+
+### 当前交付与代码入口
+
+- 本轮用户要求更新交接并将当前项目同步至指定 GitHub 仓库；沿用 `main`，只推 `origin/main`。同步前已 fetch，远端没有新增提交，本地有三项功能提交：`01b1a8d`（ReAct）、`4d2a6b7`（统一工具及通用能力）、`dea99de`（动态预算与记忆演进）。本轮另提交交接文档，交付时核对远端主分支 SHA 与本地 HEAD 一致。
+- `backend/conversation_agent.py` 使用模型原生 tools/function calling；模型按任务执行、读取真实观察、继续或通过 `finish` / `request_input` 停止。完整 assistant/tool 消息按调用 ID 配对并保存，错误作为观察返回。审批后恢复执行，普通查询自动运行；写入、导出、文件修改和代码执行保留审批，`full` 不绕过。自动 `remember_fact` 使用单独的 `memory` 权限和来源校验，不逐条审批。
+- `backend/tool_registry.py` 的 ToolSpec 统一名称、描述、参数 Schema、权限等级、执行器及是否可发现；清单生成、参数校验和分发共用注册表，模型通过清单选择。当前可发现38项，内部 `commit_resume` / `generate_ppt` 另行注册但不向模型暴露；能力接口版本6，策略 `react`。
+- `backend/general_tools.py` 提供公开网页检索/分段读取、授权目录内文件浏览/搜索/读取与差异预览修改、文档解析、Python/PowerShell执行、日期/工作日计算。公开网页访问检查地址与跳转，文件修改采用审批快照及冲突校验；目录设置按账号保存。代码执行依赖进程权限及审批，不是操作系统沙箱，不能把授权目录设置描述为完整进程隔离。详细契约见 `docs/GENERAL_TOOLS.md`。
+- `backend/agent_safety.py` 管理动态预算，设置项 `agent_safety` 默认最大200步/1800秒，可调1–5000步、10–86400秒。模型可提前停止；硬上限或超时暂停并保存检查点。新任务和人工“继续”开启新预算，审批不重置预算，人工等待不计时。主对话没有新增取消按钮；不要恢复历史固定12步策略。
+
+### 记忆行为与维护边界
+
+- 模型自行判断值得长期保留的用户事实，通过 `remember_fact` 主动写入 semantic；程序核对真实任务用户消息或已读取附件的来源 ID 与连续原文引文。助手答复、网页及推测不作为个人事实来源；正文保留引文、来源、置信度和理由，旧聊天兼容入口也核对用户原文。关闭自动语义记忆设置后不自动写入。
+- `backend/memory/knowledge.py` 按账号串行化更新；同主题/类别的信息聚合并保留历史，冲突双方保留为待核对，不静默覆盖。置信度属于模型/用户标注，不能表述为经统计校准的概率。事实键区分对象，避免把不同人物的信息合并。
+- 人工整理每批最多120条，模型只提建议；用户先查看原文与合并预览，再选择组并确认。执行前校验快照指纹，过期拒绝；一次原子写 JSONL，完整保留原文/来源/附件/历史，旧条目通过 `merged_into` 留档并解析旧 ID。整理中间方案按账号存于 `memory-plans`，不进入既有备份；最终记忆照常备份。
+- `backend/api/knowledge.py` 提供图谱、整理预览和确认接口，`backend/api/memory.py` 提供来源/置信度/冲突核对及历史。编辑先准备副本，提交前校验，取消不遗留仅在内存中变化的条目；已有版本时间不匹配返回冲突，刷新后重试。
+- 图谱从记忆、主题、标签、实体、实际来源和冲突派生，未引入图数据库；`frontend/components/memory-graph.js` 支持选中节点聚焦、缩放/平移及详情。整理界面为 `memory-organize.js`，来源编辑为 `memory-provenance.js`，样式在 `frontend/memory.css`，保留原有列表和手动编辑。共享来源连线不等于已经证实新的事实关系。
+
+### 验证证据、运行与后续接手
+
+- 上轮使用独立绝对 `PM_DATA_DIR` / `PM_SKILLS_DIR` 执行 `python -m unittest discover -s backend/tests -q`：428项，426通过、2项Windows链接权限相关跳过；日志 `build/memory-release-tests.log`。最后来源与图谱调整后22项记忆专项通过，日志 `build/memory-final-source-tests.log`。本轮文档同步核对了日志，未把旧测试表述为重新执行。
+- 隔离端口8784使用合成模型响应完成浏览器流程与7项数据断言：自动记忆、来源/置信度编辑、合并预览及确认、图谱聚焦、预算设置、达到步数暂停和人工继续。实际检查1440/1280/390px截图及页面错误；相关截图为 `build/memory-graph-focused-desktop-final.png`、`build/memory-graph-laptop.png`、`build/memory-graph-mobile.png`、`build/memory-merge-preview.png`。隔离测试服务与浏览器已关闭。
+- JS语法及差异检查已通过；上述日志、夹具、截图在忽略的 `build/`，仅本机证据，不随源码同步。可复现单元测试保留在 `backend/tests/test_react_loop.py`、`test_general_tools.py`、`test_memory_evolution.py` 及原有测试中。新机器运行前先安装依赖，测试必须隔离数据和 Skill 路径。
+- 上轮已核对并启动源码8000服务，加载能力版本6及新版静态文件 `memory1`，没有向真实账号写入测试记忆，也没有更改模型设置。本轮只更新文档和 Git，同步不需要重启；接手时重新核对服务与数据目录，进程号不作为持久启动配置。
+- 真实模型的规划、任务完成判断和“值得记”语义质量未做付费端到端验收，取决于用户配置模型；自动化验证使用合成响应。Windows安装器仍为§65旧产物，源码本轮未重新打包；后续如要求安装最新功能，应先重新构建和冻结冒烟。
+- 完整功能说明见 `docs/CONVERSATION_AGENT.md`、`docs/GENERAL_TOOLS.md`、`docs/MEMORY_EVOLUTION.md`；Git同步见 `docs/GITHUB.md`。真实用户资料、配置密钥、依赖与构建产物继续由忽略规则排除，GitHub同步不代替应用内数据备份。
