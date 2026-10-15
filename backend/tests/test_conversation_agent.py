@@ -144,7 +144,8 @@ class ExecutionTests(unittest.IsolatedAsyncioTestCase):
         skills.install('demo',{'SKILL.md':b'# demo','scripts/run.py':b'from pathlib import Path\nPath("result.txt").write_text("synthetic")\nprint("finished")'})
         row=task();row['input']['skill']='demo';row['skill_info']=skills.snapshot('demo',agent.snapshot_dir(row))
         row,_=await self.run_outputs(row,[decision('run_script',{'path':'scripts/run.py'})])
-        self.assertEqual(row['status'],'waiting_approval');self.assertFalse((agent.artifact_dir(row)/'workspace').exists())
+        self.assertEqual(row['status'],'waiting_approval')
+        self.assertEqual(list((agent.artifact_dir(row)/'workspace').iterdir()), [])
         skills.install('demo',{'SKILL.md':b'# modified','scripts/run.py':b'raise RuntimeError("wrong version")'},replace=True)
         row['status']='running';pending=row['pending']
         row,_=await self.run_outputs(row,[decision('finish',message='已执行')],pending)

@@ -3163,6 +3163,14 @@ body:is([data-view="agent"],[data-view="interview"],[data-view="skills"]) { heig
 .agent-save { margin:22px 0; }.agent-save p { flex-basis:100%; margin:0; font-size:12px; }
 .agent-answer,.agent-notice { padding:16px; background:#fff0d4; border-radius:12px; margin:16px 0; }
 .agent-answer { display:grid; gap:12px; }.agent-answer h3 { margin:0; }
+.agent-tool-dialog { width:min(760px,calc(100vw - 32px)); max-height:calc(100dvh - 48px); overflow:auto; box-sizing:border-box; border:1px solid #decba7; border-radius:20px; padding:24px; background:#fffaf0; color:inherit; box-shadow:0 20px 80px #47352640; }
+.agent-tool-dialog::backdrop { background:#30281766; }
+.agent-tool-dialog h2 { margin:0; font-size:22px; }
+.agent-tool-dialog form,.agent-tool-dialog label { display:grid; gap:10px; }
+.agent-tool-dialog input,.agent-tool-dialog textarea { width:100%; min-width:0; box-sizing:border-box; padding:10px; border:1px solid #decba7; border-radius:8px; background:#fffdf7; font:inherit; }
+.agent-tool-dialog pre,.agent-change-preview pre { max-height:320px; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; font-size:12px; }
+.agent-tool-dialog summary { cursor:pointer; overflow-wrap:anywhere; }
+.agent-change-preview { min-width:0; overflow-wrap:anywhere; }
 .agent-answer-options { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
 .agent-sources { margin-top:20px; }.agent-sources summary { cursor:pointer; color:#94723e; }
 .agent-sources pre { white-space:pre-wrap; overflow-wrap:anywhere; font:inherit; font-size:13px; background:#fff8ed; padding:14px; border-radius:10px; }

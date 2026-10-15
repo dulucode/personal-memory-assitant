@@ -38,9 +38,27 @@ def launch(store,task,approved=None):
 
 @router.get('/capabilities')
 async def capabilities():
-    return {'version':4,'strategy':'react','native_tools':True,'automatic':True,'role_selection':True,'skills':True,
-            'directory':str(skills.root()),'tools':list(agent.Decision.model_fields['tool'].annotation.__args__),
+    return {'version':5,'strategy':'react','native_tools':True,'automatic':True,'role_selection':True,'skills':True,
+            'directory':str(skills.root()),'tools':[t['name'] for t in agent.TOOLS.catalog()],
             'permissions':['approval'],'content_confirmation':True,'step_limit':None,'execution_timeout':None}
+
+
+@router.get('/tools')
+async def tools():
+    return {'tools':agent.TOOLS.catalog(), 'directories':agent.general_tools.grants(),
+            'permission_levels':{'read':'只读，自动执行','confirm':'修改或生成，逐次确认','execute':'执行代码，逐次确认'}}
+
+
+class DirectoryInput(BaseModel):
+    allowed_directories: list[str] = Field(default_factory=list,max_length=30)
+
+
+@router.post('/tool-directories')
+async def tool_directories(payload:DirectoryInput):
+    try:
+        return await asyncio.to_thread(agent.general_tools.save_grants,payload.allowed_directories)
+    except (ValueError,OSError) as exc:
+        raise HTTPException(422,str(exc)) from None
 
 
 @router.post('/tasks',status_code=202)
@@ -88,7 +106,7 @@ async def approve(identity:str,payload:ApprovalInput):
         if pending['tool'] not in ('create_todo','create_todos'):
             raise HTTPException(422,'本次操作不接受待办参数修改')
         try:
-            pending['arguments']=agent.SCHEMAS[pending['tool']].model_validate(payload.arguments).model_dump()
+            pending['arguments']=agent.TOOLS.validate(pending['tool'],payload.arguments)
         except ValueError:
             raise HTTPException(422,'待办格式无效，请检查标题、日期、重复设置和事项数量') from None
     if payload.draft is not None:

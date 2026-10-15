@@ -3,7 +3,7 @@
 
 import { initStatusBar, initClock } from './components/status-bar.js';
 import { initEventStream } from './components/event-stream.js';
-import { initChat } from './components/chat.js?v=react1';
+import { initChat } from './components/chat.js?v=tools1';
 import { initLibrary, refreshLibrary, refreshStats } from './components/memory-browser.js';
 import { initEntryForm } from './components/memory-form.js';
 import { initDrawer } from './components/memory-detail.js';

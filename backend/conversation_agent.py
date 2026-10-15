@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any, Literal
 from uuid import uuid4
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from . import job_agent as jobs, skills
 from .accounts import track_task
@@ -24,6 +24,8 @@ from .resumegen import parse_json
 from .runtime_paths import DATA_DIR
 from .todos import TodoBatch, TodoInput, local_now, todo_store
 from .news_chat import NewsQuery, query_news
+from .tool_registry import ToolRegistry, ToolSpec, EmptyInput, ReplyInput
+from . import general_tools
 
 
 class AgentInput(BaseModel):
@@ -34,13 +36,17 @@ class AgentInput(BaseModel):
 
 
 class Decision(BaseModel):
-    tool: Literal['search_memory', 'query_ai_news', 'list_todos', 'create_todo', 'create_todos', 'write_memory', 'prepare_resume',
-                  'export_resume', 'prepare_ppt', 'start_job', 'start_interview', 'read_skill_file',
-                  'run_script', 'save_skill', 'request_input', 'finish', 'update_memory', 'delete_memory',
-                  'update_todo', 'complete_todo', 'delete_todo', 'read_attachment', 'list_resumes']
+    tool: str
     reason: str = Field(min_length=1, max_length=300)
     arguments: dict[str, Any] = Field(default_factory=dict)
     message: str = Field(default='', max_length=5000)
+
+    @field_validator('tool')
+    @classmethod
+    def registered_tool(cls, value):
+        if not TOOLS.get(value).discoverable:
+            raise ValueError('该工具只可通过内容确认流程调用')
+        return value
 
 
 class Query(BaseModel):
@@ -115,30 +121,9 @@ class SkillSave(BaseModel):
     files: dict[str,str] = Field(default_factory=dict)
 
 
-SCHEMAS = {'search_memory':Query, 'query_ai_news':NewsQuery, 'create_todo':TodoCreate, 'create_todos':TodoBatch, 'write_memory':MemoryWrite,
-           'prepare_resume':ResumeInput, 'export_resume':ExportInput, 'prepare_ppt':PptInput,
-           'start_job':jobs.AgentInput, 'read_skill_file':SkillFile, 'run_script':ScriptInput, 'save_skill':SkillSave,
-           'update_memory':MemoryEdit, 'delete_memory':ItemId, 'update_todo':TodoEdit,
-           'complete_todo':ItemId, 'delete_todo':ItemId, 'read_attachment':AttachmentRead}
-READ_ONLY = {'search_memory','query_ai_news','list_todos','list_resumes','read_attachment','read_skill_file'}
-MUTATIONS = (set(Decision.model_fields['tool'].annotation.__args__) - READ_ONLY - {'finish','request_input'}) | {'commit_resume','generate_ppt'}
-
-
 def native_tools():
     """Use the same validated registry for native model calls and local execution."""
-    from .interview_agent import InterviewInput
-    schemas = {**SCHEMAS, 'start_interview':InterviewInput}
-    tools = []
-    for name in Decision.model_fields['tool'].annotation.__args__:
-        schema = schemas[name].model_json_schema() if name in schemas else {'type':'object','properties':{}}
-        schema.setdefault('properties', {})['action_summary'] = {'type':'string','description':'向用户说明本次行动的简短计划，不包含内部思维过程'}
-        schema['required'] = [*schema.get('required', []), 'action_summary']
-        if name in ('finish','request_input'):
-            schema['properties']['message'] = {'type':'string','minLength':1}
-            schema['required'].append('message')
-        description = '直接回复用户或请求补充' if name in ('finish','request_input') else '只读查询' if name in READ_ONLY else '执行前需要用户确认'
-        tools.append({'type':'function','function':{'name':name,'description':description+'：'+name,'parameters':schema}})
-    return tools
+    return TOOLS.native_tools()
 
 
 def artifact_dir(task):
@@ -152,9 +137,7 @@ def snapshot_dir(task):
 
 
 def validate_decision(task, decision):
-    from .interview_agent import InterviewInput
-    schema = InterviewInput if decision.tool == 'start_interview' else SCHEMAS.get(decision.tool)
-    args = schema.model_validate(decision.arguments).model_dump() if schema else {}
+    args = TOOLS.validate(decision.tool,decision.arguments)
     if decision.tool == 'update_todo':
         args = TodoEdit.model_validate(decision.arguments).model_dump(exclude_unset=True)
         current = todo_store.get(args['item_id'])
@@ -237,7 +220,7 @@ async def perform(store, task, tool, args):
     try:
         result=await execute(task,tool,args)
     except Exception as exc:
-        result={'error':safe_error(exc),'may_have_written':tool in MUTATIONS,
+        result={'error':safe_error(exc),'may_have_written':TOOLS.needs_approval(tool),
                 'guidance':'先检查结果再调整方案；不得盲目重复写入'}
         jobs.event(task,'tool.error',result['error'],reason=tool)
     observation(task,tool,result)
@@ -351,6 +334,10 @@ async def run_script(task, args):
 
 
 async def execute(task, tool, args):
+    return await TOOLS.dispatch(task, tool, args)
+
+
+async def execute_existing(task, tool, args):
     from .api import resume, ppt
     if tool == 'list_resumes':
         # Unlike the page endpoint this must not auto-create an empty resume.
@@ -539,6 +526,7 @@ async def execute(task, tool, args):
 async def run(store, identity, approved=None):
     task=store.get(identity)
     try:
+        general_tools.workspace(task).mkdir(parents=True,exist_ok=True)
         if approved:
             task['pending']=None
             await perform(store,task,approved['tool'],approved['arguments'])
@@ -550,7 +538,9 @@ async def run(store, identity, approved=None):
                      'messages':task['messages'][-12:],
                      'observations':[{'tool':o['tool'],'result':json.loads(model_result(o['result']))} for o in task['observations'][-8:]],
                      'recent_task_results':task.get('recent_task_results',[]),
-                     'permission':'approval'}
+                     'permission':'approval',
+                     'tool_environment':{**general_tools.grants(), 'workspace':str(general_tools.workspace(task)),
+                                         'discovery':'可调用工具及参数以本轮原生tools清单为准'}}
             task['calls']+=1; task['phase']='planning'; store.save(task)
             try:
                 messages=[{'role':'system','content':CONVERSATION_AGENT_PROMPT},
@@ -581,6 +571,13 @@ async def run(store, identity, approved=None):
                     args=validate_decision(task,decision)
                     jobs.event(task,'tool.start',f'准备调用 {decision.tool}',reason=decision.reason,arguments=args)
                     pending={'tool':decision.tool,'arguments':args,'reason':decision.reason}
+                    if decision.tool in general_tools.FILE_WRITES:
+                        pending['preview']=await asyncio.to_thread(general_tools.prepare_change,task,decision.tool,args)
+                    if decision.tool in ('run_python','run_powershell'):
+                        cwd=general_tools.safe_path(args['cwd'],task) if args['cwd'] else general_tools.workspace(task).resolve()
+                        if not cwd.is_dir():
+                            raise ValueError('执行目录不存在')
+                        args['cwd']=str(cwd)
                     if 'item_id' in args:
                         if decision.tool in ('update_memory','delete_memory'):
                             target=next((m for m in await semantic_memory.list_all() if m.id==args['item_id']),None)
@@ -592,7 +589,7 @@ async def run(store, identity, approved=None):
                             if target is None:
                                 raise ValueError('待办不存在，请重新查询')
                             pending['target']=target.model_dump()
-                    if decision.tool in MUTATIONS:
+                    if TOOLS.needs_approval(decision.tool):
                         task['phase']='waiting_approval'
                         task.update(status='waiting_approval',pending=pending)
                     else:
@@ -683,3 +680,49 @@ def prepare_restore(row):
     row.update(model_messages=[],phase='interrupted')
     row.pop('open_tool_call',None)
     return row
+
+
+def build_registry():
+    from .interview_agent import InterviewInput
+    registry = ToolRegistry()
+    definitions = [
+        ('search_memory','按关键词/语义检索当前账号个人记忆，获取真实经历与素材ID',Query,'read'),
+        ('query_ai_news','查询AIHOT最新AI资讯、热门、日报或关键词，返回可引用的来源链接',NewsQuery,'read'),
+        ('list_todos','查询当前账号真实待办、状态、日期及ID，修改前先查询',EmptyInput,'read'),
+        ('create_todo','创建一项待办，可关联当前附件；日期和重复规则需有用户依据',TodoCreate,'confirm'),
+        ('create_todos','原子创建一批待办，执行前允许用户核对与编辑',TodoBatch,'confirm'),
+        ('write_memory','把用户明确提供的真实事实保存为长期记忆，可关联当前附件',MemoryWrite,'confirm'),
+        ('update_memory','按真实记忆ID修改正文和标题，先查询原条目',MemoryEdit,'confirm'),
+        ('delete_memory','按真实记忆ID删除条目及对应引用，须先查询并确认',ItemId,'confirm'),
+        ('update_todo','修改真实待办，未提供字段保持原值；先list_todos查询',TodoEdit,'confirm'),
+        ('complete_todo','把指定真实待办标记为完成',ItemId,'confirm'),
+        ('delete_todo','删除指定真实待办，先查询并确认',ItemId,'confirm'),
+        ('read_attachment','按真实file_id分段读取当前账号附件的文字，返回next_offset',AttachmentRead,'read'),
+        ('list_resumes','列出当前账号已有简历ID和名称，可继续导出或定位',EmptyInput,'read'),
+        ('prepare_resume','分析具体岗位JD与个人记忆素材，展示素材取舍供用户确认后生成独立简历',ResumeInput,'confirm'),
+        ('export_resume','按已有resume_id导出Word或PDF，返回下载地址',ExportInput,'confirm'),
+        ('prepare_ppt','根据记忆或用户附件准备PPT大纲，待用户检查编辑后生成',PptInput,'confirm'),
+        ('start_job','创建求职准备任务，复用岗位匹配、材料核对及简历能力',jobs.AgentInput,'confirm'),
+        ('start_interview','创建模拟面试并提出首题，后续在面试界面回答',InterviewInput,'confirm'),
+        ('read_skill_file','读取用户通过/选择的Skill快照中的参考文件，不能任意读取本机文件',SkillFile,'read'),
+        ('run_script','执行所选Skill快照中的Python/Node/PowerShell脚本，使用本机用户权限',ScriptInput,'execute'),
+        ('save_skill','把用户要求的方法保存为新Skill，不能覆盖同名技能',SkillSave,'confirm'),
+        ('finish','完成任务或直接回答用户；必须以真实观察为依据，如未成功应如实说明',ReplyInput,'read'),
+        ('request_input','暂停执行并询问一个明确的缺失信息或用户选择',ReplyInput,'read'),
+        ('commit_resume','确认岗位素材后生成并保存简历，仅可由内容确认流程触发',EmptyInput,'confirm'),
+        ('generate_ppt','按用户确认过的大纲生成PPT，仅可由内容确认流程触发',EmptyInput,'confirm'),
+    ]
+    for name, description, schema, permission in definitions:
+        async def handler(task, args, name=name):
+            return await execute_existing(task, name, args)
+        registry.register(ToolSpec(name,description,schema,permission,handler,
+            discoverable=name not in ('commit_resume','generate_ppt')))
+    general_tools.register(registry)
+    return registry
+
+
+TOOLS = build_registry()
+# Compatibility names for existing integrations; permissions always derive from specs.
+READ_ONLY = {s['name'] for s in TOOLS.catalog(internal=True) if s['permission']=='read'}
+MUTATIONS = {s['name'] for s in TOOLS.catalog(internal=True) if s['permission']!='read'}
+SCHEMAS = {s['name']:TOOLS.get(s['name']).parameters for s in TOOLS.catalog(internal=True)}

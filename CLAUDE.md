@@ -1,5 +1,7 @@
 # CLAUDE.md · 个人记忆助手
 
+> 2026-10-15 统一工具注册表：ToolSpec(name/description/parameters/permission/handler) 驱动37项工具的模型发现、参数校验、权限与分发；新增14项联网/文件/文档/代码/日期工具。主对话「工具与目录」可查看Schema、管理账号目录授权；文件差异确认与变更冲突检查，代码逐次确认。capabilities version5，缓存tools1，见 docs/GENERAL_TOOLS.md；源码已更新，安装包未重新生成。
+
 > 2026-10-15 源码主对话升级为默认 ReAct：原生工具调用、观察后持续规划、写入统一确认、无轮次上限，后台能力 version4。细节及测试见 docs/CONVERSATION_AGENT.md 和 backend/tests/test_react_loop.py；旧版文档中的 full/12次/100次限制不适用于当前主对话。本次未重新打包安装器。
 
 > 给在这个项目里协作的 AI 用的项目说明。

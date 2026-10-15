@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;700;800&family=Manrope:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/styles.css?v=pm54">
+  <link rel="stylesheet" href="/static/styles.css?v=tools1">
   <link rel="stylesheet" href="/static/career.css?v=pm54">
   <link rel="stylesheet" href="/static/responsive.css?v=pm55">
   <!-- ThreeUI 官方组件样式（CloudField 3D 背景） -->
@@ -119,8 +119,15 @@
             <label>ReAct 自主规划<input id="chat-agent-mode" type="checkbox" checked disabled hidden></label>
             <label>写入前确认<select id="chat-agent-permission" hidden><option value="approval">需要批准</option></select></label>
             <span id="chat-skill-selected">未选择 Skill</span><button id="chat-skill-clear" type="button" class="sb-btn">清除技能</button>
-            <select id="chat-agent-history" aria-label="对话Agent执行记录"><option value="">选择执行记录</option></select><button id="chat-agent-refresh" class="sb-btn" type="button">检查后台</button>
+            <select id="chat-agent-history" aria-label="对话Agent执行记录"><option value="">选择执行记录</option></select><button id="chat-agent-tools" class="sb-btn" type="button">工具与目录</button><button id="chat-agent-refresh" class="sb-btn" type="button">检查后台</button>
           </div>
+          <dialog id="chat-tool-dialog" class="agent-tool-dialog" aria-labelledby="chat-tool-title">
+            <header class="agent-section-heading"><h2 id="chat-tool-title">工具与目录</h2><button type="button" id="chat-tool-close" class="sb-btn">关闭</button></header>
+            <p>助手根据工具的用途、参数和权限自主选择；查询自动执行，修改与代码执行逐次确认。</p>
+            <form id="chat-tool-directories"><label>默认项目目录<input id="chat-tool-project" readonly></label><label>额外授权目录（每行一个本机绝对目录）<textarea id="chat-tool-roots" rows="3" placeholder="例如 D:\\我的资料"></textarea></label><button type="submit" class="sb-btn primary">保存目录授权</button><span id="chat-tool-saved" role="status"></span></form>
+            <p class="agent-caption">文件工具限授权目录，应用内部数据使用专用工具；Python 和 PowerShell 使用本机用户权限。</p>
+            <div id="chat-tool-catalog"></div>
+          </dialog>
           <p id="chat-agent-unavailable" class="agent-notice" hidden></p>
           <p id="chat-tools-upgrade" class="agent-notice" hidden>AI热点查询和通知待办的新工具需要重启后台后刷新；已有Agent工具仍可使用。</p>
           <div class="chat-main">
@@ -771,6 +778,6 @@
     }
   }
   </script>
-  <script type="module" src="/static/app.js?v=react1"></script>
+  <script type="module" src="/static/app.js?v=tools1"></script>
 </body>
 </html>

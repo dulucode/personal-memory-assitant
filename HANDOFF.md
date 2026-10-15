@@ -1,5 +1,7 @@
 # HANDOFF.md · 个人记忆助手 · Agent 交接文档
 
+> 2026-10-15 通用工具与统一接口：现有23项+新增14项可发现工具全部由backend/tool_registry.py的ToolSpec注册，描述/Schema/权限/处理函数共用同一清单；模型按原生tools选择，Decision不再维护工具枚举。简历/PPT两个内部提交工具也注册但不向模型暴露。前端「工具与目录」显示定义并保存当前账号agent_tools.allowed_directories；文件授权、差异确认、冲突检查、Python/PowerShell完整代码确认、文档/网页分段与日期计算已实现。capabilities version5，缓存tools1。见docs/GENERAL_TOOLS.md及backend/tests/test_general_tools.py；本次未更新安装包。
+
 > 2026-10-15 主对话 ReAct 更新：默认自动规划，使用设置中模型的原生 tools/function calling；完整 assistant/tool 消息按调用ID配对，审批检查点后继续。查询自动执行，所有写操作含生成/导出统一批准，full不再绕过；原12次/100次限制已移除，不增加整体超时或主对话取消按钮。新增记忆/待办修改删除、待办完成、附件分段读取和简历查询。工具失败作为观察返回模型，重试写入再次确认。能力 version4/strategy=react，前端缓存react1。见 docs/CONVERSATION_AGENT.md、backend/tests/test_react_loop.py。安装包未更新。
 
 > 当前交接最新入口：§65「Windows安装包1.0.14」（2026-10-13），已纳入最新Agent、求职和布局；§64为生图先行Skill，§61–62为前端实现，静态pm55。本轮生成安装器，未替用户安装升级或停止真实服务。
