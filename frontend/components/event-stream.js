@@ -12,33 +12,57 @@ import { esc, toast, fmtFull, fmtRel, TYPE_META, TIER_META } from './ui.js';
 
 const MAX_ITEMS = 200;
 let count = 0;
+let disposeStream = null;
 
 export function initEventStream() {
+  disposeStream?.();
   const list = document.getElementById('event-list');
   if (!list) return;
 
   bindFilters(list);
 
-  const src = new EventSource('/api/events?account_id=' + encodeURIComponent(window.pmAccount.id));
+  let src = null;
+  const disconnect = () => { src?.close(); src = null; };
+  const connect = () => {
+    if (src) return;
+    const current = new EventSource('/api/events?account_id=' + encodeURIComponent(window.pmAccount.id));
+    src = current;
 
-  src.addEventListener('open', () => {
-    push({ ts: Date.now(), memory_type: 'system', type: 'sse', summary: 'SSE 已连接 · 实时监听记忆写入' });
-  });
+    current.addEventListener('open', () => {
+      if (src !== current) return;
+      push({ ts: Date.now(), memory_type: 'system', type: 'sse', summary: 'SSE 已连接 · 实时监听记忆写入' });
+    });
 
-  src.onmessage = (e) => {
-    try {
-      const ev = JSON.parse(e.data);
-      if (ev.type === 'account.revoked') { src.close(); document.body.classList.add('account-locked'); location.reload(); return; }
-      push(ev);
-      window.dispatchEvent(new CustomEvent('memory-event', { detail: ev }));
-    } catch (err) {
-      console.error('[SSE parse]', err);
-    }
+    current.onmessage = (e) => {
+      if (src !== current) return;
+      try {
+        const ev = JSON.parse(e.data);
+        if (ev.type === 'account.revoked') { disconnect(); document.body.classList.add('account-locked'); location.reload(); return; }
+        push(ev);
+        window.dispatchEvent(new CustomEvent('memory-event', { detail: ev }));
+      } catch (err) {
+        console.error('[SSE parse]', err);
+      }
+    };
+
+    current.onerror = () => {
+      if (src !== current) return;
+      push({ ts: Date.now(), memory_type: 'system', type: 'sse', summary: '⚠ SSE 断连 · 自动重连中…' });
+    };
   };
-
-  src.onerror = () => {
-    push({ ts: Date.now(), memory_type: 'system', type: 'sse', summary: '⚠ SSE 断连 · 自动重连中…' });
+  // A document retained by the back/forward cache must not retain an HTTP/1
+  // event stream. Reconnect once when that document becomes active again.
+  window.addEventListener('pagehide', disconnect);
+  window.addEventListener('pageshow', connect);
+  const dispose = () => {
+    disconnect();
+    window.removeEventListener('pagehide', disconnect);
+    window.removeEventListener('pageshow', connect);
+    if (disposeStream === dispose) disposeStream = null;
   };
+  disposeStream = dispose;
+  connect();
+  return dispose;
 }
 
 function push(ev) {

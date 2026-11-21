@@ -35,7 +35,7 @@ def main():
     env={**os.environ,'PM_DATA_DIR':str(home/'data'),'PM_SKILLS_DIR':str(home/'skills'),'PM_APP_HOME':str(home),'LOCALAPPDATA':str(home/'local')}
     steps=[('backend',[sys.executable,'-m','unittest','discover','-s','backend/tests']),
            ('ai-evaluation',[sys.executable,'scripts/evaluate_ai_controls.py']),
-           ('markdown',[node,'--test','frontend/tests/markdown.test.mjs']),
+           ('markdown',[node,'--test','frontend/tests/markdown.test.mjs','frontend/tests/event-stream.test.mjs']),
            ('resume-output',[npm,'--prefix','resume-app','run','test:resume-output']),
            ('ai-worker',[npm,'--prefix','resume-app','run','test:ai-worker']),
            ('resume-build',[npm,'--prefix','resume-app','run','build']),
