@@ -294,6 +294,8 @@ def restore(token, secret, name):
         for doc in snapshot.documents:
             db.execute('INSERT INTO documents VALUES (?,?,?,?,?,?,?,?)',(mapping[doc.id],mapping[doc.space],doc.title,doc.body,teams.actor(),doc.version,doc.created,doc.updated))
             db.execute('INSERT INTO document_search VALUES (?,?,?,?)',(mapping[doc.id],mapping[doc.space],' '.join(teams.tokens(doc.title)),' '.join(teams.tokens(doc.body))))
+            from . import team_index
+            team_index.index_document(db,mapping[doc.id],mapping[doc.space],doc.title,doc.body,doc.version)
             db.execute('INSERT INTO document_origins VALUES (?,?,?,?,?)',(mapping[doc.id],manifest['backup_id'],doc.id,doc.author,doc.version))
         for file in snapshot.files:
             db.execute('INSERT INTO files VALUES (?,?,?,?,?,?)',(mapping[file.id],mapping[file.document],file.name,file.size,file.sha256,contents['files/'+file.id+'.bin']))

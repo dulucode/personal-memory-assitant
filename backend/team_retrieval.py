@@ -6,7 +6,7 @@ does not resolve synonyms or infer whether a document answers a question.
 import hashlib
 import re
 
-POLICY = 'team-lexical-passages-v2'
+POLICY = 'team-lexical-passages-v3'
 CANDIDATES = 256
 CONTEXT_BUDGET = 2400
 STOP = set('请帮 帮我 查询 一下 当前 团队 已有 资料 里面 已经 记录 具体 要求 然后 再帮 核对 信息 详细 基于 请先 有关 是什 什么 哪里 对应 分别 多少 的是 的活 的报 的考 的负 的具 的信 以及'.split())
@@ -32,6 +32,77 @@ def query_terms(query):
 
 def identifiers(query):
     return list(dict.fromkeys(m.group().casefold() for m in IDENTIFIER.finditer(query) if any(c.isdigit() for c in m.group())))
+
+
+def clause_terms(query):
+    core=query.rsplit('：',1)[-1] if '：' in query else query
+    parts=re.split(r'[、,，;；]|以及|并且',core)
+    if len(parts)<2:return []
+    subject=core.split('的',1)[0] if '的' in core else ''
+    return [query_terms((subject+'的' if subject and subject not in part else '')+part)
+            for part in parts[:4] if part.strip()]
+
+
+def candidates(db,space,query,words,diagnostics=None):
+    if not words:return []
+    placeholders=','.join('?' for _ in words)
+    title_counts=db.execute(f'SELECT term,frequency FROM space_title_terms WHERE space=? AND term IN ({placeholders})',
+                            (space,*words)).fetchall()
+    document_count=db.execute('SELECT count(*) FROM documents WHERE space=?',(space,)).fetchone()[0]
+    minimum=min((row['frequency'] for row in title_counts),default=document_count)
+    anchors=[row['term'] for row in sorted(title_counts,key=lambda row:(row['frequency'],row['term']))
+             if row['frequency']<=minimum*1.5][:2] if minimum<=max(1,document_count//4) else []
+    raw=tokenize(query)[:32]
+    lanes=[('raw','document_search',raw,'',.5,128),
+           ('normalized','document_search',words,'',.5,128),
+           ('title','document_passages',words,'title',1.,64),
+           ('passage','document_passages',words,'body',1.,128)]
+    lanes.extend((f'clause-{i}','document_passages',part,'body',.7,64)
+                 for i,part in enumerate(clause_terms(query)))
+    fusion={};document_fusion={};seen_expressions=set();lane_counts={}
+    for name,table,terms,field,weight,limit in lanes:
+        if not terms:continue
+        expression=' OR '.join('"'+w+'"' for w in terms)
+        condition=''
+        if field=='title':
+            expression='title: ('+expression+')';condition=' AND start=0 AND end=0'
+        elif field=='body':condition=' AND (start!=0 OR end!=0)'
+        # Anchors supplement the unrestricted document lanes: a rare word in
+        # a contact/title must not exclude a relevant project overview.
+        if anchors and field=='body':
+            anchor_expression=' OR '.join('"'+w+'"' for w in anchors)
+            expression='title: ('+anchor_expression+') AND ('+expression+')'
+        key=(table,expression,condition)
+        if key in seen_expressions:continue
+        seen_expressions.add(key)
+        # Table names are internal constants, never user-controlled SQL.
+        rank_function = 'bm25(document_search,0,0,4,1)' if table=='document_search' else 'bm25(document_passages,0,0,0,0,4,1)'
+        ranks=db.execute(f'''SELECT id,{rank_function} AS score FROM {table}
+            WHERE {table} MATCH ? AND space=?{condition} ORDER BY score,id LIMIT ?''',
+            (expression,space,limit)).fetchall()
+        ids=list(dict.fromkeys(row['id'] for row in ranks))
+        lane_counts[name]=len(ids)
+        for position,identity in enumerate(ids):
+            contribution=weight/(61+position)
+            fusion[identity]=fusion.get(identity,0)+contribution
+            if table=='document_search':document_fusion[identity]=document_fusion.get(identity,0)+contribution
+    selected=sorted(fusion,key=lambda identity:(-fusion[identity],identity))[:CANDIDATES]
+    if diagnostics is not None:
+        diagnostics.update(candidate_ids=selected,pretrim_count=len(fusion),lane_counts=lane_counts,anchor_terms=anchors)
+    if not selected:return []
+    placeholders=','.join('?' for _ in selected)
+    rows=[dict(r) for r in db.execute(f'''SELECT d.id,d.space,d.title,d.body,d.version,
+        r.title_terms AS _title_terms,r.body_terms AS _body_terms,r.body_sha256 AS _body_sha256
+        FROM documents d JOIN document_retrieval r ON r.id=d.id AND r.version=d.version
+        WHERE d.space=? AND d.id IN ({placeholders})''',(space,*selected))]
+    document_order={identity:position for position,identity in enumerate(
+        sorted(document_fusion,key=lambda identity:(-document_fusion[identity],identity)))}
+    fused_order={identity:position for position,identity in enumerate(selected)}
+    for row in rows:
+        row['rank']=-fusion[row['id']]
+        row['_document_position']=document_order.get(row['id'],len(document_order)+fused_order[row['id']])
+    rows.sort(key=lambda row:(row['rank'],row['id']))
+    return rows
 
 
 def units(body):
@@ -82,7 +153,8 @@ def rerank(rows, words, query, k):
         # Explicit codes are constraints, not merely optional OR-search tokens.
         rows=[r for r in rows if set(requested)&set(identifiers(r['title']+'\n'+r['body']))]
     if not rows:return []
-    documents=[set(tokenize(r['title']+'\n'+r['body'])) for r in rows]
+    documents=[set(r['_title_terms'].split())|set(r['_body_terms'].split()) if '_body_terms' in r
+               else set(tokenize(r['title']+'\n'+r['body'])) for r in rows]
     # Candidate-only IDF can incorrectly downweight the entity shared by the
     # best matches. Use uniform query coverage; BM25 supplies corpus statistics.
     weights={w:1 for w in words}
@@ -91,9 +163,12 @@ def rerank(rows, words, query, k):
     for index,(row,terms) in enumerate(zip(rows,documents)):
         coverage=sum(weights[w] for w in words if w in terms)/denominator
         if len(words)>=4 and coverage<.12:continue
-        title=set(tokenize(row['title']))
+        title=set(row['_title_terms'].split()) if '_title_terms' in row else set(tokenize(row['title']))
         title_coverage=sum(weights[w] for w in words if w in title)/denominator
-        row['lexical_score']=round(coverage+title_coverage+.08/(index+1),6)
+        # New supplementary lanes should recover missing evidence without
+        # perturbing the document-lane tie bonus of already recalled sources.
+        position=row.pop('_document_position',index)
+        row['lexical_score']=round(coverage+title_coverage+.08/(position+1),6)
         ranked.append((row,terms))
     # Diversify near-duplicate results rather than allowing repeated index pages
     # to occupy every context slot. Preserve numbers and dates in token sets.
@@ -115,8 +190,15 @@ def rerank(rows, words, query, k):
     result=[]
     for row in selected:
         body=row.pop('body')
-        row['text'],row['evidence_spans']=excerpt(body,words)
-        row['body_sha256']=hashlib.sha256(body.encode()).hexdigest()
+        row['text'],spans=excerpt(body,words)
+        offset=0;row['evidence_spans']=[]
+        for span in spans:
+            length=len(span['text'])
+            row['evidence_spans'].append({'start':span['start'],'end':span['end'],
+                                         'excerpt_start':offset,'excerpt_end':offset+length})
+            offset+=length+3
+        row['body_sha256']=row.pop('_body_sha256') if '_body_sha256' in row else hashlib.sha256(body.encode()).hexdigest()
+        row.pop('_title_terms',None);row.pop('_body_terms',None)
         row['extraction_policy']=POLICY
         row['source_id']='team:'+row['space']+':'+row['id']
         result.append(row)

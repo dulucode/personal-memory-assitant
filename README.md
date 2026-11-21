@@ -70,6 +70,8 @@ npm ci --prefix qa
 
 门禁使用独立临时数据，不应指向真实个人数据目录；检查产物在 `build/quality/`，不随源码提交。页面基线需要 Windows 与 Chrome。
 
+团队检索的分段召回、v3 索引迁移、万条规模评测与回退边界见 [持续优化记录](docs/RAG_PASSAGE_FOLLOWUP.md)。自动检查同时对照两个历史版本，完整评测不调用付费模型。
+
 - [第一轮：自动检查与诊断](docs/QUALITY_ROUND1.md)
 - [第二轮：事务与任务恢复](docs/RELIABILITY_ROUND2.md)
 - [第三轮：AI 质量、成本与安全](docs/AI_CONTROLS_ROUND3.md)

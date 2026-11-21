@@ -42,36 +42,65 @@ def summarize(rows):
         metrics.update(evidence_recall=statistics.fmean(r['evidence_recall'] for r in positive) if positive else None,
                        context_answerability=statistics.fmean(r['context_answerability'] for r in positive) if positive else None,
                        unanswerable_nonempty_rate=statistics.fmean(bool(r['retrieved']) for r in negative) if negative else None)
+        available=[r['candidate_recall'] for r in positive if r.get('candidate_recall') is not None]
+        metrics['candidate_recall']=statistics.fmean(available) if available else None
         result.append(dict(zip(('strategy','scale','noise','k','dimension','value'),key))|
                       {'questions':len(part),'positive':len(positive),'negative':len(negative),'metrics':metrics,
-                       'p50_ms':percentile([r['duration_ms'] for r in part],.5),'p95_ms':percentile([r['duration_ms'] for r in part],.95)})
+                       'p50_ms':percentile([r['duration_ms'] for r in part],.5),'p95_ms':percentile([r['duration_ms'] for r in part],.95),
+                       'p50_k8_ms':percentile([r['k8_duration_ms'] for r in part],.5),
+                       'p95_k8_ms':percentile([r['k8_duration_ms'] for r in part],.95),
+                       'mean_payload_chars':statistics.fmean(r['payload_chars'] for r in part)})
     return result
 
 
 def acceptance(report, baseline):
-    """Frozen small/medium-corpus CI checks; large-scale limits remain visible."""
+    """Frozen data, scale coverage and absolute/relative quality checks."""
     failures=[]
     for field in ('dataset_sha256','legacy_sha256'):
         if report.get(field)!=baseline[field]:failures.append(field+' changed')
+    if 'previous_sha256' in baseline and report.get('previous_sha256')!=baseline['previous_sha256']:
+        failures.append('previous_sha256 changed')
     for scale in baseline['required_scales']:
         for noise in baseline['required_noise']:
             part=[s for s in report['summary'] if s['scale']==scale and s['noise']==noise and
                   s['k']==baseline['k'] and s['dimension']=='overall']
             current=next((s for s in part if s['strategy']=='current'),None)
-            old=next((s for s in part if s['strategy']=='round5'),None)
+            comparisons=baseline.get('comparisons',['round5'])
+            previous=[next((s for s in part if s['strategy']==name),None) for name in comparisons]
             label=f'{scale}/{noise}'
-            if not current or not old:failures.append(label+' missing comparison');continue
-            for summary in (current,old):
+            if not current or any(s is None for s in previous):failures.append(label+' missing comparison');continue
+            for summary in (current,*previous):
                 for field,expected in baseline['expected_counts'].items():
                     if summary.get(field)!=expected:failures.append(label+'/'+field+' incomplete question set')
             for field,minimum in baseline['minimum'].items():
                 value=current['metrics'].get(field)
                 if value is None or value<minimum:failures.append(label+'/'+field+' below frozen minimum')
-                previous=old['metrics'].get(field)
-                if value is not None and previous is not None and value+baseline['regression_tolerance']<previous:
-                    failures.append(label+'/'+field+' regressed')
+                for old in previous:
+                    old_value=old['metrics'].get(field)
+                    if value is not None and old_value is not None and value+baseline['regression_tolerance']<old_value:
+                        failures.append(label+'/'+field+' regressed against '+old['strategy'])
             rate=current['metrics'].get('unanswerable_nonempty_rate')
             if rate is None or rate>baseline['max_unanswerable_nonempty_rate']:failures.append(label+' no-answer regression')
+    # Also guard each reported subgroup at every K, so aggregate gains cannot
+    # hide a material loss on e.g. long multi-passage or contact questions.
+    for scale in baseline['required_scales']:
+        for noise in baseline['required_noise']:
+            reference=[s for s in report['summary'] if s['strategy']=='current' and s['scale']==scale and
+                       s['noise']==noise and s['k']==baseline['k']]
+            for ref in reference:
+                for k in baseline.get('regression_ks',[]):
+                    matching=[s for s in report['summary'] if s['scale']==scale and s['noise']==noise and s['k']==k and
+                              s['dimension']==ref['dimension'] and s.get('value')==ref.get('value')]
+                    current=next((s for s in matching if s['strategy']=='current'),None)
+                    label=f"{scale}/{noise}/{k}/{ref['dimension']}/{ref.get('value')}"
+                    for strategy in baseline.get('comparisons',['round5']):
+                        old=next((s for s in matching if s['strategy']==strategy),None)
+                        if current is None or old is None:
+                            failures.append(label+' missing subgroup comparison');continue
+                        for field in ('precision','recall','hit','mrr_at_k','ndcg'):
+                            value=current['metrics'].get(field);previous=old['metrics'].get(field)
+                            if value is not None and previous is not None and value+baseline['regression_tolerance']<previous:
+                                failures.append(label+'/'+field+' regressed against '+strategy)
     return {'passed':not failures,'failures':failures,'baseline_version':baseline['version']}
 
 
@@ -79,6 +108,7 @@ def write_report(report,out):
     from backend.evaluation.team_report import dashboard
     (out/'report.json').write_text(json.dumps({k:v for k,v in report.items() if k!='traces'},ensure_ascii=False,indent=2),encoding='utf-8')
     (out/'dashboard.html').write_text(dashboard(report),encoding='utf-8')
+    (out/'evidence-audit.json').write_text(json.dumps(report['evidence_audit'],indent=2),encoding='utf-8')
     with (out/'traces.jsonl').open('w',encoding='utf-8') as stream:
         for trace in report.get('traces',[]):stream.write(json.dumps(trace,ensure_ascii=False)+'\n')
     flat=[]
@@ -100,10 +130,11 @@ def worker(args):
     from backend.evaluation.ranking_metrics import score,bootstrap
     from backend.team_retrieval import POLICY,CANDIDATES,CONTEXT_BUDGET
     from backend.evaluation.team_legacy import search as legacy
+    from backend.evaluation.team_round6 import search as round6
     if not ROOT_DATA_DIR.resolve().is_relative_to(ROOT/'build'):
         raise RuntimeError('Evaluation data must be inside disposable build directory')
     account=accounts.register('Synthetic RAG Owner','synthetic-evaluation-only')
-    rows=[];traces=[];loaded=0
+    rows=[];traces=[];loaded=0;ingestion=[]
     with account_scope(account['id']):
         for noise in args.noise.split(','):
             # FTS5 BM25 uses table-wide statistics: isolate noise corpora.
@@ -111,6 +142,7 @@ def worker(args):
                 org=teams.create_org('Synthetic RAG '+noise);space=org['space_id'];mapping={};reverse={}
                 docs,cases=corpus(max(args.scales),noise);loaded=0
                 for scale in sorted(args.scales):
+                    ingestion_start=time.perf_counter()
                     # Fixture ingestion is batched; search below uses normal production
                     # transactions. We do not measure or claim ingestion throughput.
                     for start in range(loaded,scale,100):
@@ -126,14 +158,28 @@ def worker(args):
                                     mapping[doc['id']]=saved['id'];reverse[saved['id']]=doc['id']
                         if len(reverse)%1000==0:print(f'loaded synthetic {noise} / {len(reverse)}',flush=True)
                     loaded=scale
+                    with teams.transaction() as db:
+                        storage={'database_bytes':db.execute('PRAGMA page_count').fetchone()[0]*db.execute('PRAGMA page_size').fetchone()[0]}
+                        try:storage['table_bytes']={row[0]:row[1] for row in db.execute('SELECT name,sum(pgsize) FROM dbstat GROUP BY name')}
+                        except sqlite3.OperationalError:storage['table_bytes']=None
+                    ingestion.append({'noise':noise,'scale':scale,'incremental_seconds':time.perf_counter()-ingestion_start,**storage})
                     for index,case in enumerate(cases):
-                        strategies=[('round5',legacy)] if args.baseline_only else [('round5',legacy),('current',teams.search)]
+                        strategies=[('round5',legacy)] if args.baseline_only else [('round5',legacy),('round6',round6),('current',teams.search)]
                         if index%2:strategies.reverse()
                         for name,search in strategies:
-                            started=time.perf_counter();results=search(space,case['query'],max(KS));elapsed=(time.perf_counter()-started)*1000
+                            started=time.perf_counter();production=search(space,case['query'],8);production_ms=(time.perf_counter()-started)*1000
+                            diagnostics={}
+                            started=time.perf_counter()
+                            results=search(space,case['query'],max(KS),diagnostics=diagnostics) if name=='current' else search(space,case['query'],max(KS))
+                            elapsed=(time.perf_counter()-started)*1000
+                            if [r['id'] for r in production]!=[r['id'] for r in results[:8]]:raise RuntimeError('K prefix consistency failed')
                             ids=[reverse[r['id']] for r in results]
+                            candidate_ids=[reverse[identity] for identity in diagnostics.get('candidate_ids',[])]
+                            relevant=set(case['grades'])
+                            candidate_recall=len(relevant&set(candidate_ids))/len(relevant) if relevant and name=='current' else None
                             traces.append({'strategy':name,'scale':scale,'noise':noise,'id':case['id'],'query':case['query'],
                                            'grades':case['grades'],'required_facts':case['facts'],
+                                           'diagnostics':diagnostics,'candidate_logical_ids':candidate_ids,
                                            'results':[{'logical_id':reverse[r['id']],**r} for r in results]})
                             for k in KS:
                                 context='\n'.join(r['text'] for r in results[:k]);facts=case['facts']
@@ -141,24 +187,32 @@ def worker(args):
                                 rows.append({'strategy':name,'scale':scale,'noise':noise,'k':k,'id':case['id'],'cluster':case['cluster'],
                                              'kind':case['kind'],'partition':case['partition'],'query':case['query'],'retrieved':ids[:k],
                                              'metrics':score(ids,case['grades'],k),'duration_ms':round(elapsed,3),
+                                             'k8_duration_ms':round(production_ms,3),'candidate_recall':candidate_recall,
+                                             'payload_chars':len(json.dumps(production,ensure_ascii=False)) if k==8 else len(json.dumps(results[:k],ensure_ascii=False)),
                                              'evidence_recall':covered/len(facts) if facts else None,
                                              'context_answerability':float(covered==len(facts)) if facts else None})
                     print(f'completed synthetic {noise} / {scale}',flush=True)
     legacy_hash=hashlib.sha256((ROOT/'backend/evaluation/team_legacy.py').read_bytes().replace(b'\r\n',b'\n')).hexdigest()
     report={'version':VERSION,'generated_at':datetime.now(timezone.utc).isoformat(),'dataset_sha256':fingerprint(),'legacy_sha256':legacy_hash,
             'baseline_commit':'52032a2','scales':args.scales,'noise':args.noise.split(','),'ks':list(KS),
+            'previous_sha256':{path:hashlib.sha256((ROOT/path).read_bytes().replace(b'\r\n',b'\n')).hexdigest() for path in
+                ('backend/evaluation/team_round6.py','backend/evaluation/team_round6_retrieval.py')},
             'retrieval_policy':POLICY,'candidate_limit':CANDIDATES,'context_budget':CONTEXT_BUDGET,
             'retrieval_source_sha256':hashlib.sha256((ROOT/'backend/team_retrieval.py').read_bytes().replace(b'\r\n',b'\n')).hexdigest(),
             'source_files_sha256':{path:hashlib.sha256((ROOT/path).read_bytes().replace(b'\r\n',b'\n')).hexdigest() for path in
-                ('backend/collaboration.py','backend/team_retrieval.py','backend/ai_quality.py','scripts/evaluate_team_rag.py',
-                 'backend/evaluation/team_dataset.py','qa/team-rag-baseline.json')},
+                ('backend/collaboration.py','backend/team_retrieval.py','backend/team_index.py','backend/ai_quality.py','scripts/evaluate_team_rag.py',
+                 'backend/evaluation/team_dataset.py','backend/evaluation/team_round6.py','backend/evaluation/team_round6_retrieval.py',
+                 'backend/evaluation/team_report.py','backend/evaluation/team_evidence.py','qa/team-rag-baseline.json')},
             'environment':{'python':platform.python_version(),'sqlite':sqlite3.sqlite_version,'os':platform.system(),'release':platform.release(),'machine':platform.machine()},
             'trace_file':'traces.jsonl',
+            'ingestion':ingestion,'previous_commit':'d7ceab1',
             'paid_model_calls':False,'offline_network_blocked':True,'real_user_data_used':False,'answer_faithfulness':'not_evaluated','rows':rows,'traces':traces,'summary':summarize(rows),
             'limits':['Synthetic templates share structure across partitions; not independent real-user validation.',
                       'Lexical retrieval only; no actual embeddings, reranker model or generated answers.',
                       'Evidence recall is exact gold-fact text coverage in retrieved excerpts, not semantic faithfulness.',
                       'Latency includes authorization, SQLite connection/search and audit writes; one local process, no load test.',
+                      'K8 latency is measured on a separate actual k=8 call before the k=20 diagnostic call; neither is cold-start latency.',
+                      'Database bytes include all strategies audit writes; no historical disk-size or ingestion-speed comparison is claimed.',
                       'Synthetic ingestion batches 100 production save_document calls per transaction; ingestion throughput is not evaluated.',
                       'No-answer nonempty retrieval is a diagnostic, not by itself proof of a hallucinated answer.',
                       'K=8 matches the current team Agent retrieval tool; precision uses fixed K even with fewer results.']}
@@ -169,6 +223,8 @@ def worker(args):
                     if r['metrics'] and r['k']==8 and all(r[f]==s[f] for f in ('strategy','scale','noise'))]
             report['cluster_bootstrap_at_8'].append({k:s[k] for k in ('strategy','scale','noise')}|
                 {'intervals':bootstrap(sample,('precision','recall','hit','mrr_at_k','ndcg','evidence_recall'))})
+    from backend.evaluation.team_evidence import audit
+    report['evidence_audit']=audit(traces)
     if args.check:
         baseline=json.loads((ROOT/'qa/team-rag-baseline.json').read_text(encoding='utf-8'))
         report['acceptance']=acceptance(report,baseline)
@@ -179,7 +235,7 @@ def worker(args):
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--output',default='build/team-rag')
-    parser.add_argument('--scales',default='100,1000');parser.add_argument('--noise',choices=('low','high','low,high'),default='low,high')
+    parser.add_argument('--scales',default='100,1000,5000,10000');parser.add_argument('--noise',choices=('low','high','low,high'),default='low,high')
     parser.add_argument('--baseline-only',action='store_true');parser.add_argument('--worker',action='store_true',help=argparse.SUPPRESS)
     parser.add_argument('--check',action='store_true',help='Enforce frozen qa/team-rag-baseline.json')
     args=parser.parse_args();args.scales=[int(n) for n in args.scales.split(',')]

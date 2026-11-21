@@ -154,6 +154,8 @@ def snapshot(org):
         index_missing = db.execute('SELECT count(*) FROM documents d JOIN spaces s ON d.space=s.id WHERE s.org=? AND NOT EXISTS(SELECT 1 FROM document_search f WHERE f.id=d.id AND f.space=d.space)',(org,)).fetchone()[0]
         index_orphan = db.execute('SELECT count(*) FROM document_search f JOIN spaces s ON s.id=f.space WHERE s.org=? AND NOT EXISTS(SELECT 1 FROM documents d WHERE d.id=f.id AND d.space=f.space)',(org,)).fetchone()[0]
         bad_files = db.execute('SELECT count(*) FROM files f JOIN documents d ON f.document=d.id JOIN spaces s ON d.space=s.id WHERE s.org=? AND f.size!=length(f.content)',(org,)).fetchone()[0]
+        from .team_index import health as passage_health
+        passages = passage_health(db,org)
         last = db.execute("SELECT created FROM audit WHERE org=? AND action='backup.export' ORDER BY seq DESC LIMIT 1",(org,)).fetchone()
         activities = {r['action']:r['n'] for r in db.execute('SELECT action,count(*) n FROM audit WHERE org=? AND created>=? GROUP BY action',(org,(datetime.now(timezone.utc)-timedelta(days=1)).isoformat()))}
     rows=[]; telemetry_available=True
@@ -171,7 +173,7 @@ def snapshot(org):
     return {'schema_version':1,'app_version':VERSION,'scope':'current_organization','organization_id':org,
             'generated_at':teams.now(),'counts':{'spaces':spaces,'documents':docs,'files':files[0],'file_bytes':files[1],'roles':roles},
             'integrity':{'index_missing':index_missing,'index_orphans':index_orphan,'file_size_mismatches':bad_files,
-                         'healthy':not(index_missing or index_orphan or bad_files),'level':'metadata_only'},
+                         **passages,'healthy':not(index_missing or index_orphan or bad_files or any(passages.values())),'level':'metadata_only'},
             'last_backup_prepared_at':last[0] if last else None,'activity_24h':activities,
             'requests':{'window':'24h, latest 5000 retained samples','available':telemetry_available,'samples':len(rows),'server_errors':server_errors,
                         'client_errors':sum(400<=r['status']<500 for r in rows),

@@ -35,7 +35,7 @@ def transaction():
     try:
         db.execute('PRAGMA foreign_keys=ON')
         db.execute('PRAGMA synchronous=FULL')
-        if db.execute('PRAGMA user_version').fetchone()[0] > 2:
+        if db.execute('PRAGMA user_version').fetchone()[0] > 3:
             raise RuntimeError('团队数据库版本高于当前程序，请使用新版程序')
         db.executescript('''
             CREATE TABLE IF NOT EXISTS organizations(id TEXT PRIMARY KEY,name TEXT NOT NULL,created TEXT NOT NULL);
@@ -50,9 +50,10 @@ def transaction():
             CREATE TABLE IF NOT EXISTS audit(seq INTEGER PRIMARY KEY AUTOINCREMENT,org TEXT NOT NULL,actor TEXT NOT NULL,action TEXT NOT NULL,object TEXT NOT NULL,created TEXT NOT NULL,details TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS team_restores(account TEXT NOT NULL,token TEXT NOT NULL,org TEXT NOT NULL REFERENCES organizations(id),backup_id TEXT NOT NULL,created TEXT NOT NULL,PRIMARY KEY(account,token));
             CREATE TABLE IF NOT EXISTS document_origins(document TEXT PRIMARY KEY REFERENCES documents(id) ON DELETE CASCADE,backup_id TEXT NOT NULL,original_document TEXT NOT NULL,original_author TEXT NOT NULL,original_version INTEGER NOT NULL);
-            PRAGMA user_version=2;
         ''')
         db.execute('BEGIN IMMEDIATE')
+        from . import team_index
+        team_index.ensure(db)
         yield db
         db.commit()
     except BaseException:
@@ -237,6 +238,9 @@ def save_document(space, title, body, identity=None, version=None, file=None):
             identity = uuid4().hex
             db.execute('INSERT INTO documents VALUES (?,?,?,?,?,?,?,?)', (identity, space, title, body, actor(), 1, now(), now()))
         db.execute('INSERT INTO document_search VALUES (?,?,?,?)', (identity, space, ' '.join(tokens(title)), ' '.join(tokens(body))))
+        from . import team_index
+        current_version = db.execute('SELECT version FROM documents WHERE id=?', (identity,)).fetchone()[0]
+        team_index.index_document(db, identity, space, title, body, current_version)
         if file:
             name, content = file
             fid = uuid4().hex
@@ -266,6 +270,8 @@ def remove_document(identity, version):
         if row['version'] != version:
             raise HTTPException(409, '资料已更新，请刷新后再删除')
         db.execute('DELETE FROM document_search WHERE id=?', (identity,))
+        from . import team_index
+        team_index.remove(db, identity)
         db.execute('DELETE FROM documents WHERE id=?', (identity,))
         audit(db, space_access(db, row['space'])['org'], 'document.delete', identity)
 
@@ -280,31 +286,19 @@ def download(identity):
         return dict(row)
 
 
-def search(space, query, k=5):
+def search(space, query, k=5, *, diagnostics=None):
     from . import team_retrieval as retrieval
     k = max(1, min(20, int(k)))
     words = retrieval.query_terms(query)
     with transaction() as db:
         s = space_access(db, space)
-        rows = []
-        if words:
-            # Keep raw and normalized queries: normalization can remove a rare
-            # bridge term that previously recalled a useful supporting document.
-            lanes = list(dict.fromkeys((tuple(tokens(query)[:32]), tuple(words))))
-            pool = {}; fusion = {}
-            for lane in lanes:
-                if not lane: continue
-                expression = ' OR '.join('"'+w+'"' for w in lane)
-                matches = db.execute('''SELECT d.id,d.space,d.title,d.body,d.version,bm25(document_search,0,0,4,1) AS rank
-                    FROM document_search JOIN documents d ON d.id=document_search.id
-                    WHERE document_search MATCH ? AND document_search.space=? ORDER BY rank,d.id LIMIT ?''',
-                    (expression, space, retrieval.CANDIDATES//len(lanes)))
-                for position, match in enumerate(matches):
-                    row = dict(match); identity = row['id']
-                    pool.setdefault(identity, row)
-                    fusion[identity] = fusion.get(identity, 0) + 1/(60+position+1)
-            rows = sorted(pool.values(), key=lambda r: (-fusion[r['id']], r['id']))
+        candidate_start = time.perf_counter()
+        rows = retrieval.candidates(db, space, query, words, diagnostics)
+        candidate_end = time.perf_counter()
         rows = retrieval.rerank(rows, words, query, k)
+        if diagnostics is not None:
+            diagnostics.update(candidate_ms=round((candidate_end-candidate_start)*1000,3),
+                               rerank_excerpt_ms=round((time.perf_counter()-candidate_end)*1000,3))
         audit(db, s['org'], 'document.search', space, results=len(rows))
         return rows
 

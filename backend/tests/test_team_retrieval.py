@@ -1,5 +1,6 @@
 """Original-text evidence, access boundaries and fixed offline evaluation checks."""
 import hashlib
+import copy
 import unittest
 from fastapi import HTTPException
 from backend import ai_quality, collaboration as teams, team_retrieval as retrieval
@@ -11,6 +12,19 @@ from scripts.evaluate_team_rag import acceptance
 
 
 class ExcerptTests(unittest.TestCase):
+    def test_evidence_audit_rejects_changed_hash_ranges_and_excerpt(self):
+        from backend.evaluation.team_evidence import verify_result
+        source={'body':'🙂赤杉港。'}
+        row={'id':'d','space':'s','source_id':'team:s:d','text':'赤杉港',
+             'body_sha256':hashlib.sha256(source['body'].encode()).hexdigest(),
+             'evidence_spans':[{'start':1,'end':4,'excerpt_start':0,'excerpt_end':3}]}
+        verify_result(row,source)
+        for field,value in (('body_sha256','changed'),('source_id','team:other:d'),('text','青谷港')):
+            broken=copy.deepcopy(row);broken[field]=value
+            with self.assertRaises(ValueError):verify_result(broken,source)
+        broken=copy.deepcopy(row);broken['evidence_spans'][0]['end']=99
+        with self.assertRaises(ValueError):verify_result(broken,source)
+
     def test_distant_evidence_and_exact_unicode_offsets(self):
         body='🙂项目规则。\n截止：2027-08-12。\n'+('背景材料不包含地点和考勤。\n'*250)+'地点：赤杉楼。\n'+('重复讨论记录。\n'*250)+'考勤：88%。'
         text,spans=retrieval.excerpt(body,['截止','地点','考勤'])
@@ -78,6 +92,29 @@ class ExcerptTests(unittest.TestCase):
         report['dataset_sha256']='changed'
         self.assertIn('dataset_sha256 changed',acceptance(report,baseline)['failures'])
         report['summary']=[]
+        self.assertFalse(acceptance(report,baseline)['passed'])
+
+    def test_gate_requires_previous_version_and_all_required_scales(self):
+        baseline={'version':'fixture','dataset_sha256':'gold','legacy_sha256':'old','previous_sha256':{'source':'frozen'},
+                  'required_scales':[100,10000],'comparisons':['round5','round6'],
+                  'expected_counts':{'questions':2,'positive':1,'negative':1},
+                  'required_noise':['high'],'k':8,'minimum':{'recall':.8},'max_unanswerable_nonempty_rate':0,'regression_tolerance':.01}
+        report={'dataset_sha256':'gold','legacy_sha256':'old','previous_sha256':{'source':'frozen'},'summary':[]}
+        for scale in (100,10000):
+            for strategy in ('round5','round6','current'):
+                report['summary'].append({'strategy':strategy,'scale':scale,'noise':'high','k':8,'dimension':'overall',
+                    'questions':2,'positive':1,'negative':1,'metrics':{'recall':.9,'unanswerable_nonempty_rate':0}})
+        self.assertTrue(acceptance(report,baseline)['passed'])
+        missing=copy.deepcopy(report);missing['summary']=missing['summary'][:3]
+        self.assertFalse(acceptance(missing,baseline)['passed'])
+        regressed=copy.deepcopy(report);regressed['summary'][-1]['metrics']['recall']=.85
+        self.assertFalse(acceptance(regressed,baseline)['passed'])
+        tampered=copy.deepcopy(report);tampered['previous_sha256']['source']='changed'
+        self.assertFalse(acceptance(tampered,baseline)['passed'])
+        baseline['regression_ks']=[8]
+        for strategy,recall in (('round5',.9),('round6',.9),('current',.6)):
+            report['summary'].append({'strategy':strategy,'scale':100,'noise':'high','k':8,'dimension':'kind','value':'long',
+                'metrics':{'recall':recall}})
         self.assertFalse(acceptance(report,baseline)['passed'])
 
 

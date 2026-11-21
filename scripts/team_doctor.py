@@ -7,6 +7,7 @@ from pathlib import Path
 import shutil
 import sqlite3
 import ssl
+import sys
 from urllib.parse import urlsplit
 
 
@@ -28,13 +29,18 @@ def inspect(data_dir, url=None, cert=None):
             version=db.execute('PRAGMA user_version').fetchone()[0]
             check=db.execute('PRAGMA quick_check').fetchmany(10)
             foreign=db.execute('PRAGMA foreign_key_check').fetchmany(10)
-            add('schema_version',version in (1,2),{'version':version,'supported':[1,2]})
+            add('schema_version',version in (1,2,3),{'version':version,'supported':[1,2,3]})
             add('sqlite_structure',check==[('ok',)],'通过' if check==[('ok',)] else '结构检查失败，未输出业务内容')
             add('foreign_keys',not foreign,{'violations_up_to_10':len(foreign)})
             missing=db.execute('SELECT count(*) FROM documents d WHERE NOT EXISTS(SELECT 1 FROM document_search f WHERE f.id=d.id AND f.space=d.space)').fetchone()[0]
             orphan=db.execute('SELECT count(*) FROM document_search f WHERE NOT EXISTS(SELECT 1 FROM documents d WHERE d.id=f.id AND d.space=f.space)').fetchone()[0]
             files=db.execute('SELECT count(*) FROM files WHERE size!=length(content)').fetchone()[0]
             add('team_data_structure',not(missing or orphan or files),{'missing_index':missing,'orphan_index':orphan,'file_size_mismatches':files,'full_attachment_hash_checked':False})
+            if version==3:
+                sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+                from backend.team_index import health
+                passages=health(db)
+                add('passage_index',not any(passages.values()),passages)
         except sqlite3.Error:add('team_database',False,'无法读取数据库，请检查占用、权限或损坏情况；未修改数据库')
         finally:
             if db is not None:db.close()
