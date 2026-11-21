@@ -309,7 +309,12 @@ def search(space, query, k=5, *, diagnostics=None):
             detail.update(cache_hit=True,candidate_ms=0.,rerank_excerpt_ms=0.)
         if diagnostics is not None:
             diagnostics.update(detail)
-        strong=rows and max(row['query_coverage'] for row in rows)>=.75
+        # Long multi-part questions can still explicitly name a title entity.
+        # Keep those anchored lexical results ahead of cross-script neighbours.
+        anchors=set(detail.get('anchor_terms',[]))
+        anchored=any(anchors.intersection(title) and len(set(words).intersection(title))>=2
+                     for title in (set(retrieval.tokenize(row['title'])) for row in rows))
+        strong=rows and (max(row['query_coverage'] for row in rows)>=.75 or anchored)
         lexical=rows
         if strong or retrieval.literal_query(query) or not words or not semantic.available():
             rows=rows[:k]

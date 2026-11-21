@@ -95,6 +95,18 @@ class TeamSpeedSemanticTests(unittest.TestCase):
                 self.assertEqual(teams.search(self.space,query),[])
             infer.assert_not_called()
 
+    def test_rare_title_entity_anchors_preserve_multi_part_lexical_results(self):
+        with account_scope(self.ids[0]),patch.object(semantic,'available',return_value=True),patch.object(semantic,'search') as infer:
+            doc=teams.save_document(self.space,'银杉工程执行说明','银杉工程地点为青谷港，由合成成员负责。')
+            for i in range(12):teams.save_document(self.space,'青杉工程工作记录 '+str(i),'一般设备检查记录')
+            teams.save_document(self.space,'English policy','Equipment operating policy and allowance notes.')
+            detail={}
+            rows=teams.search(self.space,'汇总银杉工程的地点、考勤规范以及负责联系的人员安排。',8,diagnostics=detail)
+            self.assertTrue(any(r['id']==doc['id'] for r in rows))
+            self.assertLess(max(r['query_coverage'] for r in rows),.75)
+            self.assertEqual(len(detail['anchor_terms']),1)
+            infer.assert_not_called()
+
     @unittest.skipUnless(semantic.available(),'Optional pinned local embedding model is not installed')
     def test_real_model_recovers_all_original_cross_script_cases_at_8(self):
         from backend.evaluation.team_dataset import dataset
