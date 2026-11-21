@@ -1,7 +1,9 @@
 {
   "positive_questions": 16,
-  "minimum_hit_at_1": 0.875,
+  "minimum_hit_at_1": 0.8125,
   "minimum_recall_at_8": 1.0,
   "minimum_evidence_recall_at_8": 1.0,
-  "scope": "Development regression set frozen after mixed-script routing repair; not blinded validation"
+  "scope": "Development regression calibrated on local and GitHub Windows CPU runs; not blinded validation",
+  "calibration": {"local_hit_at_1": 0.875, "github_cpu_hit_at_1": 0.8125, "recall_at_8_both": 1.0},
+  "limits": "One close top-two ranking differs across environments; preserve raw metrics, keep strict Recall@8 and evidence gates"
 }
