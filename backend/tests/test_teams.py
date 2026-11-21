@@ -291,6 +291,7 @@ class TeamTests(unittest.TestCase):
             self.assertIn(source,result['memory_sources'])
             for call in model.call_args_list:
                 self.assertEqual({t['function']['name'] for t in call.kwargs['tools']},server_mode.TEAM_TOOLS)
+                self.assertEqual(call.args[0][0]['content'],agent.TEAM_ANSWER_PROMPT)
             first=json.loads(model.call_args_list[0].args[0][1]['content'])
             self.assertEqual(first['memory_categories'],[])
             self.assertEqual(first['recent_task_results'],[])

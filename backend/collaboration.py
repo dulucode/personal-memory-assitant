@@ -11,12 +11,41 @@ import re
 import secrets
 import sqlite3
 import time
+import threading
+import weakref
 from uuid import uuid4
 
 from fastapi import HTTPException
 from . import runtime_paths, accounts
 
 ROLES = {'owner': 3, 'admin': 2, 'editor': 1, 'viewer': 0}
+_writers = weakref.WeakValueDictionary()
+_readers = weakref.WeakValueDictionary()
+_writers_guard = threading.Lock()
+
+
+def _writer_lock():
+    # Serialize local writers before SQLite's busy/backoff loop. Readers stay independent;
+    # SQLite still arbitrates writers in other processes. Weak entries follow DB lifetime.
+    key = str((runtime_paths.ROOT_DATA_DIR / 'teams.sqlite3').resolve())
+    with _writers_guard:
+        lock = _writers.get(key)
+        if lock is None:
+            lock = threading.RLock()
+            _writers[key] = lock
+        return lock
+
+
+def _reader_limit():
+    # Bound CPU-heavy lexical snapshots; avoid 16 Python ranking loops competing
+    # for the same interpreter. This is per database, not a write lock.
+    key = str((runtime_paths.ROOT_DATA_DIR / 'teams.sqlite3').resolve())
+    with _writers_guard:
+        limit = _readers.get(key)
+        if limit is None:
+            limit = threading.BoundedSemaphore(4)
+            _readers[key] = limit
+        return limit
 
 
 def actor():
@@ -28,6 +57,13 @@ def actor():
 
 @contextmanager
 def transaction():
+    with _writer_lock():
+        with _write_transaction() as db:
+            yield db
+
+
+@contextmanager
+def _write_transaction():
     root = runtime_paths.ROOT_DATA_DIR
     root.mkdir(parents=True, exist_ok=True)
     db = sqlite3.connect(root / 'teams.sqlite3', timeout=20)
@@ -35,6 +71,9 @@ def transaction():
     try:
         db.execute('PRAGMA foreign_keys=ON')
         db.execute('PRAGMA synchronous=FULL')
+        # WAL lets a retrieval snapshot coexist with short committed writes.
+        if db.execute('PRAGMA journal_mode').fetchone()[0]!='wal':
+            db.execute('PRAGMA journal_mode=WAL')
         if db.execute('PRAGMA user_version').fetchone()[0] > 4:
             raise RuntimeError('团队数据库版本高于当前程序，请使用新版程序')
         db.executescript('''
@@ -61,6 +100,35 @@ def transaction():
         raise
     finally:
         db.close()
+
+
+@contextmanager
+def read_transaction():
+    with _reader_limit():
+        with _read_snapshot() as db:
+            yield db
+
+
+@contextmanager
+def _read_snapshot():
+    """Read-only snapshot; migrate through the normal writer before opening it."""
+    path=runtime_paths.ROOT_DATA_DIR/'teams.sqlite3'
+    if not path.exists():
+        with transaction():pass
+    db=sqlite3.connect(path.resolve().as_uri()+'?mode=ro',uri=True,timeout=20)
+    db.row_factory=sqlite3.Row
+    try:
+        version=db.execute('PRAGMA user_version').fetchone()[0]
+        if version>4:raise RuntimeError('团队数据库版本高于当前程序，请使用新版程序')
+        if version<4:
+            db.close()
+            with transaction():pass
+            db=sqlite3.connect(path.resolve().as_uri()+'?mode=ro',uri=True,timeout=20)
+            db.row_factory=sqlite3.Row
+        db.execute('PRAGMA query_only=ON')
+        db.execute('BEGIN')
+        yield db
+    finally:db.close()
 
 
 def now():
@@ -291,7 +359,7 @@ def search(space, query, k=5, *, diagnostics=None):
     from . import team_retrieval_cache as cache,team_semantic as semantic
     k = max(1, min(20, int(k)))
     words = retrieval.query_terms(query)
-    with transaction() as db:
+    with read_transaction() as db:
         s = space_access(db, space)
         candidate_start = time.perf_counter()
         identity=cache.key(db,space,query,retrieval.POLICY)
@@ -316,20 +384,16 @@ def search(space, query, k=5, *, diagnostics=None):
                      for title in (set(retrieval.tokenize(row['title'])) for row in rows))
         strong=rows and (max(row['query_coverage'] for row in rows)>=.75 or anchored)
         lexical=rows
-        if strong or retrieval.literal_query(query) or not words or not semantic.available():
-            rows=rows[:k]
-            audit(db, s['org'], 'document.search', space, results=len(rows))
-            return rows
-        documents=[dict(r) for r in db.execute('SELECT id,space,title,body,version FROM documents WHERE space=?',(space,))]
-    # CPU inference must not hold BEGIN IMMEDIATE and block team writes.
-    start=time.perf_counter()
-    try:matches=semantic.search(documents,query,20,diagnostics)
-    except Exception:
-        # Optional model failure must not break normal lexical search. No text,
-        # query or filesystem exception details are written to operational logs.
-        matches=[]
-        if diagnostics is not None:diagnostics['semantic_status']='unavailable'
-    if diagnostics is not None:diagnostics['semantic_ms']=round((time.perf_counter()-start)*1000,3)
+        expand=not (strong or retrieval.literal_query(query) or not words or not semantic.available())
+        documents=[dict(r) for r in db.execute('SELECT id,space,title,body,version FROM documents WHERE space=?',(space,))] if expand else []
+    # Both expensive lexical reads and CPU inference stay outside the writer.
+    matches=[]
+    if expand:
+        start=time.perf_counter()
+        try:matches=semantic.search(documents,query,20,diagnostics)
+        except Exception:
+            if diagnostics is not None:diagnostics['semantic_status']='unavailable'
+        if diagnostics is not None:diagnostics['semantic_ms']=round((time.perf_counter()-start)*1000,3)
     with transaction() as db:
         s=space_access(db,space)  # Membership may have changed during inference.
         rows=[]

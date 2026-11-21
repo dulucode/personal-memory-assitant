@@ -23,6 +23,8 @@ def worker(args):
     from backend import accounts,collaboration as teams,team_semantic as semantic
     from backend.runtime_paths import account_scope,ROOT_DATA_DIR
     from backend.evaluation.team_cross_language import dataset
+    if args.challenge:
+        from backend.evaluation.team_language_challenge import dataset
     from backend.evaluation.team_passage_v3 import search as previous
     from backend.evaluation.ranking_metrics import score
     from backend.evaluation.team_evidence import verify_result
@@ -74,22 +76,26 @@ def worker(args):
                 'p95_ms':sorted(r['duration_ms'] for r in rows)[int(len(rows)*.95)]})
     one=next(s for s in summary if s['strategy']=='current' and s['k']==1)
     eight=next(s for s in summary if s['strategy']=='current' and s['k']==8)
-    baseline=json.loads((ROOT/'qa/team-cross-language-baseline.json').read_text())
+    baseline=(json.loads((ROOT/'qa/team-language-challenge-baseline.json').read_text())
+              if args.challenge else json.loads((ROOT/'qa/team-cross-language-baseline.json').read_text()))
     failures=[]
     for ok,label in [(len(cases)==baseline['positive_questions'],'question count'),
         (one['metrics']['hit']>=baseline['minimum_hit_at_1'],'Hit@1'),
         (eight['metrics']['recall']>=baseline['minimum_recall_at_8'],'Recall@8'),
         (eight['evidence_recall_at_8']>=baseline['minimum_evidence_recall_at_8'],'Evidence Recall@8')]:
         if not ok:failures.append(label)
-    report={'model':semantic.MODEL_ID,'revision':semantic.REVISION,'model_sha256':semantic.FILES['model.onnx'][1],
-        'source_sha256':{f:hashlib.sha256((ROOT/f).read_bytes().replace(b'\r\n',b'\n')).hexdigest() for f in ('backend/collaboration.py','backend/team_retrieval.py','backend/team_semantic.py','backend/evaluation/team_cross_language.py','scripts/evaluate_team_cross_language.py','qa/team-cross-language-baseline.json')},
+    report={'profile':'challenge-development-regression' if args.challenge else 'frozen-original','model':semantic.MODEL_ID,'revision':semantic.REVISION,'model_sha256':semantic.FILES['model.onnx'][1],
+        'source_sha256':{f:hashlib.sha256((ROOT/f).read_bytes().replace(b'\r\n',b'\n')).hexdigest() for f in ('backend/collaboration.py','backend/team_retrieval.py','backend/team_semantic.py','backend/evaluation/team_cross_language.py','backend/evaluation/team_language_challenge.py','scripts/evaluate_team_cross_language.py','qa/team-cross-language-baseline.json')},
         'runtime':{'onnxruntime':importlib.metadata.version('onnxruntime'),'tokenizers':importlib.metadata.version('tokenizers')},
+        'dataset_sha256':hashlib.sha256(json.dumps((docs,cases),ensure_ascii=False,sort_keys=True).encode()).hexdigest(),
         'documents':len(docs),'questions':len(cases),'summary':summary,'traces':traces,
         'first_request_cold_ms':cold,'generic_no_answer_probes':probe_results,
         'paid_model_calls':False,'offline_network_blocked':True,'actual_local_model':True,
         'limits':['Synthetic topics, not blinded natural-user validation.','Cosine similarity is not answer confidence; no generated answers were evaluated.',
                   'First request cold work is reported separately; other latency samples include per-query work and cache behavior.'],
-        'acceptance':{'passed':not failures,'failures':failures,'baseline':baseline}}
+        'acceptance':{'passed':not failures,'quality_threshold_enforced':True,
+                      'scope':'Development regression thresholds; not blind' if args.challenge else 'Frozen quality thresholds',
+                      'failures':failures,'baseline':baseline}}
     args.output.mkdir(parents=True,exist_ok=True)
     (args.output/'report.json').write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding='utf-8')
     print(json.dumps({'acceptance':report['acceptance'],'current_at_1':one,'current_at_8':eight,'first_cold_ms':cold}))
@@ -98,7 +104,8 @@ def worker(args):
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--output',type=Path,default=Path('build/team-cross-language'))
-    parser.add_argument('--worker',action='store_true');parser.add_argument('--check',action='store_true');args=parser.parse_args()
+    parser.add_argument('--worker',action='store_true');parser.add_argument('--check',action='store_true')
+    parser.add_argument('--challenge',action='store_true',help='Separate development regression set for confusable/mixed-language queries');args=parser.parse_args()
     args.output=args.output.resolve()
     if not args.output.is_relative_to(ROOT/'build'):parser.error('Output must be inside build/')
     if args.worker:return worker(args)
@@ -106,6 +113,7 @@ def main():
         env={**os.environ,'PM_DATA_DIR':str(Path(home)/'data'),'PM_APP_HOME':home,'PM_SKILLS_DIR':str(Path(home)/'skills'),'PM_TEAM_SEMANTIC':'auto'}
         command=[sys.executable,str(Path(__file__).resolve()),'--worker','--output',str(args.output)]
         if args.check:command.append('--check')
+        if args.challenge:command.append('--challenge')
         subprocess.run(command,cwd=ROOT,env=env,check=True,timeout=1200)
 
 

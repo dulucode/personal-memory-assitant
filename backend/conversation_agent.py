@@ -19,7 +19,7 @@ from pydantic import BaseModel, Field, field_validator
 from . import job_agent as jobs, skills
 from .accounts import track_task
 from .llm.client import llm_client
-from .llm.prompts import CONVERSATION_AGENT_PROMPT
+from .llm.prompts import CONVERSATION_AGENT_PROMPT, TEAM_ANSWER_PROMPT
 from .memory import semantic_memory, working_memory, summarizer
 from .memory import categories as memory_categories
 from .memory.schema import Attachment, MAX_ATTACHMENTS, MemoryItem,now_ms
@@ -737,7 +737,7 @@ async def run_loop(store, identity, approved=None):
             task['calls']+=1; safety['steps']+=1; task['phase']='planning'; store.save(task)
             decision = None
             try:
-                messages=[{'role':'system','content':CONVERSATION_AGENT_PROMPT},
+                messages=[{'role':'system','content':TEAM_ANSWER_PROMPT if task['input'].get('team_space') else CONVERSATION_AGENT_PROMPT},
                           {'role':'user','content':json.dumps(context,ensure_ascii=False)}]
                 messages+=task.get('model_messages',[])
                 output=await llm_client.chat(messages,temperature=.1,max_tokens=4500,tools=native_tools(task))

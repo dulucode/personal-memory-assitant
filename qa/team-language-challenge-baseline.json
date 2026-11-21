@@ -1,0 +1,7 @@
+{
+  "positive_questions": 16,
+  "minimum_hit_at_1": 0.875,
+  "minimum_recall_at_8": 1.0,
+  "minimum_evidence_recall_at_8": 1.0,
+  "scope": "Development regression set frozen after mixed-script routing repair; not blinded validation"
+}

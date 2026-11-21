@@ -72,6 +72,8 @@ npm ci --prefix qa
 
 团队检索最新的提速、本地跨语言补充、v4 迁移与复现步骤见 [提速与跨语言说明](docs/RAG_SPEED_CROSS_LANGUAGE.md)；此前句段版见 [历史优化记录](docs/RAG_PASSAGE_FOLLOWUP.md)。完整门禁需要先安装可选 CPU 依赖并运行模型准备命令，CI 会校验和缓存公共模型文件，不调用付费 API。
 
+后续开发分支补充了 [并发与真实 Agent 回答评测](docs/RAG_CONCURRENCY_REAL_ANSWERS.md)：读写分离与受限并发、中英混合路由、团队专用问答提示词，以及实际 DeepSeek Flash 的固定合成资料前后对照。来源有效性和关键词得分不等于全文语义忠实度，完整边界与费用记录见该说明。
+
 - [第一轮：自动检查与诊断](docs/QUALITY_ROUND1.md)
 - [第二轮：事务与任务恢复](docs/RELIABILITY_ROUND2.md)
 - [第三轮：AI 质量、成本与安全](docs/AI_CONTROLS_ROUND3.md)

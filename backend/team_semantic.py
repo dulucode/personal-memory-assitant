@@ -38,10 +38,12 @@ def available():
 
 
 def opposite_script(query,text):
-    """Conservative Han/Latin routing; this does not claim language detection."""
+    """Han/Latin fallback routing; mixed queries can retrieve either script."""
     q_han=bool(re.search(r'[\u3400-\u9fff]',query))
     han=len(re.findall(r'[\u3400-\u9fff]',text))
     latin=len(re.findall(r'[a-zA-Z]',text))
+    if q_han and re.search(r'[a-zA-Z]{3,}',query):
+        return han>0 or latin>=8
     return latin>=8 and latin>2*han if q_han else bool(re.search('[a-zA-Z]',query)) and han>latin/2
 
 
