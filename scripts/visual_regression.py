@@ -66,6 +66,7 @@ try:
                     # Chat's checked/disabled toggle is initialized even on an API error.
                     if module=='chat' and state=='long':condition='!document.querySelector("#chat-agent-task").hidden'
                     if module=='chat' and state=='error':condition='document.querySelector("#chat-agent-unavailable")?.hidden===false'
+                    if module=='library':condition='!!document.querySelector("#lib-body").textContent.trim()&&!document.querySelector("#lib-body .lib-loading:not(.err)")'
                     run('wait','--fn',condition)
                 if args.inject_stats_regression and module=='stats':
                     js('(()=>{const s=document.createElement("style");s.textContent=".stats-chart-card svg{width:100%;height:auto;display:block}";document.head.append(s);return true})()')
