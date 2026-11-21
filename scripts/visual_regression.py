@@ -65,6 +65,7 @@ try:
                     condition={'stats':'!document.querySelector("#stats-cards").textContent.includes("统计加载中")','library':'!!document.querySelector("#lib-body").textContent.trim()','skills':'!!document.querySelector("#view-skills .view-load-status")&&(document.querySelector("#view-skills .view-load-status").hidden||document.querySelector("#view-skills .view-load-status button").hidden===false)','ppt':'!!document.querySelector("#ppt-scenario").options.length','chat':'document.querySelector("#chat-agent-mode")?.disabled===true'}[module]
                     # Chat's checked/disabled toggle is initialized even on an API error.
                     if module=='chat' and state=='long':condition='!document.querySelector("#chat-agent-task").hidden'
+                    if module=='chat' and state=='error':condition='document.querySelector("#chat-agent-unavailable")?.hidden===false'
                     run('wait','--fn',condition)
                 if args.inject_stats_regression and module=='stats':
                     js('(()=>{const s=document.createElement("style");s.textContent=".stats-chart-card svg{width:100%;height:auto;display:block}";document.head.append(s);return true})()')

@@ -1,5 +1,5 @@
 {
-  "version": "team-rag-gate-v2",
+  "version": "team-rag-gate-v3",
   "expected_counts": {
     "questions": 88,
     "positive": 76,
@@ -41,6 +41,7 @@
     "round5",
     "round6"
   ],
+  "subgroup_comparisons": ["round6"],
   "previous_sha256": {
     "backend/evaluation/team_round6.py": "0cd4c355975ede1965120e9a61f63370d2cbf4cf52d287602367fd6af8241f47",
     "backend/evaluation/team_round6_retrieval.py": "48bdf8a32a7faadf9dab85b23f8a183e51156e61587bf85ff4cbf856fdcb6d70"

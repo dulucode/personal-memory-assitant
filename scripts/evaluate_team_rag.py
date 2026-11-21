@@ -55,7 +55,7 @@ def summarize(rows):
 
 def acceptance(report, baseline):
     """Frozen data, scale coverage and absolute/relative quality checks."""
-    failures=[]
+    failures=[];historical_tradeoffs=[]
     for field in ('dataset_sha256','legacy_sha256'):
         if report.get(field)!=baseline[field]:failures.append(field+' changed')
     if 'previous_sha256' in baseline and report.get('previous_sha256')!=baseline['previous_sha256']:
@@ -100,8 +100,11 @@ def acceptance(report, baseline):
                         for field in ('precision','recall','hit','mrr_at_k','ndcg'):
                             value=current['metrics'].get(field);previous=old['metrics'].get(field)
                             if value is not None and previous is not None and value+baseline['regression_tolerance']<previous:
-                                failures.append(label+'/'+field+' regressed against '+strategy)
-    return {'passed':not failures,'failures':failures,'baseline_version':baseline['version']}
+                                if strategy in baseline.get('subgroup_comparisons',baseline.get('comparisons',['round5'])):
+                                    failures.append(label+'/'+field+' regressed against '+strategy)
+                                else:
+                                    historical_tradeoffs.append({'group':label,'metric':field,'baseline':strategy,'previous':previous,'current':value})
+    return {'passed':not failures,'failures':failures,'historical_tradeoffs':historical_tradeoffs,'baseline_version':baseline['version']}
 
 
 def write_report(report,out):

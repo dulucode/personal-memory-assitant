@@ -83,6 +83,7 @@ class ExcerptTests(unittest.TestCase):
         self.assertTrue(acceptance(report,baseline)['passed'])
         report['summary'][1]['questions']=1
         self.assertFalse(acceptance(report,baseline)['passed'])
+
         report['summary'][1]['questions']=2
         report['summary'][1]['metrics']['recall']=.7
         self.assertFalse(acceptance(report,baseline)['passed'])
@@ -115,6 +116,14 @@ class ExcerptTests(unittest.TestCase):
         for strategy,recall in (('round5',.9),('round6',.9),('current',.6)):
             report['summary'].append({'strategy':strategy,'scale':100,'noise':'high','k':8,'dimension':'kind','value':'long',
                 'metrics':{'recall':recall}})
+        self.assertFalse(acceptance(report,baseline)['passed'])
+        baseline['subgroup_comparisons']=['round6']
+        report['summary'][-3]['metrics']['recall']=1.0
+        report['summary'][-1]['metrics']['recall']=.9
+        result=acceptance(report,baseline)
+        self.assertTrue(result['passed'])
+        self.assertTrue(result['historical_tradeoffs'])
+        report['summary'][-1]['metrics']['recall']=.8
         self.assertFalse(acceptance(report,baseline)['passed'])
 
 
