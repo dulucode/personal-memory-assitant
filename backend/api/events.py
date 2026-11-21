@@ -8,7 +8,7 @@ import asyncio
 import json
 import logging
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 from fastapi.responses import StreamingResponse
 
 from ..events.bus import bus
@@ -19,9 +19,11 @@ router = APIRouter()
 
 
 @router.get("/events")
-async def events():
+async def events(request: Request):
     """SSE 长连接：前端 new EventSource('/api/events') 订阅。"""
     queue = bus.subscribe()
+    from .. import server_mode, accounts
+    token = request.cookies.get(accounts.COOKIE)
 
     async def event_generator():
         # 连接建立立刻发 hello（时间戳交给 bus 自动填）
@@ -38,7 +40,15 @@ async def events():
         try:
             while True:
                 # 等下一条事件
-                event = await queue.get()
+                try:
+                    event = await asyncio.wait_for(queue.get(), timeout=15)
+                except asyncio.TimeoutError:
+                    event = None
+                if server_mode.enabled() and not accounts.authenticated(token):
+                    break
+                if event is None:
+                    yield ': heartbeat\n\n'
+                    continue
                 yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
                 if event.get("type") == "account.revoked":
                     break

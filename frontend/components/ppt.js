@@ -6,6 +6,7 @@
  * 后端：/api/ppt/*（见 backend/api/ppt.py）。esc/toast 复用 ui.js。
  */
 import { esc, toast } from './ui.js?v=pm25';
+import { initPptPresentation, syncPptPresentation, presentFiles, presentImages, presentOutline } from './ppt-presentation.js?v=pptref1';
 
 const state = {
   ready: false,
@@ -27,6 +28,13 @@ const state = {
   generating: false,
   pollTimer: null,
   currentPid: '',
+  step: 1,
+  maxStep: 1,
+  outlineStale: false,
+  reviewed: false,
+  outlineInputs: '',
+  jobState: 'idle',
+  viewingHistory: false,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -46,6 +54,28 @@ async function api(path, options = {}) {
 // ---------------------------------------------------------------------------
 
 export function initPptView() {
+  $('ppt-step-prev')?.addEventListener('click', () => setStep(state.step - 1));
+  $('ppt-step-next')?.addEventListener('click', () => {
+    if (state.step === 3) {
+      if (outlineProblem()) return;
+      state.reviewed = true;
+      if (state.viewingHistory) {
+        state.viewingHistory = false;
+        $('ppt-progress-panel').hidden = true; $('ppt-result-panel').hidden = true;
+      }
+    }
+    state.maxStep = Math.max(state.maxStep, Math.min(4, state.step + 1));
+    setStep(state.step + 1);
+  });
+  document.querySelectorAll('.ppt-stepper [data-ppt-step]').forEach(button => button.addEventListener('click', () => setStep(Number(button.dataset.pptStep))));
+  $('ppt-status-retry')?.addEventListener('click', () => {
+    if (state.currentPid && state.generating) pollStatus(state.currentPid);
+  });
+  ['ppt-title', 'ppt-note', 'ppt-topic', 'ppt-audience', 'ppt-scenario', 'ppt-pages', 'ppt-theme', 'ppt-design', 'ppt-illustrations'].forEach(id => {
+    $(id)?.addEventListener(id === 'ppt-title' || id === 'ppt-note' || id === 'ppt-topic' ? 'input' : 'change', () => {
+      if (state.outline && basicInputs() !== state.outlineInputs) invalidateOutline();
+    });
+  });
   $('ppt-upload-btn')?.addEventListener('click', doUpload);
   $('ppt-image-import')?.addEventListener('click', () => uploadBatch($('ppt-image-files').files, $('ppt-image-files')));
   $('ppt-image-folder-btn')?.addEventListener('click', () => $('ppt-image-folder').click());
@@ -58,15 +88,16 @@ export function initPptView() {
     setMaterialsBusy(true);
     try {
       const r=await api(`/api/ppt/upload_assets/${id}`);
-      resetMaterials();restoreImageSelection(id);
+      resetMaterials(true);restoreImageSelection(id);
       applyMaterials(r,false);await awaitMaterials(r);
     } catch(err) {toast(err.message,'err');}
     finally {setMaterialsBusy(false);}
   });
   $('ppt-new-materials')?.addEventListener('click', () => {
     if (state.uploading || state.planning || state.generating) return;
+    if (state.outline && !confirm('新建素材组会清空当前素材选择和大纲，基本信息保留；是否继续？')) return;
     resetMaterials();
-    toast('已开始独立制作，论文、配图、大纲和记忆选取已清空；历史素材可主动载入','ok');
+    toast('已新建素材组，基本信息保留；可导入新论文或选取记忆素材','ok');
   });
   $('ppt-delete-materials')?.addEventListener('click', deleteMaterials);
   $('ppt-images-select-all')?.addEventListener('click', () => selectAllImages(true));
@@ -79,20 +110,88 @@ export function initPptView() {
   });
   $('ppt-outline-add')?.addEventListener('click', () => {
     if (!state.outline) return;
-    state.outline.slides.push({ title: '新页面', layout: 'bullets', section: '', core: '' });
+    state.outline.slides.push({ title: '新页面', layout: 'bullets', section: state.outline.sections.at(-1) || '未分组', core: '' });
+    outlineEdited();
     renderOutline();
   });
   $('ppt-history')?.addEventListener('click', onHistoryClick);
-  ['ppt-design', 'ppt-illustrations'].forEach(id => $(id)?.addEventListener('change', () => {
-    if (!state.outline) return;
-    state.outline = null; state.outlineId = '';
-    $('ppt-outline-list').innerHTML = ''; $('ppt-gen-row').hidden = true;
-    toast('生成选项已更改，请重新生成大纲', 'warn');
-  }));
+  initPptPresentation(state, { outlineEdited, renderOutline, uploadBatch, searchMemories });
   state.ready = true;
+  syncWizard();
 }
 
-export async function loadPptView() {
+function basicInputs() {
+  return JSON.stringify(['ppt-title', 'ppt-note', 'ppt-topic', 'ppt-audience', 'ppt-scenario', 'ppt-pages', 'ppt-theme', 'ppt-design', 'ppt-illustrations'].map(id => $(id)?.value || ''));
+}
+
+function outlineProblem() {
+  if (!state.outline || !state.outlineId) return '请先生成大纲，再确认进入下一步。';
+  if (state.outlineStale) return '基本信息或素材已更改，请重新生成大纲后继续。';
+  const o = state.outline;
+  if (!o.slides.length) return '大纲至少需要保留一页。';
+  if (o.slides.some(s => !s.title?.trim() || !s.core?.trim())) return '请补齐每页的标题和核心信息。';
+  const count = o.slides.filter(s => s.layout === 'illustration').length;
+  if (o.illustration_mode === 'auto' ? count < 1 || count > o.illustration_limit : count !== (o.illustration_limit || 0)) return '概念配图页数与所选模式不符，请调整大纲后继续。';
+  if (o.slides.some(s => s.layout === 'illustration' && !s.art_prompt?.trim())) return '请补齐概念配图描述。';
+  return '';
+}
+
+function setStep(step) {
+  if (step < 1 || step > state.maxStep || step > 4 || state.uploading || state.planning) return;
+  state.step = step;
+  syncWizard();
+  $('ppt-step-content').scrollTop = 0;
+  $('ppt-step-title-' + step)?.focus({preventScroll: true});
+}
+
+function syncWizard() {
+  syncPptPresentation(state);
+  const busy = state.uploading || state.planning;
+  document.querySelectorAll('[data-ppt-panel]').forEach(panel => panel.hidden = Number(panel.dataset.pptPanel) !== state.step);
+  document.querySelectorAll('.ppt-stepper [data-ppt-step]').forEach(button => {
+    const step = Number(button.dataset.pptStep);
+    button.disabled = busy || step > state.maxStep;
+    button.classList.toggle('current', step === state.step);
+    button.classList.toggle('complete', step < state.step || step === 4 && state.jobState === 'done' && !state.viewingHistory);
+    if (step === state.step) button.setAttribute('aria-current', 'step'); else button.removeAttribute('aria-current');
+    button.querySelector('.ppt-step-dot').textContent = step < state.step ? '✓' : String(step);
+  });
+  $('ppt-step-fill').style.width = ((state.step - 1) / 3 * 100) + '%';
+  $('ppt-step-caption').textContent = `第 ${state.step} 步，共 4 步`;
+  $('ppt-step-prev').hidden = state.step === 1;
+  $('ppt-step-prev').disabled = busy;
+  const next = $('ppt-step-next');
+  next.hidden = state.step === 4;
+  next.textContent = ['', '下一步：素材导入', '下一步：大纲检查', '下一步：生成PPT'][state.step] || '下一步';
+  next.disabled = busy || state.step === 3 && (!!outlineProblem() || state.generating);
+  $('ppt-step-feedback').textContent = busy ? (state.uploading ? '正在处理素材，请稍候。' : '正在生成大纲，请稍候。') :
+    state.generating ? 'PPT正在后台生成，可返回查看；生成期间暂不能修改内容。' :
+    state.step === 3 ? outlineProblem() || '大纲检查完成后，点击下一步确认。' : state.step === 2 ? '可跳过文件上传，直接使用记忆库素材。' : '';
+  $('ppt-outline-change-note').hidden = !state.outlineStale;
+  $('ppt-outline-empty').hidden = !!state.outline;
+  $('ppt-outline-btn').textContent = state.planning ? '正在生成大纲…' : state.outline ? '✦ AI 优化大纲' : '✦ 生成大纲';
+  const generate = $('ppt-generate-btn');
+  generate.hidden = state.viewingHistory;
+  generate.disabled = busy || state.generating || !state.reviewed || !!outlineProblem();
+  generate.textContent = state.generating ? '正在生成PPT…' : state.jobState === 'failed' ? '重新生成PPT' : state.jobState === 'done' ? '再次生成PPT' : '开始生成PPT';
+  $('ppt-generation-summary').textContent = state.viewingHistory ? '正在查看历史作品，当前制作内容仍保留。' :
+    state.outline ? `${state.outline.title || '学术汇报'} · ${state.outline.slides.length} 页正文大纲已确认，点击下方按钮开始生成。` : '请先完成大纲检查。';
+}
+
+function outlineEdited() {
+  state.reviewed = false;
+  state.maxStep = Math.min(3, state.maxStep);
+  state.viewingHistory = false;
+  syncWizard();
+}
+
+let loadingView = null;
+export function loadPptView() {
+  if (!loadingView) loadingView = refreshPptView().finally(() => { loadingView = null; });
+  return loadingView;
+}
+
+async function refreshPptView() {
   if (!state.scenarios.length) {
     try {
       const p = await api('/api/ppt/presets');
@@ -103,14 +202,14 @@ export async function loadPptView() {
       fillSelect('ppt-scenario', p.scenarios.map(s => ({ v: s.id, t: s.label })));
       fillSelect('ppt-pages', p.page_targets.map(t => ({ v: t.id, t: t.label })), 'medium');
       fillSelect('ppt-theme', state.themes.map(t => ({ v: t.id, t: t.label })), 'ivory');
-    } catch (e) { toast(`预设加载失败：${e.message}`, 'err'); }
+    } catch (e) { toast(`预设加载失败：${e.message}`, 'err'); return false; }
   }
   if (!state.restored) {
     state.restored=true;
     resetMaterials(); // Historic papers enter this session only by explicit selection.
   }
-  refreshHistory();
-  refreshMaterials();
+  const results = await Promise.all([refreshHistory(), refreshMaterials()]);
+  return results.every(value => value !== false);
 }
 
 function fillSelect(id, items, defVal) {
@@ -129,8 +228,9 @@ async function doUpload() {
 }
 
 function invalidateOutline() {
-  state.outline=null;state.outlineId='';
-  $('ppt-outline-list').innerHTML='';$('ppt-gen-row').hidden=true;
+  // Keep the user's edited outline visible until replacement succeeds.
+  state.outlineStale = !!state.outline;
+  outlineEdited();
 }
 function persistMaterials() {
   if (!state.uploadId) return;
@@ -159,13 +259,19 @@ function forgetImageSelection(id) {
     if (legacy?.uploadId===id) window.pmStorage.removeItem('pm-ppt-materials-v1');
   } catch {/* 不影响服务器上的删除 */}
 }
-function resetMaterials() {
+function resetMaterials(keepOutline = false) {
   state.uploadId='';state.uploadFiles=[];state.extractedImages=[];state.selectedImages.clear();
-  state.imageSelection='auto';state.memSelected.clear();invalidateOutline();
-  for (const id of ['ppt-file','ppt-image-files','ppt-image-folder','ppt-title','ppt-note','ppt-mem-search']) if ($(id)) $(id).value='';
+  state.imageSelection='auto';state.memSelected.clear();
+  if (!keepOutline) {
+    state.outline = null; state.outlineId = ''; state.outlineStale = false;
+    $('ppt-outline-list').innerHTML = ''; $('ppt-gen-row').hidden = true;
+  }
+  invalidateOutline();
+  for (const id of ['ppt-file','ppt-image-files','ppt-image-folder','ppt-mem-search']) if ($(id)) $(id).value='';
   $('ppt-material-select').value='';$('ppt-mem-results').innerHTML='';renderMemChips();
   $('ppt-upload-progress').hidden=true;$('ppt-progress-panel').hidden=true;$('ppt-result-panel').hidden=true;
   state.currentPid='';if (state.pollTimer) clearTimeout(state.pollTimer);state.pollTimer=null;
+  state.jobState = 'idle'; state.viewingHistory = false; $('ppt-status-retry').hidden = true;
   renderFiles();renderImageThumbs();syncMaterialControls();
 }
 async function deleteMaterials() {
@@ -183,7 +289,7 @@ async function refreshMaterials() {
     const r=await api('/api/ppt/materials');
     fillSelect('ppt-material-select',[{v:'',t:'选择本机已有论文素材组'},...r.items.map(it => ({v:it.upload_id,t:`${it.label} · ${it.image_count} 张图 · ${it.upload_id}`}))]);
     $('ppt-material-select').value=state.uploadId;
-  } catch(e) {console.warn('[ppt materials]',e.message);}
+  } catch(e) {console.warn('[ppt materials]',e.message);return false;}
 }
 function setMaterialsBusy(busy) {
   state.uploading=busy;syncMaterialControls();
@@ -193,6 +299,8 @@ function syncMaterialControls() {
   ['ppt-upload-btn','ppt-file','ppt-image-import','ppt-image-files','ppt-image-folder-btn',
    'ppt-image-folder','ppt-new-materials','ppt-material-select','ppt-outline-btn','ppt-generate-btn',
    'ppt-mem-search-btn','ppt-mem-search','ppt-illustrations','ppt-design'].forEach(id => {if ($(id)) $(id).disabled=busy;});
+  ['ppt-title','ppt-note','ppt-topic','ppt-audience','ppt-scenario','ppt-pages','ppt-theme','ppt-outline-add','ppt-section-add'].forEach(id => {if ($(id)) $(id).disabled=busy;});
+  $('ppt-outline-list').querySelectorAll('input,textarea,select,button').forEach(el => el.disabled=busy);
   $('ppt-delete-materials').disabled=busy || !state.uploadId;
   ['ppt-images-select-all','ppt-images-select-none'].forEach(id => $(id).disabled=busy || !state.extractedImages.length);
   $('ppt-files-list').querySelectorAll('button').forEach(el => el.disabled=busy);
@@ -203,6 +311,7 @@ function syncMaterialControls() {
     const valid = state.outline.illustration_mode === 'auto' ? count >= 1 && count <= state.outline.illustration_limit : count === (state.outline.illustration_limit || 0);
     $('ppt-generate-btn').disabled = busy || !valid;
   }
+  syncWizard();
 }
 function showUploadProgress(message,pct,detail='') {
   $('ppt-upload-progress').hidden=false;$('ppt-upload-message').textContent=message;
@@ -246,6 +355,7 @@ async function awaitMaterials(r) {
   }
   if (r.status==='failed' || r.status==='interrupted') throw new Error(r.error || r.message || '素材处理失败');
   showUploadProgress('上传与素材处理完成',100,'可以生成大纲并核对配图');
+  $('ppt-upload-progress').hidden = true;
   if (r.warnings?.length) toast(r.warnings.join('；'),'warn');
   return r;
 }
@@ -321,6 +431,7 @@ function renderImageThumbs() {
     card.querySelector('[data-save]')?.addEventListener('click', () => mutateImage(card,false));
     card.querySelector('[data-delete]')?.addEventListener('click', () => mutateImage(card,true));
   });
+  presentImages();
   syncMaterialControls();
 }
 
@@ -352,6 +463,7 @@ function renderFiles() {
       <span class="ppt-file-meta">${f.kind === 'doc' ? `${f.chars} 字` : '图片资产'}</span>
       ${f.kind==='doc' ? `<button type="button" class="sb-btn danger" data-delete-paper="${esc(f.name)}">删除论文</button>` : ''}
     </div>`).join('');
+  presentFiles(state.uploadFiles);
   box.querySelectorAll('[data-delete-paper]').forEach(btn => btn.addEventListener('click', () => deletePaper(btn.dataset.deletePaper)));
 }
 
@@ -417,11 +529,12 @@ function renderMemChips() {
 
 async function makeOutline() {
   if (state.uploading || state.planning || state.generating) return;
+  if (state.outline && !confirm('重新生成会替换当前大纲及手动编辑；若生成失败会保留当前大纲，是否继续？')) return;
   const scenario = $('ppt-scenario')?.value || 'literature';
   const pageTarget = $('ppt-pages')?.value || 'medium';
   const theme = $('ppt-theme')?.value || 'ivory';
   const titleHint = $('ppt-title')?.value?.trim() || '';
-  const userNote = $('ppt-note')?.value?.trim() || '';
+  const userNote = [($('ppt-topic')?.value?.trim() ? '研究主题：' + $('ppt-topic').value.trim() : ''), '受众层次：' + $('ppt-audience').value, $('ppt-note')?.value?.trim() || ''].filter(Boolean).join('；');
   const memoryIds = [...state.memSelected.keys()];
   if (!state.uploadId && !memoryIds.length) {
     toast('请先提供素材：上传论文/报告，或勾选记忆库条目', 'warn'); return;
@@ -451,11 +564,15 @@ async function makeOutline() {
     persistMaterials();
     renderImageThumbs();
     if (!($('ppt-title')?.value || '').trim()) $('ppt-title').value = r.outline.title || '';
+    state.outlineStale = false; state.outlineInputs = basicInputs();
+    state.reviewed = false; state.maxStep = 3; state.viewingHistory = false;
+    state.jobState = 'idle'; state.currentPid = '';
+    $('ppt-progress-panel').hidden = true; $('ppt-result-panel').hidden = true; $('ppt-status-retry').hidden = true;
     renderOutline();
     if (r.warnings?.length) toast(r.warnings.join('；'), 'warn');
     toast(`大纲已生成：${r.outline.slides.length} 页，可编辑后生成`, 'ok');
   } catch (e) { toast(`大纲生成失败：${e.message}`, 'err'); }
-  finally {state.planning=false;syncMaterialControls();btn.textContent = '生成大纲'; }
+  finally {state.planning=false;syncMaterialControls(); }
 }
 
 function renderOutline() {
@@ -497,17 +614,19 @@ function renderOutline() {
       </div>`).join('')}`;
   box.querySelectorAll('.ppt-outline-row').forEach(row => {
     const i = Number(row.dataset.i);
-    row.querySelector('.ppt-ol-title').addEventListener('input', e => { state.outline.slides[i].title = e.target.value; });
+    row.querySelector('.ppt-ol-title').addEventListener('input', e => { state.outline.slides[i].title = e.target.value; outlineEdited(); });
     row.querySelector('.ppt-ol-title').addEventListener('change', renderOutline);
     row.querySelector('.ppt-ol-layout').addEventListener('change', e => {
       state.outline.slides[i].layout = e.target.value;
+      outlineEdited();
       if (!['figureLeft', 'figureRight', 'figureTop'].includes(e.target.value)) state.outline.slides[i].figure = '';
       renderOutline();
     });
-    row.querySelector('.ppt-ol-art')?.addEventListener('input', e => { state.outline.slides[i].art_prompt = e.target.value; });
-    row.querySelector('.ppt-ol-core').addEventListener('input', e => { state.outline.slides[i].core = e.target.value; });
+    row.querySelector('.ppt-ol-art')?.addEventListener('input', e => { state.outline.slides[i].art_prompt = e.target.value; outlineEdited(); });
+    row.querySelector('.ppt-ol-core').addEventListener('input', e => { state.outline.slides[i].core = e.target.value; outlineEdited(); });
     row.querySelector('.ppt-ol-figure').addEventListener('change', e => {
       state.outline.slides[i].figure = e.target.value;
+      outlineEdited();
       if (e.target.value && !['figureLeft', 'figureRight', 'figureTop'].includes(state.outline.slides[i].layout)) {
         state.outline.slides[i].layout = 'figureLeft';
       }
@@ -515,9 +634,12 @@ function renderOutline() {
     });
     row.querySelector('.ppt-ol-del').addEventListener('click', () => {
       state.outline.slides.splice(i, 1);
+      outlineEdited();
       renderOutline();
     });
   });
+  presentOutline(state, { outlineEdited, renderOutline });
+  syncMaterialControls();
 }
 
 // ---------------------------------------------------------------------------
@@ -527,6 +649,7 @@ function renderOutline() {
 async function startGenerate() {
   if (state.uploading || state.planning) return;
   if (state.generating) { toast('已有任务在生成中', 'warn'); return; }
+  if (state.step !== 4 || !state.reviewed || state.viewingHistory || outlineProblem()) { toast('请先完成大纲检查并点击下一步确认。', 'warn'); return; }
   if (!state.outline || !state.outlineId) { toast('请先生成大纲', 'warn'); return; }
   const o = state.outline;
   if (!o.slides.length) { toast('大纲没有页面', 'warn'); return; }
@@ -535,6 +658,8 @@ async function startGenerate() {
     toast('概念配图页数与所选模式不符，请调整大纲或重新生成。', 'warn'); return;
   }
   state.generating = true;
+  state.jobState = 'running'; state.viewingHistory = false;
+  $('ppt-status-retry').hidden = true;
   syncMaterialControls();
   $('ppt-generate-btn').disabled = true;
   const payload = {
@@ -557,7 +682,10 @@ async function startGenerate() {
     pollStatus(r.id);
   } catch (e) {
     state.generating = false;
+    state.jobState = 'failed';
     syncMaterialControls();
+    $('ppt-progress-panel').hidden = false;
+    renderStages('extract', 0, '未能启动生成', e.message);
     toast(`生成启动失败：${e.message}`, 'err');
   }
 }
@@ -599,27 +727,36 @@ function renderStages(stage, pct, message, error, contentReport, pid = state.cur
 }
 
 function pollStatus(pid) {
-  if (state.pollTimer) clearInterval(state.pollTimer);
-  state.pollTimer = setInterval(async () => {
+  if (state.pollTimer) clearTimeout(state.pollTimer);
+  $('ppt-status-retry').hidden = true;
+  const tick = async () => {
     try {
       const s = await api(`/api/ppt/status/${pid}`);
+      if (pid !== state.currentPid) return;
       if (s.error) renderStages(s.failed_stage || 'failed', s.pct, s.message || '', s.error, s.content_report);
       else renderStages(s.stage, s.pct, s.message);
       if (s.done) {
-        clearInterval(state.pollTimer);
         state.pollTimer = null;
         state.generating = false;
+        state.jobState = s.error ? 'failed' : 'done';
         syncMaterialControls();
         if (s.stage === 'done' || !s.error) { showResult(pid); }
         refreshHistory();
+      } else {
+        state.pollTimer = setTimeout(tick, 2000);
       }
     } catch (e) {
-      clearInterval(state.pollTimer); state.pollTimer = null;
-      state.generating = false;
+      if (pid !== state.currentPid) return;
+      state.pollTimer = null;
+      // A lost connection does not prove the backend stopped: do not start duplicates.
+      $('ppt-status-retry').hidden = false;
+      $('ppt-progress-panel').hidden = false;
+      renderStages('content', 0, '连接暂时中断，后台任务可能仍在继续；请重新连接进度。', e.message);
       syncMaterialControls();
       toast(`进度查询失败：${e.message}`, 'err');
     }
-  }, 2000);
+  };
+  tick();
 }
 
 function showResult(pid) {
@@ -627,6 +764,7 @@ function showResult(pid) {
   panel.hidden = false;
   panel.dataset.pid = pid;
   api(`/api/ppt/list`).then(r => {
+    if (panel.dataset.pid !== pid) return;
     const meta = (r.items || []).find(x => x.id === pid);
     $('ppt-result-body').innerHTML = `
       <h3 class="ppt-result-title">${esc(meta?.title || '学术汇报')}</h3>
@@ -662,22 +800,25 @@ async function refreshHistory() {
     const r = await api('/api/ppt/list');
     const items = r.items || [];
     if (!items.length) { box.innerHTML = '<p class="ppt-hint">还没有作品。从左侧开始创建第一份学术汇报吧。</p>'; return; }
-    const statusMap = { done: '✅', running: '⏳', failed: '❌', interrupted: '⚠️' };
+    const statusMap = { done: '', running: '⏳', failed: '❌', interrupted: '⚠️' };
     box.innerHTML = items.map(it => `
       <div class="ppt-hist-item" data-pid="${esc(it.id)}">
         <div class="ppt-hist-main">
-          <b class="ppt-hist-title" title="${esc(it.title)}">${statusMap[it.status] || '📄'} ${esc(it.title)}</b>
-          <span class="ppt-hist-meta">${esc(it.scenario_label || '')} · ${it.page_count ?? '?'} 页 · ${esc(it.created_at || '')}</span>
+          <b class="ppt-hist-title" title="${esc(it.title)}">${statusMap[it.status] ?? '📄'} ${esc(it.title)}</b>
+          <span class="ppt-hist-meta">${esc(it.scenario_label || '')} · ${it.page_count ?? '?'} 页<span class="ppt-history-date-separator"> · </span><time datetime="${esc(it.created_at || '')}">${esc(it.created_at || '')}</time></span>
         </div>
         <div class="ppt-hist-actions">
           ${it.status === 'done' ? `
             <button type="button" class="sb-btn" data-action="view">预览</button>
             <a class="sb-btn primary" href="/api/ppt/file/${esc(it.id)}/deck.pptx" download>下载</a>` : ''}
           ${it.status === 'failed' ? '<button type="button" class="sb-btn" data-action="checks">查看原因</button>' : ''}
+          ${it.status !== 'done' && it.has_pptx ? `<a class="sb-btn" href="/api/ppt/file/${esc(it.id)}/deck.pptx" download>下载已有PPT</a>` : ''}
+          ${it.can_resume ? '<button type="button" class="sb-btn primary" data-action="resume">继续生成</button>' : ''}
           <button type="button" class="sb-btn danger" data-action="del">删除</button>
         </div>
       </div>`).join('');
-  } catch (e) { box.innerHTML = `<p class="ppt-hint">列表加载失败：${esc(e.message)}</p>`; }
+    box.querySelectorAll('.ppt-hist-item').forEach((item,i) => item.hidden = box.dataset.expanded !== 'true' && i >= 3);
+  } catch (e) { box.innerHTML = `<p class="ppt-hint">列表加载失败：${esc(e.message)}</p>`; return false; }
 }
 
 function onHistoryClick(e) {
@@ -686,17 +827,31 @@ function onHistoryClick(e) {
   const item = btn.closest('.ppt-hist-item');
   const pid = item?.dataset.pid;
   if (!pid) return;
+  if (state.generating || state.uploading || state.planning) { toast('请等待当前任务完成后再查看其他作品。', 'warn'); return; }
   if (btn.dataset.action === 'view') {
+    state.viewingHistory = true; state.maxStep = 4; setStep(4);
+    $('ppt-progress-panel').hidden = true;
     $('ppt-result-panel').hidden = false;
     showResult(pid);
     window.scrollTo?.({ top: 0, behavior: 'smooth' });
   } else if (btn.dataset.action === 'checks') {
+    state.viewingHistory = true; state.maxStep = 4; setStep(4);
+    $('ppt-result-panel').hidden = true;
     api(`/api/ppt/status/${encodeURIComponent(pid)}`).then(s => {
       $('ppt-progress-panel').hidden = false;
       renderStages(s.failed_stage || 'content', s.pct, s.message, s.error, s.content_report, pid);
       if (!s.content_report) $('ppt-progress-body').innerHTML += '<p class="ppt-hint">这次任务未保存逐页核对记录；新版生成会保留具体原因。</p>';
       $('ppt-progress-panel').scrollIntoView?.({ behavior: 'smooth', block: 'start' });
     }).catch(err => toast(`核对记录加载失败：${err.message}`, 'err'));
+  } else if (btn.dataset.action === 'resume') {
+    btn.disabled = true;
+    api(`/api/ppt/retry/${encodeURIComponent(pid)}`, { method: 'POST' })
+      .then(() => {
+        state.currentPid = pid; state.generating = true; state.jobState = 'running';
+        state.viewingHistory = true; state.maxStep = 4; setStep(4); showProgress(); syncMaterialControls();
+        pollStatus(pid); refreshHistory(); toast('已从保存的检查点继续', 'ok');
+      })
+      .catch(err => { btn.disabled = false; toast(`继续生成失败：${err.message}`, 'err'); });
   } else if (btn.dataset.action === 'del') {
     if (!confirm('确定删除这份作品？此操作不可恢复。')) return;
     api(`/api/ppt/${pid}`, { method: 'DELETE' })

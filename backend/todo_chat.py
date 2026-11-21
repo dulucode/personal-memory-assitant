@@ -80,9 +80,9 @@ def _capture_candidate(text: str) -> bool:
 
 
 def explicit_todo_request(text: str) -> bool:
-    if re.search(r'(不要|别|无需|不用|不必|禁止).{0,6}(创建|新建|添加|生成).{0,15}待办', text):
+    if re.search(r'(不要|别|无需|不用|不必|禁止).{0,6}(创建|新建|添加|生成|存入|存为|保存|记录).{0,15}待办', text):
         return False
-    return bool(re.search(r'(创建|新建|添加|生成|安排|加入|列为|整理成|转成|做成|建).{0,15}待办|待办[：:]', text))
+    return bool(re.search(r'(创建|新建|添加|生成|安排|加入|列为|整理成|转成|做成|存入|存为|保存|记录|建).{0,15}待办|待办[：:]', text))
 
 
 def _explicit_capture(text: str) -> bool:

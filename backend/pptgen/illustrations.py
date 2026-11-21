@@ -24,8 +24,9 @@ async def generate_illustration(pdir: Path, number: int, prompt: str, title: str
     body = {'model': cfg['model'], 'prompt': instruction, 'n': 1,
             'size': cfg.get('size') or '1536x1024', 'response_format': 'b64_json'}
     async with httpx.AsyncClient(timeout=180) as client:
-        response = await client.post(cfg['base_url'].rstrip('/') + '/images/generations',
-            headers={'Authorization': 'Bearer ' + cfg['api_key']}, json=body)
+        from ..llm.transport import post_model_json
+        response = await post_model_json(cfg['base_url'].rstrip('/') + '/images/generations',
+            headers={'Authorization': 'Bearer ' + cfg['api_key']}, json=body, timeout=180)
         if response.status_code >= 400:
             reason = {400:'请核对模型、图片尺寸和 response_format 是否受支持',
                       401:'API Key 无效或已失效', 403:'API Key 没有该模型的调用权限',
@@ -46,6 +47,9 @@ async def generate_illustration(pdir: Path, number: int, prompt: str, title: str
                 raise RuntimeError('生图 API 返回的图片编码不合法。')
         else:
             url = str(data[0].get('url') or '')
+            from ..server_mode import enabled
+            if enabled():
+                raise RuntimeError('共享服务器要求生图服务返回 b64_json 图片数据，不跟随图片地址。')
             if not url.startswith(('https://', 'http://')):
                 raise RuntimeError('生图 API 没有返回可用的图片数据或链接。')
             fetched = await client.get(url)

@@ -144,7 +144,8 @@ class TaskStore:
     @contextmanager
     def connection(self):
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        db = sqlite3.connect(self.path, timeout=10)
+        db = sqlite3.connect(self.path, timeout=30)
+        db.execute('PRAGMA synchronous=FULL')
         db.execute('CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, body TEXT NOT NULL)')
         try:
             with db:
@@ -186,6 +187,8 @@ class TaskStore:
 
 
 def event(task, tool, message, **extra):
+    from .diagnostics import record
+    record('task.state',task_id=task.get('id',''),task_state=task.get('status',''),status='error' if task.get('status')=='failed' else 'ok')
     task['events'].append({'time': stamp(), 'tool': tool, 'message': message, **extra})
     task['events'] = task['events'][-150:]
 
@@ -197,7 +200,7 @@ def task_key(store, identity):
 def recovered(store, task):
     if task and task['status'] == 'running' and task_key(store, task['id']) not in ACTIVE:
         task['status'] = 'interrupted'
-        task['error'] = '运行已中断；可以从已保存的材料继续'
+        task['error'] = '运行已中断；可手动继续，程序会复用已保存结果；执行结果不明的操作会要求先核对'
         event(task, 'checkpoint', task['error'])
         store.save(task)
     return task

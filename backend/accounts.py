@@ -17,6 +17,7 @@ from uuid import uuid4
 
 from fastapi import HTTPException
 from .runtime_paths import ROOT_DATA_DIR, account_id, account_scope
+from . import server_mode
 
 COOKIE = 'pm_session'
 ROUNDS = 600_000
@@ -71,8 +72,9 @@ def verify(record, password):
 
 def register(name, password):
     name = username(name)
-    if not 6 <= len(password) <= 128:
-        raise HTTPException(400, '密码需为 6～128 个字符')
+    minimum = 10 if server_mode.enabled() else 6
+    if not minimum <= len(password) <= 128:
+        raise HTTPException(400, f'密码需为 {minimum}～128 个字符')
     salt = secrets.token_bytes(32)
     # Portable verifier lets independently registered accounts match without
     # reusing a password salt or persisting a plaintext password.
@@ -122,6 +124,9 @@ def session_record():
 
 
 def authenticated(token):
+    if server_mode.enabled():
+        from .server_sessions import authenticate
+        return authenticate(token)
     record = session_record()
     if token and record.get('token_hash') and hmac.compare_digest(
             hashlib.sha256(token.encode()).hexdigest(), record['token_hash']):
@@ -130,6 +135,8 @@ def authenticated(token):
 
 
 def remembered():
+    if server_mode.enabled():
+        return None, ''
     record = session_record()
     try:
         token = _protect(base64.b64decode(record.get('remembered', '')), True).decode()
@@ -139,6 +146,11 @@ def remembered():
 
 
 def assert_idle():
+    if server_mode.enabled():
+        return
+    from . import desktop
+    if desktop.exiting:
+        raise HTTPException(503, '软件正在退出，请稍后重新打开')
     active = session_record().get('account_id', '')
     if _busy.get(active):
         labels = list(dict.fromkeys(_busy[active].values()))
@@ -146,6 +158,9 @@ def assert_idle():
 
 
 async def activate(record):
+    if server_mode.enabled():
+        from .server_sessions import create
+        return create(record['id'])
     with LOCK:
         assert_idle()
         old = session_record().get('account_id')
@@ -157,7 +172,11 @@ async def activate(record):
     return token
 
 
-async def logout():
+async def logout(token=None):
+    if server_mode.enabled():
+        from .server_sessions import revoke
+        revoke(token)
+        return
     with LOCK:
         assert_idle()
         old = session_record().get('account_id')
@@ -177,6 +196,9 @@ def busy(label, identity=None):
     identity = account_id.get() if identity is None else identity
     key = uuid4().hex
     with LOCK:
+        from . import desktop
+        if desktop.exiting:
+            raise HTTPException(503, '软件正在退出，请稍后重新打开')
         _busy.setdefault(identity, {})[key] = label
     try:
         yield
@@ -199,6 +221,8 @@ def authorize_accounts(ids, passwords):
     selected = list(dict.fromkeys(ids or [identity]))
     result = []
     for target in selected:
+        if server_mode.enabled() and target != identity:
+            raise HTTPException(403, '局域网模式只能管理自己的备份')
         record = get_account(target)
         if not record or (target != identity and not verify(record, passwords.get(target, ''))):
             raise HTTPException(403, '请选择已注册账号，并填写其他账号的正确密码')
@@ -236,12 +260,16 @@ class AccountMiddleware:
             if expected is not None and expected != identity:
                 return await JSONResponse({'detail': '账号已经切换，请重新打开页面'}, 409)(scope, receive, send)
             mutation = request.method not in {'GET', 'HEAD', 'OPTIONS'} or '/download' in path or '/file/' in path or path.startswith('/api/attachments/')
+            from . import desktop
+            if mutation and desktop.exiting:
+                return await JSONResponse({'detail': '软件正在退出，请稍后重新打开'}, 503)(scope, receive, send)
             if mutation and '旧版数据迁移' in _busy.get(identity, {}).values():
                 return await JSONResponse({'detail': '旧版数据正在迁移，请完成后再操作'}, 409)(scope, receive, send)
             guard = busy('上传、生成或导出任务', identity) if mutation else None
             if guard:
                 guard.__enter__()
         with account_scope(identity):
+            scope['pm_account_id'] = identity
             try:
                 await self.app(scope, receive, send)
             finally:

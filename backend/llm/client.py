@@ -31,6 +31,13 @@ def _strip_think(text: str) -> str:
     return cleaned or text
 
 
+class ModelOutputError(ValueError):
+    def __init__(self, code: str, hint: str):
+        super().__init__(hint)
+        self.code = code
+        self.hint = hint
+
+
 class OpenAICompatClient:
     """/v1/chat/completions 与 /v1/embeddings 的最小客户端。"""
 
@@ -78,9 +85,25 @@ class OpenAICompatClient:
             raise RuntimeError('当前模型或接口拒绝工具调用请求，请在设置中选择支持 tools / function calling 的模型并检查接口地址')
         r.raise_for_status()
         data = r.json()
+        choices = data.get('choices') or []
+        if not choices or not isinstance(choices[0], dict):
+            raise ModelOutputError('MODEL_EMPTY_RESPONSE', '模型返回空结果，请重新返回完整工具调用')
+        choice = choices[0]
+        if choice.get('finish_reason') == 'length':
+            raise ModelOutputError('MODEL_OUTPUT_TRUNCATED', '模型输出达到上限而被截断；请缩短说明和参数，保留关键条件并返回完整结果')
+        if choice.get('finish_reason') == 'content_filter':
+            raise RuntimeError('模型服务过滤了本次输出，未取得可执行结果')
+        message = choice.get('message')
+        if not isinstance(message, dict):
+            raise ModelOutputError('MODEL_EMPTY_RESPONSE', '模型未返回有效消息，请重新返回完整结果')
+        usage = data.get('usage') or {}
+        log.info('model response: finish_reason=%s prompt_tokens=%s completion_tokens=%s',
+                 choice.get('finish_reason'), usage.get('prompt_tokens'), usage.get('completion_tokens'))
         if tools is not None:
-            message = data['choices'][0]['message']
             calls = message.get('tool_calls') or []
+            if len(calls) > 1:
+                raise ModelOutputError('MODEL_MULTIPLE_TOOL_CALLS',
+                    '本轮返回多个工具调用，均未执行；请每轮只选择一个工具，收到观察结果后再调用下一个工具')
             if len(calls) != 1:
                 raise RuntimeError('当前模型未返回单个有效工具调用，无法执行 ReAct；请在设置中检查模型的工具调用能力')
             call = calls[0]
@@ -94,7 +117,10 @@ class OpenAICompatClient:
             return json.dumps({'tool':call['function']['name'], 'reason':reason or '执行所选工具',
                 'message':arguments.pop('message', '') if call['function']['name'] in ('finish','request_input') else '',
                 'arguments':arguments, 'native_call':call}, ensure_ascii=False)
-        return _strip_think(data["choices"][0]["message"]["content"])
+        content = message.get('content')
+        if not isinstance(content, str) or not content.strip():
+            raise ModelOutputError('MODEL_EMPTY_RESPONSE', '模型未返回正文，请重新返回完整结果')
+        return _strip_think(content)
 
     async def embed(self, text: str) -> tuple[list[float] | None, int]:
         """调用 /v1/embeddings。

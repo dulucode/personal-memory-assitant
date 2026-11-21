@@ -130,6 +130,9 @@ def workspace(task):
 
 
 def roots(task=None):
+    from . import server_mode
+    if server_mode.enabled():
+        return [workspace(task).resolve()] if task else []
     approved = config.settings.get('agent_tools', {}).get('allowed_directories', [])
     result = [PROJECT_ROOT.resolve(), *(Path(p).resolve() for p in approved if Path(p).is_dir())]
     if task:
@@ -138,12 +141,18 @@ def roots(task=None):
 
 
 def grants():
+    from . import server_mode
+    if server_mode.enabled():
+        return {'project_directory': '', 'allowed_directories': [],
+                'note': '局域网模式使用个人附件与共享资料，不开放服务器目录或代码执行。'}
     return {'project_directory': str(PROJECT_ROOT.resolve()),
             'allowed_directories': config.settings.get('agent_tools', {}).get('allowed_directories', []),
             'note': '文件工具限授权目录；程序内部数据和凭据除外。执行代码使用本机用户权限。'}
 
 
 def save_grants(directories):
+    from .server_mode import local_only
+    local_only()
     values = []
     for raw in directories:
         path = Path(raw)

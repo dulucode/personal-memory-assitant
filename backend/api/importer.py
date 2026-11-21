@@ -19,7 +19,7 @@ import logging
 import re
 
 from fastapi import APIRouter, File, HTTPException, UploadFile
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, field_validator
 
 from ..events.bus import bus
 from ..llm.client import llm_client
@@ -27,7 +27,7 @@ from ..llm.prompts import FILE_MEMORY_PROMPT, IMPORT_PARSE_PROMPT
 from ..ocr import is_image
 from ..memory import semantic_memory
 from ..memory.schema import CATEGORIES, MAX_ATTACHMENTS, Attachment, MemoryItem
-from .attachments import save_upload_stream
+from .attachments import save_upload_stream, canonicalize_attachments
 
 
 log = logging.getLogger(__name__)
@@ -109,7 +109,12 @@ async def _extract_text(file: UploadFile) -> str:
         raise HTTPException(400, "空文件")
     if len(raw) > MAX_PARSE_BYTES:
         raise HTTPException(413, "文件超过 30MB 限制")
-    return _extract_text_bytes(file.filename or "", raw)
+    try:
+        return _extract_text_bytes(file.filename or "", raw)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(400, '文件内容损坏或格式与扩展名不符，请重新导出后上传') from exc
 
 
 def _chunk(text: str) -> list[str]:
@@ -121,6 +126,13 @@ def _chunk(text: str) -> list[str]:
     chunks: list[str] = []
     buf = ""
     for p in paras:
+        if len(p) > CHUNK_CHARS:
+            if buf.strip():
+                chunks.append(buf.strip())
+                buf = ''
+            for start in range(0, len(p), CHUNK_CHARS):
+                chunks.append(p[start:start+CHUNK_CHARS])
+            continue
         if len(buf) + len(p) + 1 > CHUNK_CHARS and buf:
             chunks.append(buf.strip())
             buf = p
@@ -128,7 +140,7 @@ def _chunk(text: str) -> list[str]:
             buf = f"{buf}\n{p}" if buf else p
     if buf.strip():
         chunks.append(buf.strip())
-    return chunks[:MAX_CHUNKS]
+    return chunks
 
 
 async def _parse_chunk(chunk: str, index: int) -> list[dict]:
@@ -186,15 +198,18 @@ async def import_parse(file: UploadFile):
     if len(text.strip()) < 10:
         raise HTTPException(400, "未能从文件中提取到有效文本（扫描版 PDF 暂不支持）")
 
-    chunks = _chunk(text)
+    all_chunks = _chunk(text)
+    chunks = all_chunks[:MAX_CHUNKS]
     if not chunks:
         raise HTTPException(400, "文档内容为空")
 
     drafts: list[dict] = []
+    failed_chunks: list[int] = []
     for i, chunk in enumerate(chunks):
         try:
             drafts.extend(await _parse_chunk(chunk, i))
         except Exception as e:
+            failed_chunks.append(i)
             log.warning("import chunk %d failed: %s", i, e)
             await bus.publish({
                 "type": "error",
@@ -209,7 +224,14 @@ async def import_parse(file: UploadFile):
         "summary": f"📥 拆条完成 · {len(drafts)} 条草稿",
         "data": {"stage": "done", "drafts": len(drafts), "chunks": len(chunks)},
     })
-    return {"filename": name, "chunks": len(chunks), "drafts": drafts}
+    warnings = []
+    if len(all_chunks) > MAX_CHUNKS:
+        warnings.append(f'文档共{len(all_chunks)}块，本次仅处理前{MAX_CHUNKS}块；剩余内容未导入，请拆分后继续上传。')
+    if failed_chunks:
+        warnings.append(f'{len(failed_chunks)}块模型解析失败，草稿不完整，请检查配置并重试相应内容。')
+    return {"filename": name, "chunks": len(chunks), "drafts": drafts,
+            'total_chunks':len(all_chunks),'truncated':len(all_chunks)>MAX_CHUNKS,
+            'failed_chunks':failed_chunks,'warnings':warnings}
 
 
 # ----------------------------------------------------------------------------
@@ -348,7 +370,21 @@ async def import_files(files: list[UploadFile] = File(...)):
 
 
 class ImportCommitRequest(BaseModel):
-    items: list[dict]
+    items: list[dict] = Field(max_length=200)
+
+    @field_validator('items')
+    @classmethod
+    def valid_fields(cls, items):
+        for item in items:
+            for name in ('text','title','category','event_time','filename'):
+                if item.get(name) is not None and not isinstance(item[name],str):
+                    raise ValueError(f'{name}必须是文本')
+            if item.get('tags') is not None and (not isinstance(item['tags'],list) or
+                    any(not isinstance(tag,str) for tag in item['tags'])):
+                raise ValueError('tags必须是文本数组')
+            if item.get('attachments') is not None and not isinstance(item['attachments'],list):
+                raise ValueError('attachments必须是数组')
+        return items
 
 
 @router.post("/import/commit")
@@ -356,8 +392,16 @@ async def import_commit(req: ImportCommitRequest):
     """确认入库：草稿 → semantic/long（同类别标题去重）。"""
     if any(len(item.get("attachments") or []) > MAX_ATTACHMENTS for item in req.items[:200]):
         raise HTTPException(422, f"每条记忆最多添加 {MAX_ATTACHMENTS} 个文件")
+    # Validate the entire batch before writing, including account ownership.
+    validated_attachments=[]
+    for item in req.items:
+        try:
+            validated_attachments.append(canonicalize_attachments([
+                Attachment.model_validate(a) for a in (item.get('attachments') or [])]))
+        except (ValueError, TypeError) as exc:
+            raise HTTPException(422, str(exc)) from exc
     saved, skipped = [], 0
-    for f in req.items[:200]:  # 单次上限保护
+    for f, atts in zip(req.items,validated_attachments):
         text = (f.get("text") or "").strip()
         if not text:
             continue
@@ -369,12 +413,6 @@ async def import_commit(req: ImportCommitRequest):
             skipped += 1
             continue
         # 文件存档草稿自带附件元数据
-        atts = []
-        for a in (f.get("attachments") or []):
-            try:
-                atts.append(Attachment(**a))
-            except Exception:
-                continue
         item = MemoryItem(
             memory_type="semantic",
             storage_tier="long",

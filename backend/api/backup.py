@@ -39,6 +39,7 @@ from starlette.background import BackgroundTask
 
 from ..config import DATA_DIR, config
 from ..persistence.jsonl_store import JsonlStore
+from ..persistence.core_store import CoreStore
 from ..todos import todo_store
 from ..runtime_paths import account_id, account_scope
 from .. import accounts
@@ -58,6 +59,7 @@ MEMORY_FILES = [
     "memories.working.short.jsonl",
     "vectors.npy",
     "index.json",
+    "memory-categories.json",
 ]
 VALID_CATEGORIES = {"memory", "todos", "llm_key", "embedding", "resumes", "presentations", "agents"}
 # 已压缩的媒体/压缩包再次 DEFLATE 通常收益很小；ZIP_STORED 仍会使用 AES 加密。
@@ -107,13 +109,18 @@ def _open_for_read(data: bytes, password: str):
 
 
 def _memory_backup_entries() -> tuple[list[tuple[str, Path | bytes]], dict[str, int]]:
+    with CoreStore(DATA_DIR).transaction():
+        return _memory_backup_entries_locked()
+
+
+def _memory_backup_entries_locked() -> tuple[list[tuple[str, Path | bytes]], dict[str, int]]:
     from ..memory import working_memory
 
     entries: list[tuple[str, Path | bytes]] = []
     per = {}
     for name in MEMORY_FILES[:3]:
         p = DATA_DIR / name
-        data = p.read_bytes() if p.exists() else b""
+        data = CoreStore(DATA_DIR).export_bytes(".".join(name.split(".")[1:3]))
         if name == "memories.working.short.jsonl":
             # 当前会话在内存中，不能因为没有 JSONL 文件就漏掉。
             records = {item.get("id"): item for item in _parse_jsonl(data)}
@@ -122,10 +129,13 @@ def _memory_backup_entries() -> tuple[list[tuple[str, Path | bytes]], dict[str, 
                             for item in records.values())
         entries.append((f"memory/{name}", data))
         per[name] = len(_parse_jsonl(data))
-    for name in MEMORY_FILES[3:]:
-        p = DATA_DIR / name
-        if p.exists():
-            entries.append((f"memory/{name}", p))
+    from ..memory import categories as memory_categories
+    memory_categories.catalogue()
+    entries.append(('memory/memory-categories.json', CoreStore(DATA_DIR).export_bytes('categories')))
+    from ..persistence.vector_store import vector_store
+    raw, meta = vector_store.export_cache()
+    if raw:
+        entries.extend([('memory/vectors.npy', raw), ('memory/index.json', meta)])
     cursors = DATA_DIR / 'working-cursors.json'
     if cursors.exists():
         entries.append(('memory/working-cursors.json', cursors))
@@ -140,7 +150,7 @@ def _attachment_files(progress=None) -> list[Path]:
             if progress:
                 progress(phase="scanning", stage="正在扫描附件", current_file=p.name,
                          scanned_files=len(files))
-            if p.is_file():
+            if p.is_file() and not p.name.startswith('.pm-'):
                 files.append(p)
     return files
 
@@ -202,17 +212,9 @@ def _export_entries(cats: list[str], password: str, archive_format: str = "encry
                                         "attachments": len(atts)}
 
     if "todos" in cats:
-        tp = DATA_DIR / "todos.json"
-        n = 0
-        if tp.exists():
-            data = tp.read_bytes()
-            entries.append(("todos/todos.json", data))
-            try:
-                n = len(json.loads(data))
-            except Exception:
-                n = 0
-        else:
-            entries.append(("todos/todos.json", b"[]"))
+        data = CoreStore(DATA_DIR).export_bytes('todos')
+        entries.append(('todos/todos.json', data))
+        n = len(json.loads(data))
         manifest["counts"]["todos"] = {"items": n, "attachments": len(atts)}
 
     if "resumes" in cats:
@@ -253,6 +255,7 @@ def _export_entries(cats: list[str], password: str, archive_format: str = "encry
         from ..job_agent import TaskStore
         store = TaskStore()
         rows = store.all() if store.path.exists() else []
+        rows = [r for r in rows if not r.get('input', {}).get('team_space')]
         # Logical snapshot avoids copying an SQLite file during a write transaction.
         entries.append(('agents/tasks.json', json.dumps(rows, ensure_ascii=False).encode('utf-8')))
         manifest['counts']['agents'] = {'items': len(rows)}
@@ -739,13 +742,30 @@ async def backup_import(file: UploadFile = File(...), password: str = Form(""),
 
 
 def _write_import_file(entries, key, target):
-    if hasattr(entries, 'copy_to'):
-        entries.copy_to(key,target)
-    else:
-        target.write_bytes(entries[key])
+    # Final path appears only once the complete file is flushed. A retry never accepts a half-copy.
+    import os
+    target = Path(target)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temporary = target.with_name('.pm-import-' + uuid4().hex + '.part')
+    try:
+        if hasattr(entries, 'copy_to'): entries.copy_to(key, temporary)
+        else: temporary.write_bytes(entries[key])
+        with temporary.open('r+b') as handle: handle.flush(); os.fsync(handle.fileno())
+        os.replace(temporary, target)
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 async def _import_entries(entries, wanted, mode, *, rebuild_vectors=True, preserve_empty_vectors=False):
+    category_rows, category_remap = None, {}
+    if 'memory' in wanted:
+        from ..memory import categories as memory_categories
+        try:
+            category_rows, category_remap = memory_categories.restore_plan(
+                entries.get('memory/memory-categories.json'), mode,
+                _parse_jsonl(entries.get('memory/memories.semantic.long.jsonl', b'')))
+        except (ValueError, TypeError, KeyError, AttributeError):
+            raise HTTPException(400, '记忆分类备份格式无效，尚未恢复数据') from None
     agent_rows = None
     if 'agents' in wanted and 'agents/tasks.json' in entries:
         from ..job_agent import ACTIVE, TaskStore, prepare_restore
@@ -781,114 +801,70 @@ async def _import_entries(entries, wanted, mode, *, rebuild_vectors=True, preser
             new_att += 1
         result["imported"]["attachments"] = new_att
 
-    # ---- 记忆库 ----
-    if "memory" in wanted and (any(f"memory/{name}" in entries for name in MEMORY_FILES[:3])
-                               or "memory" in json.loads(entries["manifest.json"]).get("categories", [])):
-        from ..memory import episodic_memory, semantic_memory, working_memory
-        from ..persistence.vector_store import vector_store
-
-        empty_memory = preserve_empty_vectors and all(not _parse_jsonl((DATA_DIR / name).read_bytes())
-            if (DATA_DIR / name).exists() else True for name in MEMORY_FILES[:3])
-        if mode == "replace" or empty_memory:
-            (DATA_DIR / "memories.semantic.long.jsonl").write_bytes(
-                entries.get("memory/memories.semantic.long.jsonl", b""))
-            (DATA_DIR / "memories.episodic.mid.jsonl").write_bytes(
-                entries.get("memory/memories.episodic.mid.jsonl", b""))
-            (DATA_DIR / "memories.working.short.jsonl").write_bytes(
-                entries.get("memory/memories.working.short.jsonl", b""))
-            if "memory/vectors.npy" in entries:
-                (DATA_DIR / "vectors.npy").write_bytes(entries["memory/vectors.npy"])
-            if "memory/index.json" in entries:
-                (DATA_DIR / "index.json").write_bytes(entries["memory/index.json"])
-            # 重载模块内存态
-            semantic_memory._load()
-            episodic_memory._load()
-            working_memory._items = JsonlStore.read("working", "short")
-            vector_store._load()
-            result["imported"]["memory"] = "replace"
-        else:
-            # 合并去重：按 id 跳过已存在的条目
-            def merge_file(name):
-                incoming = [it for it in _parse_jsonl(entries.get(f"memory/{name}", b"[]"))
-                            if isinstance(it, dict)]
-                if not incoming:
-                    return 0, 0
+    # One transaction for all selected core data, including categories and undo/history metadata.
+    database = CoreStore(DATA_DIR)
+    try:
+        with database.transaction() as db:
+            restore_vectors = False
+            vector_meta = None
+            if 'memory' in wanted:
+                empty = not any(database.read(key) for key in ('semantic.long', 'episodic.mid', 'working.short'))
+                restore_vectors = mode == 'replace' or preserve_empty_vectors and empty
+                if restore_vectors and 'memory/vectors.npy' in entries and 'memory/index.json' in entries:
+                    import numpy as np
+                    matrix = np.load(io.BytesIO(entries['memory/vectors.npy']), allow_pickle=False)
+                    vector_meta = json.loads(entries['memory/index.json'])
+                    if (matrix.ndim != 2 or not np.isfinite(matrix).all() or matrix.shape[0] != len(vector_meta.get('ids', []))
+                            or matrix.shape[1] != vector_meta.get('dimension')):
+                        raise ValueError('向量缓存与索引不一致')
+                    db.execute("INSERT INTO artifacts VALUES ('vectors',?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data,metadata=excluded.metadata",
+                               (entries['memory/vectors.npy'], json.dumps(vector_meta)))
+                elif mode == 'replace':
+                    db.execute("INSERT INTO artifacts VALUES ('vectors',?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data,metadata=excluded.metadata",
+                               (b'', json.dumps({'count':0,'dimension':0,'model':'','ids':[]})))
+            if 'memory' in wanted:
                 from ..memory.schema import MemoryItem
-                cur_p = DATA_DIR / name
-                existing = ({it["id"] for it in _parse_jsonl(cur_p.read_bytes()) if isinstance(it, dict) and "id" in it}
-                            if cur_p.exists() else set())
-                fresh = [it for it in incoming if it.get("id") not in existing]
-                if name == "memories.semantic.long.jsonl":
-                    # 备份里的向量行号属于原数据目录，不能引用到目标的其他记忆。
-                    for it in fresh:
-                        it["vector_id"] = None
-                if not fresh:
-                    return 0, len(incoming)
-                p = DATA_DIR / name
-                with open(p, "a", encoding="utf-8") as f:
-                    for it in fresh:
-                        f.write(json.dumps(it, ensure_ascii=False) + "\n")
-                return len(fresh), len(incoming) - len(fresh)
-
-            sem_add, sem_skip = merge_file("memories.semantic.long.jsonl")
-            epi_add, epi_skip = merge_file("memories.episodic.mid.jsonl")
-            current_entries, _ = _memory_backup_entries()
-            for name, data in current_entries:
-                if name == "memory/memories.working.short.jsonl":
-                    (DATA_DIR / "memories.working.short.jsonl").write_bytes(data)
-            work_add, _ = merge_file("memories.working.short.jsonl")
-            result["imported"]["memory"] = {"semantic": sem_add, "episodic": epi_add, "working": work_add}
-            result["skipped"]["memory_duplicates"] = sem_skip + epi_skip
-            # 重载 + 为缺向量的语义条目补 embedding
-            semantic_memory._load()
-            episodic_memory._load()
-            working_memory._items = JsonlStore.read("working", "short")
-            try:
-                from ..llm.client import llm_client
-                need_vec = [it for it in semantic_memory._items if it.vector_id is None] if rebuild_vectors else []
-                for it in need_vec[:500]:
-                    vec, dim = await llm_client.embed(it.text)
-                    if vec:
-                        it.vector_id = vector_store.add(id=it.id, vector=vec, dimension=dim)
-                semantic_memory._persist()
-            except Exception as e:
-                log.warning("合并导入补向量失败: %s", e)
-
+                counts = {}; skipped = 0
+                for collection in ('semantic.long', 'episodic.mid', 'working.short'):
+                    key = 'memory/memories.' + collection + '.jsonl'
+                    incoming = [MemoryItem.model_validate(row).model_dump(mode='json')
+                                for row in (json.loads(line) for line in entries.get(key, b'').decode('utf-8-sig').splitlines() if line.strip())]
+                    for row in incoming:
+                        vid = row.get('vector_id')
+                        if not (vector_meta and isinstance(vid, int) and 0 <= vid < len(vector_meta['ids']) and vector_meta['ids'][vid] == row['id']):
+                            row['vector_id'] = None  # Only a complete validated cache keeps exported row numbers.
+                        row['category'] = category_remap.get(row.get('category'), row.get('category'))
+                    current = database.read(collection) if mode != 'replace' else []
+                    ids = {row['id'] for row in current}
+                    fresh = [row for row in incoming if row['id'] not in ids]
+                    database.replace(collection, current + fresh)
+                    counts[collection.split('.')[0]] = len(fresh); skipped += len(incoming) - len(fresh)
+                if category_rows is not None: database.replace('categories', category_rows)
+                result['imported']['memory'] = 'replace' if mode == 'replace' else counts
+                result['skipped']['memory_duplicates'] = skipped
+            if 'todos' in wanted:
+                imported = json.loads(entries.get('todos/todos.json', b'[]'))
+                # Reject the complete transaction instead of silently dropping malformed items.
+                imported = database._validate('todos', imported)
+                current = database.read('todos') if mode != 'replace' else []
+                ids = {row['id'] for row in current}
+                fresh = [row for row in imported if row['id'] not in ids]
+                database.replace('todos', current + fresh)
+                result['imported']['todos'] = len(current) + len(fresh)
+                result['skipped']['todos_duplicates'] = len(imported) - len(fresh)
+    except (ValueError, TypeError, KeyError) as exc:
+        raise HTTPException(400, '核心数据校验失败，记忆、分类及待办均未恢复') from exc
     if 'memory' in wanted:
-        from ..memory import summarizer
+        from ..memory import semantic_memory, episodic_memory, working_memory, summarizer
+        from ..persistence.vector_store import vector_store
+        vector_store._load()
+        semantic_memory._load(); episodic_memory._load()
+        working_memory._items = JsonlStore.read('working', 'short')
+        # Existing vector files are derived data; imported row numbers must never reference them.
         cursor_path = DATA_DIR / 'working-cursors.json'
         if 'memory/working-cursors.json' in entries and (mode == 'replace' or not cursor_path.exists()):
             cursor_path.write_bytes(entries['memory/working-cursors.json'])
-        summarizer._fact_cursor = summarizer._episode_cursor = 0
         summarizer._load_cursors()
-    # ---- 待办 ----
-    if "todos" in wanted and ("todos/todos.json" in entries
-                              or "todos" in json.loads(entries["manifest.json"]).get("categories", [])):
-        try:
-            imported_items = json.loads(entries.get("todos/todos.json", b"[]"))
-        except Exception:
-            raise HTTPException(400, "待办数据格式错误")
-        from ..todos import TodoItem
-        current = [it.model_dump() for it in todo_store._read()]
-        if mode == "replace":
-            merged = imported_items
-        else:
-            ids = {it.get("id") for it in current}
-            fresh = [it for it in imported_items if it.get("id") not in ids]
-            merged = current + fresh
-        items = []
-        skipped_invalid = 0
-        for it in merged:
-            try:
-                items.append(TodoItem.model_validate(it))
-            except Exception:
-                skipped_invalid += 1
-        todo_store._write(items)
-        if skipped_invalid:
-            result["skipped"]["todos_invalid"] = skipped_invalid
-        result["imported"]["todos"] = len(merged)
-        result["skipped"]["todos_duplicates"] = max(0, len(current) + len(imported_items) - len(merged)) \
-            if mode == "merge" else 0
 
     # ---- AI 简历（多简历 + 旧版单文件兼容 + 模板） ----
     if "resumes" in wanted and ("resumes/resume_data.json" in entries
@@ -1048,9 +1024,7 @@ def auto_backup() -> dict | None:
             entries.append((f"memory/attachments/{rel.as_posix()}", pp.read_bytes()))
         counts["memory_attachments"] = len(atts)
     if "todos" in cats:
-        tp = DATA_DIR / "todos.json"
-        if tp.exists():
-            entries.append(("todos/todos.json", tp.read_bytes()))
+        entries.append(("todos/todos.json", CoreStore(DATA_DIR).export_bytes('todos')))
     if "resumes" in cats:
         rdir = DATA_DIR / "resumes"
         if rdir.exists():
@@ -1083,6 +1057,7 @@ def auto_backup() -> dict | None:
         from ..job_agent import TaskStore
         store = TaskStore()
         rows = store.all() if store.path.exists() else []
+        rows = [r for r in rows if not r.get('input', {}).get('team_space')]
         entries.append(('agents/tasks.json', json.dumps(rows, ensure_ascii=False).encode('utf-8')))
         counts['agents'] = {'items': len(rows)}
     stamp = _dt.now().strftime("%Y%m%d-%H%M")

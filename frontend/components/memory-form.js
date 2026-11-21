@@ -4,7 +4,7 @@
 // - 编辑：预填已有值，附件可增删 → PUT /api/memory/entry/{id}
 // - 附件立即上传（POST /api/attachments/upload），表单里持有元数据列表
 
-import { esc, toast, fmtSize, fileIcon, CATEGORIES, CATEGORY_META } from './ui.js';
+import { esc, toast, fmtSize, fileIcon, categoryOptions, loadCategories, CATEGORIES } from './ui.js';
 import { MAX_ATTACHED_FILES, chooseAttachmentReplacement, uploadAttachment, uploadProgressHTML } from './file-upload.js?v=pm13';
 
 let editingId = null;         // null = 新建
@@ -22,10 +22,9 @@ export function initEntryForm() {
 
   // 类别下拉
   const sel = document.getElementById('ef-category');
-  if (sel) {
-    sel.innerHTML = CATEGORIES.map(c =>
-      `<option value="${c}">${CATEGORY_META[c].icon} ${CATEGORY_META[c].zh}</option>`).join('');
-  }
+  const refreshCategories = () => { if (sel) sel.innerHTML = categoryOptions(sel.value || 'other'); };
+  refreshCategories();
+  window.addEventListener('memory-categories-loaded', refreshCategories);
 
   document.getElementById('entry-close')?.addEventListener('click', closeForm);
   document.getElementById('entry-cancel')?.addEventListener('click', closeForm);
@@ -58,14 +57,15 @@ export function initEntryForm() {
 }
 
 /** 打开表单。item 为空 = 新建；传入条目 = 编辑。 */
-export function openForm(item = null) {
+export async function openForm(item = null) {
+  try { await loadCategories(); } catch (e) { toast(e.message, 'err'); return; }
   const wrap = document.getElementById('entry-modal');
   if (!wrap) return;
   editingId = item ? item.id : null;
   attachments = item ? [...(item.attachments || [])] : [];
 
   document.getElementById('entry-modal-title').textContent = item ? '✏️ 编辑记忆' : '✍️ 添加记忆';
-  document.getElementById('ef-category').value = item?.category || 'other';
+  document.getElementById('ef-category').value = CATEGORIES.includes(item?.category) ? item.category : 'other';
   document.getElementById('ef-title').value = item?.metadata?.title || '';
   document.getElementById('ef-text').value = item?.text || '';
   document.getElementById('ef-event-time').value = item?.event_time || '';
@@ -73,6 +73,7 @@ export function openForm(item = null) {
 
   renderAttachments();
   wrap.hidden = false;
+  window.pmMarkClean?.(document.getElementById('entry-form'));
   setTimeout(() => document.getElementById('ef-title').focus(), 60);
 }
 
@@ -106,6 +107,7 @@ async function uploadOne(file) {
     });
     if (replaceIndex === null) attachments.push(saved);
     else attachments.splice(replaceIndex, 1, saved);
+    window.pmMarkDirty?.(document.getElementById('entry-form'));
     toast(`附件已上传：${file.name}`, 'ok');
   } catch (err) {
     if (err.name === 'AbortError') { toast('上传已取消', 'warn'); return false; }
@@ -121,6 +123,7 @@ async function uploadOne(file) {
 }
 
 function removeAttachment(att) {
+  window.pmMarkDirty?.(document.getElementById('entry-form'));
   attachments = attachments.filter(a => a.file_id !== att.file_id);
   // 同一文件可能同时被待办和记忆引用，移除表单引用时保留实体文件。
   renderAttachments();
@@ -178,6 +181,7 @@ async function submit(e) {
       body: JSON.stringify(payload),
     });
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || 'HTTP ' + r.status);
+    window.pmMarkClean?.(document.getElementById('entry-form'));
     toast(editingId ? '记忆已更新' : '已存入记忆库 ✅', 'ok');
     closeForm();
     window.refreshLibrary?.();

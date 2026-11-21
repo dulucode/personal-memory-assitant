@@ -5,13 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>个人记忆助手</title>
   <link rel="icon" type="image/png" sizes="512x512" href="/static/assets/desktop-icon.png?v=cat2">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;700;800&family=Manrope:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/styles.css?v=memory1">
-  <link rel="stylesheet" href="/static/career.css?v=pm54">
-  <link rel="stylesheet" href="/static/responsive.css?v=pm55">
-  <link rel="stylesheet" href="/static/memory.css?v=memory1">
+  <link rel="stylesheet" href="/static/styles.css?v=ai-controls1">
+  <link rel="stylesheet" href="/static/career.css?v=font1">
+  <link rel="stylesheet" href="/static/responsive.css?v=font1">
+  <link rel="stylesheet" href="/static/memory.css?v=font1">
+  <link rel="stylesheet" href="/static/ppt-reference.css?v=font1">
+  <link rel="stylesheet" href="/static/skill-reference.css?v=font1">
   <!-- ThreeUI 官方组件样式（CloudField 3D 背景） -->
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@designcodeio/threeui@1.2.0/lib-dist/style.css" media="print" onload="this.media='all'">
 </head>
@@ -57,7 +56,7 @@
         <button type="button" class="side-item" data-view="todos"><img class="nav-ico" src="/static/assets/icons/tasks.svg" alt=""><span>待办事项</span></button>
         <button type="button" class="side-item" data-view="stats"><img class="nav-ico" src="/static/assets/icons/stats.svg" alt=""><span>统计</span></button>
         <button type="button" class="side-item" data-view="aihot"><img class="nav-ico" src="/static/assets/icons/flame.svg" alt=""><span>AI 热点</span></button>
-        <button type="button" class="side-item" data-view="import"><img class="nav-ico" src="/static/assets/icons/import.svg" alt=""><span>导入</span></button>
+
         <button type="button" class="side-item" data-view="career"><img class="nav-ico" src="/static/assets/icons/resume.svg" alt=""><span>求职工作台</span></button>
         <button type="button" class="side-item" data-view="skills"><img class="nav-ico" src="/static/assets/icons/gear.svg" alt=""><span>Skill 管理</span></button>
         <button type="button" class="side-item" data-view="ppt"><img class="nav-ico" src="/static/assets/icons/cap.svg" alt=""><span>学术PPT</span></button>
@@ -108,23 +107,23 @@
         <section class="panel chat-panel" style="--i:1">
           <header class="panel-head">
             <h2 class="panel-title">
-              <span class="title-glyph" aria-hidden="true">💬</span>对话
+              <span class="title-glyph" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/static/assets/ui-icons.svg#chat"></use></svg></span>对话
               <span class="panel-badge grad">有记忆</span>
             </h2>
             <div class="chat-actions">
               <span class="panel-sub" id="chat-mode-hint">说出的事会自动存入记忆库</span>
-              <button type="button" id="chat-new" class="sb-btn" title="清空工作记忆，开始一段新对话（记忆库保留）">➕ 新对话</button>
+              <button type="button" id="chat-new" class="sb-btn" title="清空工作记忆，开始一段新对话（记忆库保留）"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/static/assets/ui-icons.svg#plus"></use></svg> 新对话</button>
             </div>
           </header>
           <div class="chat-agent-toolbar">
-            <label>ReAct 自主规划<input id="chat-agent-mode" type="checkbox" checked disabled hidden></label>
-            <label>写入前确认<select id="chat-agent-permission" hidden><option value="approval">需要批准</option></select></label>
+            <label>智能体自动执行<input id="chat-agent-mode" type="checkbox" checked disabled hidden></label>
+            <label>敏感操作确认<select id="chat-agent-permission" hidden><option value="automatic">自动执行</option></select></label>
             <span id="chat-skill-selected">未选择 Skill</span><button id="chat-skill-clear" type="button" class="sb-btn">清除技能</button>
             <select id="chat-agent-history" aria-label="对话Agent执行记录"><option value="">选择执行记录</option></select><button id="chat-agent-tools" class="sb-btn" type="button">工具与目录</button><button id="chat-agent-refresh" class="sb-btn" type="button">检查后台</button>
           </div>
           <dialog id="chat-tool-dialog" class="agent-tool-dialog" aria-labelledby="chat-tool-title">
             <header class="agent-section-heading"><h2 id="chat-tool-title">工具与目录</h2><button type="button" id="chat-tool-close" class="sb-btn">关闭</button></header>
-            <p>助手根据工具的用途、参数和权限自主选择；查询自动执行，修改与代码执行逐次确认。</p>
+            <p>助手根据工具的用途、参数和权限自主选择；查询、创建待办与生成新文件自动完成；删除、覆盖、隐私外发和代码执行需要确认。</p>
             <form id="chat-tool-directories"><label>默认项目目录<input id="chat-tool-project" readonly></label><label>额外授权目录（每行一个本机绝对目录）<textarea id="chat-tool-roots" rows="3" placeholder="例如 D:\\我的资料"></textarea></label><button type="submit" class="sb-btn primary">保存目录授权</button><span id="chat-tool-saved" role="status"></span></form>
             <p class="agent-caption">文件工具限授权目录，应用内部数据使用专用工具；Python 和 PowerShell 使用本机用户权限。</p>
             <div id="chat-tool-catalog"></div>
@@ -141,9 +140,9 @@
             <div id="chat-attachment-list" class="chat-attachment-list" aria-live="polite" hidden></div>
             <div class="chat-compose-row">
               <label class="chat-attach-btn" title="添加 PDF、文档、表格、演示文稿或压缩包（最多 10 个，原件大小仅受本地空间限制）" aria-label="添加附件">
-                📎<input id="chat-file" type="file" multiple hidden>
+                <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/static/assets/ui-icons.svg#paperclip"></use></svg><input id="chat-file" type="file" multiple hidden>
               </label>
-              <input id="chat-input" type="text" placeholder="描述任务，或输入 / 选择 Skill；支持粘贴文件" autocomplete="off">
+              <input id="chat-input" type="text" placeholder="描述任务，或拖入文件：查资料、存记忆、写文档；/ 选择 Skill" autocomplete="off">
               <button type="submit" id="chat-send" title="发送" aria-label="发送">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
                   <path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4Z"/>
@@ -157,7 +156,7 @@
           <img class="events-cat" src="/static/assets/peeking-cat.png" alt="" aria-hidden="true">
           <header class="panel-head">
             <h2 class="panel-title">
-              <span class="events-bell" aria-hidden="true">🔔</span>事件流
+              <span class="events-bell" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/static/assets/ui-icons.svg#bell"></use></svg></span>事件流
               <span class="panel-badge"><span id="event-count">0</span></span>
             </h2>
             <div class="event-filters" id="event-filters">
@@ -179,14 +178,16 @@
       <section class="panel library-panel" style="--i:1">
         <header class="panel-head">
           <h2 class="panel-title">
-            <span class="title-glyph" aria-hidden="true">🗂</span>记忆库
+            <span class="title-glyph" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/static/assets/ui-icons.svg#folder"></use></svg></span>记忆库
             <span class="panel-badge" id="lib-total">0</span>
           </h2>
           <div class="chat-actions">
-            <button type="button" id="lib-mode-archive" class="sb-btn active" title="个人档案（长期记忆条目）">📚 档案</button>
-            <button type="button" id="lib-mode-episodes" class="sb-btn" title="历史对话摘要">🕒 对话摘要</button>
+            <button type="button" id="lib-mode-archive" class="sb-btn active" title="个人档案（长期记忆条目）"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/static/assets/ui-icons.svg#book"></use></svg> 档案</button>
+            <button type="button" id="lib-mode-episodes" class="sb-btn" title="历史对话摘要"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/static/assets/ui-icons.svg#clock"></use></svg> 对话摘要</button>
             <button type="button" id="lib-mode-graph" class="sb-btn">关联图谱</button>
             <button type="button" id="lib-organize" class="sb-btn">整理建议</button>
+            <button type="button" id="lib-manage-categories" class="sb-btn">管理分类</button>
+            <button type="button" id="lib-batch-toggle" class="sb-btn">批量归类</button>
             <button type="button" id="lib-add" class="sb-btn primary" title="手动录入一条记忆">＋ 添加记忆</button>
           </div>
         </header>
@@ -201,9 +202,23 @@
             </select>
           </div>
         </div>
+        <div id="lib-batch" class="memory-batch" hidden>
+          <button type="button" id="lib-select-all" class="sb-btn">全选／取消当前结果</button>
+          <span id="lib-selected-count" role="status">已选 0 条</span>
+          <label>移入分类 <select id="lib-batch-category"></select></label>
+          <button type="button" id="lib-batch-apply" class="sb-btn primary">应用分类</button>
+        </div>
+        <div id="memory-merge-status" class="memory-merge-status" hidden></div>
         <div id="lib-body" class="lib-body"></div>
       </section>
     </section>
+
+    <dialog id="category-dialog" class="category-dialog" aria-labelledby="category-dialog-title">
+      <header><h2 id="category-dialog-title">管理记忆分类</h2><button type="button" id="category-close" class="sb-btn" aria-label="关闭分类管理">关闭</button></header>
+      <p>按自己的习惯整理记忆；删除分类后，记忆会保留在“未分类”。</p>
+      <form id="category-create" class="category-create"><label for="category-new-name">新分类名称</label><div><input id="category-new-name" maxlength="50" placeholder="例如：科研笔记" required><button class="sb-btn primary" type="submit">新增分类</button></div></form>
+      <div id="category-list"></div>
+    </dialog>
 
     <!-- ── 视图：待办事项 ── -->
     <section id="view-todos" class="view" hidden>
@@ -229,7 +244,7 @@
           </form>
         </section>
         <section class="panel todo-board" style="--i:2">
-          <header class="panel-head"><h2 class="panel-title"><span class="title-glyph" aria-hidden="true">☑</span>待办清单 <span class="panel-badge" id="todo-pending-count">0</span></h2></header>
+          <header class="panel-head"><h2 class="panel-title"><span class="title-glyph" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/static/assets/ui-icons.svg#check"></use></svg></span>待办清单 <span class="panel-badge" id="todo-pending-count">0</span></h2></header>
           <div class="todo-stats"><div><strong id="todo-stat-pending">0</strong><span>未完成</span></div><div><strong id="todo-stat-overdue">0</strong><span>已逾期</span></div><div><strong id="todo-stat-completed">0</strong><span>已完成</span></div></div>
           <div class="todo-toolbar"><div id="todo-filters" class="todo-filters"><button type="button" data-status="pending" class="active">未完成</button><button type="button" data-status="completed">已完成</button><button type="button" data-status="all">全部</button></div><input id="todo-search" type="search" placeholder="搜索待办…" autocomplete="off"></div>
           <div id="todo-list" class="todo-list" aria-live="polite"></div>
@@ -241,10 +256,11 @@
     <section id="view-settings" class="view" hidden>
       <div class="settings-layout">
         <aside class="panel settings-side" style="--i:1">
-          <header class="panel-head"><h2 class="panel-title"><span class="title-glyph" aria-hidden="true">⚙</span>设置</h2></header>
+          <header class="panel-head"><h2 class="panel-title"><span class="title-glyph" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/static/assets/ui-icons.svg#settings"></use></svg></span>设置</h2></header>
           <nav class="settings-tabs" id="settings-tabs">
-            <button type="button" class="st-item active" data-sblock="api"><span class="st-ico">🔑</span>模型 API</button>
-            <button type="button" class="st-item" data-sblock="backup"><span class="st-ico">📦</span>备份与恢复</button>
+            <button type="button" class="st-item active" data-sblock="api"><span class="st-ico"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/static/assets/ui-icons.svg#key"></use></svg></span>模型 API</button>
+            <button type="button" class="st-item" data-sblock="backup"><span class="st-ico"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/static/assets/ui-icons.svg#archive"></use></svg></span>备份与恢复</button>
+            <button type="button" class="st-item" data-sblock="diagnostics"><span class="st-ico">⚙</span>运行诊断</button>
           </nav>
           <div class="settings-side-foot">
             <div class="st-note">改动保存后<br>即时生效，无需重启</div>
@@ -252,10 +268,25 @@
         </aside>
 
         <div class="settings-body">
+          <section class="panel settings-block" data-block="diagnostics" hidden>
+            <header class="panel-head"><h2 class="panel-title">运行诊断</h2></header>
+            <div class="settings-body-pad">
+              <p>仅在本机记录当前账号的请求状态、耗时、任务关联编号和错误码，不记录聊天正文、文件内容、密钥或原始错误信息，不自动上传。</p>
+              <p id="diagnostics-summary" role="status">点击刷新查看最近的运行情况。</p>
+              <div class="chat-actions"><button type="button" class="sb-btn" id="diagnostics-refresh">刷新诊断</button><button type="button" class="sb-btn primary" id="diagnostics-export">导出脱敏诊断包</button></div>
+              <p class="modal-foot">最多保留约 1.5 MB 本地诊断，导出最近 1000 条事件；耗时为本机观测值。下载后可自行检查，再决定是否分享给开发者。</p>
+            </div>
+          </section>
           <!-- 块 1：模型 API 设置 -->
           <section class="panel settings-block" data-block="api" style="--i:2">
-            <header class="panel-head"><h2 class="panel-title"><span class="title-glyph" aria-hidden="true">🔑</span>模型 API 设置</h2></header>
+            <header class="panel-head"><h2 class="panel-title"><span class="title-glyph" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/static/assets/ui-icons.svg#key"></use></svg></span>模型 API 设置</h2></header>
             <div class="settings-body-pad">
+              <div class="settings-form"><fieldset>
+                <legend>启动与窗口</legend>
+                <label class="vision-reuse"><input id="desktop-autostart" type="checkbox" disabled>开机自动运行</label>
+                <p id="desktop-startup-status" class="modal-foot" role="status">正在读取…</p>
+                <p class="modal-foot">每日提醒需要先查看并确认，期间不能关闭或最小化窗口；确认后关闭窗口会保留在系统托盘，托盘菜单可完全退出。</p>
+              </fieldset></div>
               <form id="settings-form" class="settings-form">
                 <fieldset>
                   <legend>LLM · DeepSeek（OpenAI 兼容协议）</legend>
@@ -263,6 +294,8 @@
                   <label>API Key<input name="llm_api_key" type="password" placeholder="sk-..."></label>
                   <label>模型<input name="llm_model" placeholder="deepseek-chat"></label>
                   <button type="button" id="test_llm" class="sb-btn">测试联通</button>
+                  <button type="button" id="test_tools" class="sb-btn">测试工具调用</button>
+                  <small>工具调用测试会产生少量 API 用量，不会创建待办。</small>
                 </fieldset>
                 <fieldset>
                   <legend>Embedding · 语义检索（可选，缺失时退化为关键词）</legend>
@@ -299,6 +332,15 @@
                   <legend>自主执行与长期记忆</legend>
                   <label>最大规划步数<input name="agent_max_steps" type="number" min="1" max="5000" value="200" required></label>
                   <label>每次继续后的运行时限（秒）<input name="agent_timeout" type="number" min="10" max="86400" value="1800" required></label>
+                    <label>每次任务的模型请求上限<input name="ai_max_requests" type="number" min="1" max="2000" value="80" required></label>
+                    <label>每次任务的预估 Token 预算<input name="ai_max_tokens" type="number" min="1000" max="20000000" value="500000" required></label>
+                    <label>预估费用上限（0 表示不限制）<input name="ai_max_cost" type="number" min="0" max="100000" step="0.000001" value="0" required></label>
+                    <label>费用币种<select name="ai_currency"><option value="CNY">人民币 CNY</option><option value="USD">美元 USD</option></select></label>
+                    <label>当前文字模型输入单价 / 百万 Token<input name="ai_input_price" type="number" min="0" max="100000" step="0.000001" value="0" required></label>
+                    <label>当前文字模型输出单价 / 百万 Token<input name="ai_output_price" type="number" min="0" max="100000" step="0.000001" value="0" required></label>
+                    <label>当前嵌入模型单价 / 百万 Token<input name="ai_embedding_price" type="number" min="0" max="100000" step="0.000001" value="0" required></label>
+                    <p class="modal-foot">新任务和手动点击继续会获得新预算，批准操作沿用原预算；请求失败也计次数。单价请按服务商填写，0表示未知；启用费用上限后，无法估价的图片等请求会停止。费用是估算，不是账单。</p>
+                    <p class="modal-foot">Windows上保存设置时，模型密钥由当前系统账号加密保护；迁移到其他电脑需重新填写密钥。</p>
                   <label class="vision-reuse"><input name="auto_semantic" type="checkbox" checked>由模型主动保存值得记的长期信息</label>
                   <p class="modal-foot">模型完成任务即停止；上限用于兜底，触发后保留进度供你继续，等待审批不计时。新任务和手动继续使用当前设置。</p>
                   <p class="modal-foot">自动记忆仅接受用户消息或附件的原文引用，保留来源、置信度和历史；旧记忆整理需先预览并确认。</p>
@@ -313,7 +355,7 @@
 
           <!-- 块 2：备份与恢复 -->
           <section class="panel settings-block" data-block="backup" style="--i:2" hidden>
-            <header class="panel-head"><h2 class="panel-title"><span class="title-glyph" aria-hidden="true">📦</span>备份与恢复</h2>
+            <header class="panel-head"><h2 class="panel-title"><span class="title-glyph" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/static/assets/ui-icons.svg#archive"></use></svg></span>备份与恢复</h2>
               <div class="chat-actions"><span class="panel-sub">六类数据备份与恢复 · 旧版数据迁移</span></div>
             </header>
             <div class="settings-body-pad">
@@ -401,22 +443,22 @@
       <div class="stats-layout">
         <section class="panel stats-panel" style="--i:1">
           <header class="panel-head">
-            <h2 class="panel-title"><span class="title-glyph" aria-hidden="true">📊</span>记忆统计</h2>
+            <h2 class="panel-title"><span class="title-glyph" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/static/assets/ui-icons.svg#chart"></use></svg></span>记忆统计</h2>
             <div class="chat-actions"><button type="button" id="stats-refresh" class="sb-btn">🔄 刷新</button></div>
           </header>
           <div class="stats-body">
             <div class="stats-cards" id="stats-cards"></div>
             <div class="stats-charts">
               <div class="stats-chart-card">
-                <h4>📈 记忆增长</h4>
+                <h4><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/static/assets/ui-icons.svg#trend"></use></svg> 记忆增长</h4>
                 <svg id="chart-growth" viewBox="0 0 900 260" preserveAspectRatio="xMidYMid meet"></svg>
               </div>
               <div class="stats-chart-card">
-                <h4>🗂 类别分布</h4>
+                <h4><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/static/assets/ui-icons.svg#folder"></use></svg> 类别分布</h4>
                 <div id="chart-cats"></div>
               </div>
               <div class="stats-chart-card">
-                <h4>🔥 访问热度 TOP8</h4>
+                <h4><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/static/assets/ui-icons.svg#flame"></use></svg> 访问热度 TOP8</h4>
                 <div id="chart-hot"></div>
               </div>
             </div>
@@ -430,7 +472,7 @@
       <div class="aihot-layout">
         <section class="panel aihot-panel" style="--i:1">
           <header class="panel-head">
-            <h2 class="panel-title"><span class="title-glyph" aria-hidden="true">🔥</span>AI 热点
+            <h2 class="panel-title"><span class="title-glyph" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/static/assets/ui-icons.svg#flame"></use></svg></span>AI 热点
               <span class="panel-badge" id="ah-count">0</span>
             </h2>
             <div class="chat-actions">
@@ -451,81 +493,6 @@
             <div class="ah-loading">加载中…</div>
           </div>
           <div class="ah-credit">数据来源：<a href="https://aihot.news" target="_blank" rel="noopener noreferrer">AIHOT</a> · 时间均为北京时间，重要事实请回原文核对。</div>
-        </section>
-      </div>
-    </section>
-
-    <!-- ── 视图：导入 ── -->
-    <section id="view-import" class="view" hidden>
-      <div class="view-import-grid">
-        <section class="panel import-panel" style="--i:1">
-          <header class="panel-head">
-            <h2 class="panel-title">
-              <span class="title-glyph" aria-hidden="true">📥</span>批量导入
-              <span class="panel-badge" id="import-mode-badge">AI 拆条</span>
-            </h2>
-            <div class="import-mode-seg">
-              <button type="button" id="import-mode-docs" class="active">📄 文档拆条</button>
-              <button type="button" id="import-mode-files">🗂 文件存档</button>
-            </div>
-          </header>
-          <div class="import-body">
-
-            <!-- 模式一：文档拆条 -->
-            <div id="doc-mode-block">
-              <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="选择或拖入文件">
-                <span class="dz-ico">📄</span>
-                <b>选择或拖入资料文档</b>
-                <span class="dz-hint">支持 txt / md / docx / pdf / xlsx / csv · ≤30MB</span>
-                <span class="dz-hint">简历、荣誉列表、项目文档…AI 自动拆成记忆条目</span>
-              </div>
-              <input id="import-file" type="file" hidden
-                     accept=".txt,.md,.markdown,.docx,.pdf,.xlsx,.xlsm,.csv">
-            </div>
-
-            <!-- 模式二：文件存档 -->
-            <div id="file-mode-block" hidden>
-              <div id="dropzone-files" class="dropzone" tabindex="0" role="button" aria-label="选择或拖入文件存档">
-                <span class="dz-ico">🗂️</span>
-                <b>选择或拖入要存档的原文件（可多选）</b>
-                <span class="dz-hint">获奖证书、成绩单、毕业证、技能证书、项目文档…原件大小仅受本地空间限制</span>
-                <span class="dz-hint">每个文件存成一条记忆，原文件随时可查看下载</span>
-              </div>
-              <input id="import-files-input" type="file" multiple hidden
-                     accept=".png,.jpg,.jpeg,.webp,.gif,.pdf,.docx,.xlsx,.xlsm,.csv,.txt,.md">
-              <p class="dz-note">💡 图片类文件（扫描件/照片）AI 只能凭文件名识别，建议草稿里把标题改成奖项/证书的正式全称并补上年份，检索更准。</p>
-            </div>
-
-            <div id="import-status" class="import-status" hidden></div>
-            <div class="import-tips">
-              <h4>💡 使用建议</h4>
-              <ul>
-                <li><b>文档拆条</b>：荣誉/项目写清<b>年份、机构、级别</b>，一段一件事</li>
-                <li><b>文件存档</b>：适合证书照片、成绩单 PDF 这类<b>原文件</b>，入库后在对话里可直接问出来</li>
-                <li>解析后进入「预览草稿」，确认无误才会入库</li>
-              </ul>
-            </div>
-          </div>
-        </section>
-
-        <section class="panel drafts-panel" style="--i:2">
-          <header class="panel-head">
-            <h2 class="panel-title">
-              <span class="title-glyph" aria-hidden="true">🧾</span>预览草稿
-              <span class="panel-badge" id="draft-count">0</span>
-            </h2>
-            <div class="chat-actions">
-              <button type="button" id="draft-select-all" class="sb-btn">全选</button>
-              <button type="button" id="draft-commit" class="sb-btn primary" disabled>✅ 确认入库</button>
-            </div>
-          </header>
-          <div id="draft-list" class="draft-list">
-            <div class="draft-empty">
-              <span class="big">🫧</span>
-              <b>还没有草稿</b>
-              <span>左侧上传文件后，AI 拆出的记忆条目会出现在这里，<br>编辑确认后再入库</span>
-            </div>
-          </div>
         </section>
       </div>
     </section>
@@ -558,116 +525,114 @@
     </section>
     <dialog id="career-job-dialog" class="resume-role-dialog agent-card"><form id="career-job-form"><span class="agent-eyebrow">ONE ROLE, ONE WORKSPACE</span><h2 id="career-dialog-title">新建岗位</h2><label>具体岗位名称<input name="title" maxlength="100" required placeholder="例如：智科学院实验室助管"></label><label>岗位职责与要求<textarea name="jd" rows="7" maxlength="16000" placeholder="粘贴招聘通知；暂时不补充时，可以保存后选择公开调查"></textarea></label><label>从岗位文档提取文字<input id="career-jd-file" type="file" accept=".txt,.md,.docx,.pdf"></label><label>技术项目整理偏好<select name="direction"><option value="ai-app">AI 应用 / 后端工程</option><option value="algorithm">算法工程</option></select></label><label>准备目标<input name="goal" maxlength="1000" value="准备岗位简历、匹配分析和一周面试计划"></label><p class="agent-caption">学生工作、管理岗位可独立制作简历；技术偏好仅用于实际采用的技术项目。</p><div class="agent-actions"><button class="sb-btn primary" type="submit">保存岗位</button><button id="career-dialog-cancel" class="sb-btn" type="button">取消</button></div><p id="career-dialog-error" role="status" hidden></p></form></dialog>
     <section id="view-skills" class="view" hidden>
-      <div class="agent-workspace">
-        <aside class="agent-sidebar"><div class="agent-card"><h2>项目 Skill</h2><p id="skills-directory" class="agent-caption"></p><div class="agent-actions"><button id="skill-new" class="sb-btn primary">新建</button><button id="skill-refresh" class="sb-btn">刷新</button></div><div id="skill-list"></div></div>
-          <div class="agent-card"><h3>导入本地 Skill</h3><label>导入后的名称<input id="skill-import-name" maxlength="64" placeholder="例如 resume-helper"></label><label>ZIP 技能包<input id="skill-import-zip" type="file" accept=".zip"></label><label>或选择技能文件夹<input id="skill-import-folder" type="file" webkitdirectory multiple></label><p class="agent-caption">每包一个 SKILL.md，最多20MB / 200个文件；导入不会执行脚本。</p></div></aside>
-        <div class="agent-card agent-detail"><form id="skill-form" class="agent-answer"><h2>编辑 Skill</h2><label>名称<input id="skill-name" maxlength="64" pattern="[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}" required></label><label>SKILL.md<textarea id="skill-instructions" rows="15" maxlength="30000" required></textarea></label><label><input id="skill-enabled" type="checkbox" checked>启用</label><div class="agent-actions"><button type="submit" class="sb-btn primary">保存 Skill</button><button type="button" id="skill-delete" class="sb-btn">删除</button><a id="skill-export" class="sb-btn" download hidden>导出技能包</a></div></form>
-          <details class="agent-sources"><summary>参考文件与脚本</summary><label>已有文件<select id="skill-files"></select></label><label>文件相对路径<input id="skill-file-path" placeholder="scripts/main.py 或 references/guide.md"></label><label>UTF-8 文本内容<textarea id="skill-file-content" rows="12"></textarea></label><button id="skill-file-save" class="sb-btn">保存文件</button></details>
-          <p class="agent-caption">回到对话输入 / 选择技能；“完全访问”允许技能脚本使用本机用户权限联网、安装依赖及访问项目之外的文件，默认“需要批准”。简历草稿与PPT大纲始终先确认。</p></div>
+      <div class="agent-workspace skill-workspace">
+        <aside class="agent-sidebar skill-sidebar">
+          <section class="agent-card skill-library" aria-labelledby="skill-library-title">
+            <header class="skill-heading"><span class="skill-heading-icon amber"><svg class="skill-icon" aria-hidden="true"><use href="/static/assets/skill-icons.svg#folder"></use></svg></span><h2 id="skill-library-title">项目 Skill</h2></header>
+            <p class="skill-intro">管理本项目的 Skill 技能，包含自定义技能与导入的本地技能。<br>每个 Skill 会作为独立文件夹保存在项目目录中。</p>
+            <div class="skill-location"><svg class="skill-icon" aria-hidden="true"><use href="/static/assets/skill-icons.svg#folder"></use></svg><div><span>保存位置</span><p id="skills-directory"></p></div><button id="skill-copy-directory" type="button" class="skill-icon-button" title="复制保存位置" aria-label="复制保存位置"><svg class="skill-icon" aria-hidden="true"><use href="/static/assets/skill-icons.svg#copy"></use></svg></button></div>
+            <div class="agent-actions skill-library-actions"><button id="skill-new" type="button" class="sb-btn primary"><svg class="skill-icon" aria-hidden="true"><use href="/static/assets/skill-icons.svg#plus"></use></svg>新建 Skill</button><button id="skill-refresh" type="button" class="sb-btn"><svg class="skill-icon" aria-hidden="true"><use href="/static/assets/skill-icons.svg#refresh"></use></svg>刷新</button></div>
+            <div id="skill-list" aria-label="项目技能列表"></div>
+          </section>
+          <section class="agent-card skill-import" aria-labelledby="skill-import-title">
+            <header class="skill-heading"><span class="skill-heading-icon violet"><svg class="skill-icon" aria-hidden="true"><use href="/static/assets/skill-icons.svg#upload"></use></svg></span><h2 id="skill-import-title">导入本地 Skill</h2></header>
+            <p class="skill-import-description">从本地 ZIP 压缩包或文件夹导入 Skill，自动读取其中的配置和文件。</p>
+            <label for="skill-import-name">导入后的名称</label><div class="skill-import-name"><input id="skill-import-name" maxlength="64" placeholder="例如 resume-helper"><svg class="skill-icon" aria-hidden="true"><use href="/static/assets/skill-icons.svg#sparkles"></use></svg></div>
+            <p class="skill-source-label">导入来源</p>
+            <div class="skill-import-sources">
+              <label class="skill-source-card"><span class="skill-source-info"><span class="skill-source-icon violet"><svg class="skill-icon" aria-hidden="true"><use href="/static/assets/skill-icons.svg#zip"></use></svg></span><span><strong>上传 ZIP 技能包</strong><small>支持 .zip 格式，包含完整的 Skill 文件</small></span></span><span class="skill-pick-button">选择 ZIP 文件</span><input id="skill-import-zip" type="file" accept=".zip" aria-label="选择 ZIP 文件"></label>
+              <span class="skill-import-or">或</span>
+              <label class="skill-source-card"><span class="skill-source-info"><span class="skill-source-icon blue"><svg class="skill-icon" aria-hidden="true"><use href="/static/assets/skill-icons.svg#folder"></use></svg></span><span><strong>选择技能文件夹</strong><small>选择一个本地文件夹，包含 SKILL.md 等文件</small></span></span><span class="skill-pick-button">选择文件夹</span><input id="skill-import-folder" type="file" webkitdirectory multiple aria-label="选择技能文件夹"></label>
+            </div>
+            <p class="skill-import-help"><svg class="skill-icon" aria-hidden="true"><use href="/static/assets/skill-icons.svg#info"></use></svg><span>每个 Skill 最多 20MB，支持 200 个文件。导入会进行基本的格式检查，不会执行脚本。</span></p>
+          </section>
+        </aside>
+        <section class="agent-card agent-detail skill-editor-card" aria-labelledby="skill-editor-title">
+          <form id="skill-form" class="agent-answer">
+            <header class="skill-editor-heading"><div class="skill-heading"><span class="skill-heading-icon violet"><svg class="skill-icon" aria-hidden="true"><use href="/static/assets/skill-icons.svg#edit"></use></svg></span><div><h2 id="skill-editor-title">编辑 <span>Skill</span></h2><p>编辑 Skill 的基本信息和说明文档，支持 Markdown 格式。</p></div></div><img src="/static/assets/sleepy-cat.png" alt="" aria-hidden="true" class="skill-editor-cat"></header>
+            <label class="skill-name-label" for="skill-name">名称</label><input id="skill-name" maxlength="64" pattern="[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}" required placeholder="请输入 Skill 名称" autocomplete="off"><span id="skill-name-count" class="skill-name-count" aria-live="polite">0 / 64</span>
+            <label class="skill-document-label" for="skill-instructions"><img src="/static/assets/icons/document-blue.svg" alt="">SKILL.md</label>
+            <div class="skill-code-editor" id="skill-code-editor"><div class="skill-code-toolbar"><label class="skill-visually-hidden" for="skill-editor-mode">编辑器显示方式</label><select id="skill-editor-mode"><option value="markdown">Markdown</option><option value="preview">预览</option></select><button id="skill-editor-expand" type="button" class="skill-icon-button" aria-expanded="false" aria-label="展开编辑器" title="展开编辑器"><svg class="skill-icon" aria-hidden="true"><use href="/static/assets/skill-icons.svg#expand"></use></svg></button></div><div class="skill-code-body"><div id="skill-line-numbers" class="skill-line-numbers" aria-hidden="true"></div><textarea id="skill-instructions" rows="15" maxlength="30000" required wrap="off" spellcheck="false" aria-label="SKILL.md 内容"></textarea><div id="skill-markdown-preview" class="skill-markdown-preview" hidden aria-label="Markdown 预览"></div></div></div>
+            <label class="skill-enabled-label"><input id="skill-enabled" type="checkbox" checked><span><strong>启用该 Skill</strong><small>关闭后将不会在对话中使用此 Skill。</small></span></label>
+            <div class="agent-actions skill-editor-actions"><button type="submit" class="sb-btn primary"><svg class="skill-icon" aria-hidden="true"><use href="/static/assets/skill-icons.svg#save"></use></svg>保存 Skill</button><button type="button" id="skill-delete" class="sb-btn"><svg class="skill-icon" aria-hidden="true"><use href="/static/assets/skill-icons.svg#trash"></use></svg>删除</button><a id="skill-export" class="sb-btn" download hidden>导出技能包</a></div>
+          </form>
+          <details class="agent-sources skill-reference-files"><summary><span class="skill-files-chevron">⌄</span><img src="/static/assets/icons/document-blue.svg" alt=""><span><strong>参考文件与脚本</strong><small>包含可选的额外文件、脚本或依赖说明，仅供参考，不会直接执行。</small></span><span class="skill-files-arrow">›</span></summary><div class="skill-files-body"><label>已有文件<select id="skill-files"><option value="">选择文件</option></select></label><label>文件相对路径<input id="skill-file-path" placeholder="scripts/main.py 或 references/guide.md"></label><label>UTF-8 文本内容<textarea id="skill-file-content" rows="12"></textarea></label><button id="skill-file-save" type="button" class="sb-btn">保存文件</button></div></details>
+        </section>
       </div>
     </section>
 
     <!-- ── 视图：学术PPT（scholar-ppt-cn 方法论 · Route B 模板直出） ── -->
     <section id="view-ppt" class="view" hidden>
       <div class="view-ppt-grid">
-        <div class="ppt-col-main">
+        <div class="ppt-col-main ppt-wizard">
           <div class="panel ppt-panel" style="--i:1">
-            <header class="panel-head"><h2 class="panel-title"><span class="title-glyph" aria-hidden="true">🎓</span>新建学术汇报</h2><button type="button" id="ppt-outline-btn" class="sb-btn primary">生成大纲</button></header>
-            <div class="ppt-form">
-              <fieldset>
-                <legend>① 基本信息</legend>
-                <label>汇报标题（可留空，由大纲生成）
-                  <input id="ppt-title" type="text" placeholder="例：基于深度学习的目标检测研究进展" autocomplete="off">
-                </label>
-                <div class="ppt-row2">
-                  <label>汇报场景
-                    <select id="ppt-scenario"></select>
-                  </label>
-                  <label>篇幅
-                    <select id="ppt-pages"></select>
-                  </label>
-                </div>
-                <label>视觉主题
-                  <select id="ppt-theme"></select>
-                </label>
-                <div class="ppt-row2">
-                  <label>视觉版式<select id="ppt-design"><option value="editorial">学术期刊 · 推荐</option><option value="classic">经典版式</option></select></label>
-                  <label>AI 概念配图<select id="ppt-illustrations"><option value="0">关闭 · 使用论文原图与结构图</option><option value="auto">Auto · AI 按需决定（1～10 张）</option><option value="1">固定 1 张</option><option value="2">固定 2 张</option><option value="3">固定 3 张</option><option value="4">固定 4 张</option><option value="5">固定 5 张</option><option value="6">固定 6 张</option><option value="7">固定 7 张</option><option value="8">固定 8 张</option><option value="9">固定 9 张</option><option value="10">固定 10 张</option></select></label>
-                </div>
-                <p class="ppt-hint">优先使用已选论文图与截图，Auto在原图充足时生成1～3张、不足时按需增加至10张，数字选项固定数量；配图按内容需要安排，大纲可核对数量和对应页面。生图需配置 API，按服务商计费。</p>
-                <label>补充要求（可选）
-                  <textarea id="ppt-note" rows="2" placeholder="例：面向导师组会，重点讲实验结果；不要展开相关工作细节"></textarea>
-                </label>
+            <header class="panel-head"><h2 class="panel-title"><span class="title-glyph ppt-heading-icon" aria-hidden="true"><svg class="ppt-icon" aria-hidden="true"><use href="/static/assets/ppt-icons.svg#cap"></use></svg></span>新建学术汇报</h2><span id="ppt-step-caption" class="ppt-step-caption" aria-live="polite">第 1 步，共 4 步</span></header>
+            <nav class="ppt-stepper" aria-label="学术PPT制作步骤">
+              <div class="ppt-step-track" aria-hidden="true"><span id="ppt-step-fill"></span></div>
+              <ol>
+                <li><button type="button" data-ppt-step="1" aria-controls="ppt-step-1" aria-current="step"><span class="ppt-step-dot">1</span><span>基本信息</span></button></li>
+                <li><button type="button" data-ppt-step="2" aria-controls="ppt-step-2" disabled><span class="ppt-step-dot">2</span><span>素材导入</span></button></li>
+                <li><button type="button" data-ppt-step="3" aria-controls="ppt-step-3" disabled><span class="ppt-step-dot">3</span><span>大纲检查</span></button></li>
+                <li><button type="button" data-ppt-step="4" aria-controls="ppt-step-4" disabled><span class="ppt-step-dot">4</span><span>生成PPT</span></button></li>
+              </ol>
+            </nav>
+            <div class="ppt-form ppt-step-content" id="ppt-step-content">
+              <fieldset id="ppt-step-1" data-ppt-panel="1" aria-labelledby="ppt-step-title-1">
+                <legend id="ppt-step-title-1" class="ppt-sr-only" tabindex="-1">基本信息</legend>
+<div class="ppt-section-heading"><span class="ppt-section-icon blue"><svg class="ppt-icon" aria-hidden="true"><use href="/static/assets/ppt-icons.svg#document"></use></svg></span><div><h3>基本信息</h3><p>填写汇报的主题与核心信息，帮助 AI 更好地生成内容</p></div></div><label class="ppt-field orange"><span class="ppt-field-label"><svg class="ppt-icon" aria-hidden="true"><use href="/static/assets/ppt-icons.svg#pencil"></use></svg>汇报标题</span><span class="ppt-control"><svg class="ppt-icon" aria-hidden="true"><use href="/static/assets/ppt-icons.svg#pencil"></use></svg><input id="ppt-title" type="text" maxlength="100" placeholder="例如：基于深度学习的目标检测算法研究进展" autocomplete="off"><span class="ppt-counter" id="ppt-title-counter">0/100</span></span></label>
+                <div class="ppt-row2"><label class="ppt-field purple"><span class="ppt-field-label"><svg class="ppt-icon" aria-hidden="true"><use href="/static/assets/ppt-icons.svg#document"></use></svg>汇报类型 <em>*</em></span><span class="ppt-control"><svg class="ppt-icon" aria-hidden="true"><use href="/static/assets/ppt-icons.svg#document"></use></svg><select id="ppt-scenario" aria-label="汇报类型"></select></span></label><label class="ppt-field green"><span class="ppt-field-label"><svg class="ppt-icon" aria-hidden="true"><use href="/static/assets/ppt-icons.svg#document"></use></svg>页数 <em>*</em></span><span class="ppt-control"><svg class="ppt-icon" aria-hidden="true"><use href="/static/assets/ppt-icons.svg#document"></use></svg><select id="ppt-pages" aria-label="页数"></select></span></label></div>
+<label class="ppt-field pink"><span class="ppt-field-label"><svg class="ppt-icon" aria-hidden="true"><use href="/static/assets/ppt-icons.svg#tag"></use></svg>报告主题</span><span class="ppt-control"><svg class="ppt-icon" aria-hidden="true"><use href="/static/assets/ppt-icons.svg#tag"></use></svg><input id="ppt-topic" list="ppt-topics" placeholder="例如：计算机视觉 / 深度学习" autocomplete="off"><datalist id="ppt-topics"><option value="计算机视觉 / 深度学习"><option value="雷达成像 / 目标识别"><option value="自然语言处理 / 大语言模型"><option value="电子信息 / 通信工程"></datalist></span></label>
+                <div class="ppt-row2"><label class="ppt-field blue"><span class="ppt-field-label"><svg class="ppt-icon" aria-hidden="true"><use href="/static/assets/ppt-icons.svg#users"></use></svg>受众层次</span><span class="ppt-control"><svg class="ppt-icon" aria-hidden="true"><use href="/static/assets/ppt-icons.svg#users"></use></svg><select id="ppt-audience"><option value="学术期刊 / 讲座">学术期刊 / 讲座</option><option value="导师 / 课题组">导师 / 课题组</option><option value="研究生 / 专业同行">研究生 / 专业同行</option><option value="本科生 / 课程听众">本科生 / 课程听众</option><option value="跨学科 / 非专业听众">跨学科 / 非专业听众</option></select></span></label><label class="ppt-field purple"><span class="ppt-field-label"><svg class="ppt-icon" aria-hidden="true"><use href="/static/assets/ppt-icons.svg#sparkles"></use></svg>AI 生成风格</span><span class="ppt-control"><svg class="ppt-icon" aria-hidden="true"><use href="/static/assets/ppt-icons.svg#sparkles"></use></svg><select id="ppt-design"><option value="editorial">学术风格 · 结构完整且内容详实</option><option value="classic">经典风格 · 清晰简洁的报告版式</option></select></span></label></div>
+                <label class="ppt-field orange"><span class="ppt-field-label"><svg class="ppt-icon" aria-hidden="true"><use href="/static/assets/ppt-icons.svg#document"></use></svg>补充要求（可选）</span><span class="ppt-control ppt-textarea"><textarea id="ppt-note" maxlength="500" rows="3" placeholder="例如：面向研究生报告，重点讲述最新进展，不需要过多工作细节"></textarea><span class="ppt-counter" id="ppt-note-counter">0/500</span></span></label>
+                <details class="ppt-advanced"><summary>更多选项：视觉主题与 AI 概念配图</summary><div class="ppt-row2"><label>视觉主题<select id="ppt-theme"></select></label><label>AI 概念配图<select id="ppt-illustrations"><option value="0">关闭 · 使用论文原图与结构图</option><option value="auto">Auto · AI 按需决定（1～10 张）</option><option value="1">固定 1 张</option><option value="2">固定 2 张</option><option value="3">固定 3 张</option><option value="4">固定 4 张</option><option value="5">固定 5 张</option><option value="6">固定 6 张</option><option value="7">固定 7 张</option><option value="8">固定 8 张</option><option value="9">固定 9 张</option><option value="10">固定 10 张</option></select></label></div><p class="ppt-hint">概念配图需已配置的生图 API，按服务商计费；可以在大纲中核对配图数量与对应页面。</p></details>
               </fieldset>
-              <fieldset>
-                <legend>② 素材</legend>
-                <label class="ppt-file-line">论文 / 报告（可多选，追加到当前素材组）
-                  <input id="ppt-file" type="file" multiple
-                         accept=".pdf,.docx,.md,.markdown,.txt,.csv,.png,.jpg,.jpeg,.webp,.gif,.bmp">
-                </label>
-                <div class="ppt-material-actions">
-                  <button type="button" id="ppt-upload-btn" class="sb-btn">上传论文</button>
-                  <button type="button" id="ppt-new-materials" class="sb-btn">新建素材组</button>
-                </div>
-                <div id="ppt-material-status" class="ppt-hint"></div>
-                <label>继续使用已保存的素材组<select id="ppt-material-select"><option value="">选择本机已有论文素材组</option></select></label>
-                <div class="ppt-material-actions"><button type="button" id="ppt-delete-materials" class="sb-btn danger" disabled>删除当前素材组</button></div>
-                <div id="ppt-upload-progress" class="ppt-upload-progress" aria-live="polite" hidden>
-                  <span id="ppt-upload-message"></span>
-                  <progress id="ppt-upload-bar" max="100" value="0" aria-label="素材上传进度"></progress>
-                  <span id="ppt-upload-detail"></span>
-                </div>
+              <fieldset id="ppt-step-2" data-ppt-panel="2" aria-labelledby="ppt-step-title-2" hidden>
+                <legend id="ppt-step-title-2" class="ppt-sr-only" tabindex="-1">素材导入</legend>
+                <div class="ppt-material-tip"><svg class="ppt-icon" aria-hidden="true"><use href="/static/assets/ppt-icons.svg#bulb"></use></svg><p>导入论文、报告、图片等素材，AI 将自动分析内容并生成结构化大纲。<br>支持多文件上传，也可以从历史记忆库中选择已有素材。</p></div>
+<div class="ppt-section-heading"><span class="ppt-section-icon blue"><svg class="ppt-icon" aria-hidden="true"><use href="/static/assets/ppt-icons.svg#document"></use></svg></span><div><h3>论文 / 报告 / 资料导入</h3><p>支持 PDF / Word / Markdown / 图片等多种格式，建议上传核心文献与补充材料。</p></div><button type="button" id="ppt-memory-open" class="sb-btn ppt-outline-button">从记忆库选择</button></div>
+                <label class="ppt-dropzone" id="ppt-paper-drop"><svg class="ppt-icon" aria-hidden="true"><use href="/static/assets/ppt-icons.svg#upload"></use></svg><strong>点击上传文件&nbsp; 或 拖拽到此处</strong><span>支持 PDF / Word / Markdown / JPG / PNG / WebP<br>可同时选择多个文件</span><input id="ppt-file" type="file" multiple accept=".pdf,.docx,.md,.markdown,.txt,.csv,.png,.jpg,.jpeg,.webp,.gif,.bmp" aria-label="上传论文或报告"></label>
+                <button type="button" id="ppt-upload-btn" class="sb-btn ppt-selected-upload" hidden>上传所选文件</button>
+                <div id="ppt-upload-progress" class="ppt-upload-progress" aria-live="polite" hidden><span id="ppt-upload-message"></span><progress id="ppt-upload-bar" max="100" value="0" aria-label="素材上传进度"></progress><span id="ppt-upload-detail"></span></div>
                 <div id="ppt-files-list" class="ppt-files-list"></div>
                 <div class="ppt-manual-import">
-                  <label class="ppt-file-line">手动论文截图（多张 PNG / JPG / WebP 等）
-                    <input id="ppt-image-files" type="file" multiple accept=".png,.jpg,.jpeg,.webp,.gif,.bmp">
-                  </label>
-                  <div class="ppt-material-actions">
-                    <button type="button" id="ppt-image-import" class="sb-btn">导入所选截图</button>
-                    <button type="button" id="ppt-image-folder-btn" class="sb-btn">从文件夹导入图片</button>
-                    <input id="ppt-image-folder" type="file" webkitdirectory directory multiple hidden>
-                  </div>
-                  <p class="ppt-hint">截图保存到当前论文素材组；可填写图号、说明与来源，生成大纲时自动匹配，同一论文图优先使用手动截图。单次最多 50 张，每张不超过 30 MB；一组最多 100 张。</p>
+<div class="ppt-section-heading"><span class="ppt-section-icon yellow"><svg class="ppt-icon" aria-hidden="true"><use href="/static/assets/ppt-icons.svg#image"></use></svg></span><div><h3>手动插图 / 图片素材（可选）</h3><p>上传流程图、对比图、实验结果图等，AI 会自动识别并在 PPT 中排版使用。</p></div><button type="button" id="ppt-image-folder-btn" class="ppt-text-button"><svg class="ppt-icon" aria-hidden="true"><use href="/static/assets/ppt-icons.svg#folder"></use></svg>从文件夹导入图片</button></div>
+                  <div class="ppt-image-strip"><label class="ppt-dropzone ppt-image-drop" id="ppt-image-drop"><svg class="ppt-icon" aria-hidden="true"><use href="/static/assets/ppt-icons.svg#image"></use></svg><strong>点击上传图片&nbsp; 或 拖拽到此处</strong><span>支持 PNG / JPG / WebP，单张不超过 30 MB</span><input id="ppt-image-files" type="file" multiple accept=".png,.jpg,.jpeg,.webp,.gif,.bmp" aria-label="上传插图"></label><div id="ppt-img-section" hidden><div id="ppt-img-list" class="ppt-img-list"></div></div></div>
+                  <input id="ppt-image-folder" type="file" webkitdirectory directory multiple hidden><button type="button" id="ppt-image-import" class="sb-btn" hidden>导入所选截图</button>
+                  <div class="ppt-image-selection-tools"><span id="ppt-img-summary" class="ppt-image-summary" aria-live="polite"></span><button type="button" id="ppt-images-select-all" class="ppt-text-button">全选</button><button type="button" id="ppt-images-select-none" class="ppt-text-button">取消全选</button></div>
                 </div>
-                <div id="ppt-img-section" hidden>
-                  <label>配图素材（手动截图与自动提取的论文图，可取消选择）</label>
-                  <div class="ppt-material-actions">
-                    <button type="button" id="ppt-images-select-all" class="sb-btn">全选</button>
-                    <button type="button" id="ppt-images-select-none" class="sb-btn">取消全选</button>
-                  </div>
-                  <p id="ppt-img-summary" class="ppt-image-summary" aria-live="polite"></p>
-                  <div id="ppt-img-list" class="ppt-img-list"></div>
-                </div>
-                <label>记忆库素材（可选：把项目经历、进展记录作为素材）</label>
-                <div class="ppt-mem-row">
-                  <input id="ppt-mem-search" type="text" placeholder="搜索记忆，如：目标检测 项目" autocomplete="off">
-                  <button type="button" id="ppt-mem-search-btn" class="sb-btn">搜索</button>
-                </div>
-                <div id="ppt-mem-chips" class="ppt-mem-chips"></div>
-                <div id="ppt-mem-results" class="ppt-mem-results"></div>
+<div class="ppt-section-heading"><span class="ppt-section-icon purple"><svg class="ppt-icon" aria-hidden="true"><use href="/static/assets/ppt-icons.svg#layers"></use></svg></span><div><h3>继续使用已有素材组</h3><p>从历史上传的素材组中选择，快速复用。</p></div><button type="button" id="ppt-delete-materials" class="sb-btn danger" disabled><svg class="ppt-icon" aria-hidden="true"><use href="/static/assets/ppt-icons.svg#trash"></use></svg>删除当前素材组</button></div>
+                <div class="ppt-saved-materials"><label class="ppt-sr-only" for="ppt-material-select">已有素材组</label><select id="ppt-material-select"><option value="">选择本机已有论文素材组</option></select><button type="button" id="ppt-new-materials" class="ppt-text-button">新建素材组</button></div>
+                <div id="ppt-material-status" class="ppt-hint"></div>
+                <details id="ppt-memory-picker" class="ppt-memory-picker"><summary>选择记忆库素材（可选）</summary><div class="ppt-mem-row"><input id="ppt-mem-search" type="text" placeholder="搜索记忆，如：目标检测 项目" autocomplete="off"><button type="button" id="ppt-mem-search-btn" class="sb-btn">搜索</button></div><div id="ppt-mem-chips" class="ppt-mem-chips"></div><div id="ppt-mem-results" class="ppt-mem-results"></div></details>
               </fieldset>
-              <fieldset>
-                <legend>③ 大纲与生成</legend>
+              <fieldset id="ppt-step-3" data-ppt-panel="3" aria-labelledby="ppt-step-title-3" hidden>
+                <legend id="ppt-step-title-3" class="ppt-sr-only" tabindex="-1">大纲检查</legend>
+<div class="ppt-section-heading"><span class="ppt-section-icon yellow"><svg class="ppt-icon" aria-hidden="true"><use href="/static/assets/ppt-icons.svg#document"></use></svg></span><div><h3>大纲检查</h3><p>AI 已根据汇报主题与导入素材生成初版结构，可调整章节与页面内容。</p></div><div id="ppt-outline-stats" class="ppt-outline-stats"></div><button type="button" id="ppt-outline-btn" class="sb-btn primary">生成大纲</button></div>
+                <div id="ppt-outline-change-note" class="ppt-outline-change-note" role="status" hidden>基本信息或素材已更改，当前大纲仍保留供核对；请重新生成大纲后继续。</div>
+                <div id="ppt-outline-empty" class="ppt-step-empty"><strong>先生成一份可编辑的大纲</strong><p>使用上一步选择的论文或记忆素材，整理每页要讲的内容。</p></div>
                 <div id="ppt-outline-list" class="ppt-outline-list"></div>
-                <div class="ppt-gen-row" id="ppt-gen-row" hidden>
-                  <button type="button" id="ppt-outline-add" class="sb-btn">＋ 添加一页</button>
-                  <button type="button" id="ppt-generate-btn" class="sb-btn primary">确认大纲，生成 PPT</button>
+                <div class="ppt-gen-row" id="ppt-gen-row" hidden></div>
+              </fieldset>
+              <fieldset id="ppt-step-4" data-ppt-panel="4" aria-labelledby="ppt-step-title-4" hidden>
+                <legend id="ppt-step-title-4" tabindex="-1">生成PPT</legend>
+                <div id="ppt-generation-summary" class="ppt-generation-summary"></div>
+                <div class="ppt-material-actions"><button type="button" id="ppt-generate-btn" class="sb-btn primary">开始生成PPT</button><button type="button" id="ppt-status-retry" class="sb-btn" hidden>重新连接进度</button></div>
+                <div class="panel ppt-panel" id="ppt-progress-panel" hidden>
+                  <header class="panel-head"><h3 class="panel-title">生成进度</h3></header>
+                  <div id="ppt-progress-body" class="ppt-progress-body"></div>
+                </div>
+                <div class="panel ppt-panel" id="ppt-result-panel" hidden>
+                  <header class="panel-head"><h3 class="panel-title">生成结果</h3></header>
+                  <div id="ppt-result-body" class="ppt-result-body"></div>
                 </div>
               </fieldset>
             </div>
-          </div>
-          <div class="panel ppt-panel" id="ppt-progress-panel" style="--i:2" hidden>
-            <header class="panel-head"><h2 class="panel-title"><span class="title-glyph" aria-hidden="true">⏳</span>生成进度</h2></header>
-            <div id="ppt-progress-body" class="ppt-progress-body"></div>
-          </div>
-          <div class="panel ppt-panel" id="ppt-result-panel" style="--i:3" hidden>
-            <header class="panel-head"><h2 class="panel-title"><span class="title-glyph" aria-hidden="true">📊</span>生成结果</h2></header>
-            <div id="ppt-result-body" class="ppt-result-body"></div>
+            <footer class="ppt-step-footer"><div id="ppt-basic-tips" class="ppt-basic-tips"><svg class="ppt-icon" aria-hidden="true"><use href="/static/assets/ppt-icons.svg#bulb"></use></svg><div><strong>小提示</strong><ul><li>标题尽量具体，包含研究领域和核心内容；</li><li>可提供参考文献、重点方向或希望突出的内容；</li><li>后续步骤中可以上传资料或进一步调整大纲。</li></ul></div></div><div id="ppt-outline-tools" class="ppt-outline-tools" hidden><button type="button" id="ppt-section-add" class="sb-btn ppt-outline-button">＋ 添加章节</button><button type="button" id="ppt-outline-add" class="sb-btn">＋ 添加页面</button></div><p id="ppt-step-feedback" role="status"></p><div class="ppt-navigation-actions"><button type="button" id="ppt-step-prev" class="sb-btn" hidden>上一步</button><button type="button" id="ppt-step-next" class="sb-btn primary">下一步：素材导入</button></div></footer>
           </div>
         </div>
         <div class="ppt-col-side">
           <div class="panel ppt-panel" style="--i:2">
-            <header class="panel-head"><h2 class="panel-title"><span class="title-glyph" aria-hidden="true">🗂</span>历史作品</h2></header>
+            <header class="panel-head"><h2 class="panel-title"><span class="title-glyph ppt-heading-icon" aria-hidden="true"><svg class="ppt-icon" aria-hidden="true"><use href="/static/assets/ppt-icons.svg#folder"></use></svg></span>历史作品</h2><button type="button" id="ppt-history-all" class="ppt-text-button">查看全部 ›</button></header>
             <div id="ppt-history" class="ppt-history"></div>
           </div>
         </div>
@@ -678,28 +643,28 @@
       <div class="help-layout">
         <section class="panel help-panel">
           <header class="panel-head">
-            <h2 class="panel-title"><span class="title-glyph" aria-hidden="true">❓</span>使用帮助</h2>
+            <h2 class="panel-title"><span class="title-glyph" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/static/assets/ui-icons.svg#help"></use></svg></span>使用帮助</h2>
             <div class="chat-actions"><span class="panel-sub">三分钟上手个人记忆助手</span></div>
           </header>
           <div class="help-body">
             <h3 class="help-h3">🚀 快速上手三步</h3>
             <div class="help-steps">
-              <div class="help-step"><b>1</b><div><strong>喂存量资料</strong><span>到「导入」页上传简历 / 荣誉列表 / 项目文档，AI 自动拆条，预览确认后入库；证书、成绩单等原件走「文件存档」。</span></div></div>
+              <div class="help-step"><b>1</b><div><strong>喂存量资料</strong><span>在对话中上传或拖入简历、荣誉列表、项目文档，告诉助手“整理存入记忆库”；可保留原件供后续下载。</span></div></div>
               <div class="help-step"><b>2</b><div><strong>聊天养记忆</strong><span>平时用「对话」说说近况，说过的荣誉、项目、经历会被自动记进记忆库；对话里还能建待办、调取文件原件。</span></div></div>
               <div class="help-step"><b>3</b><div><strong>一键出成果</strong><span>「AI 简历」从记忆库一键生成简历初稿（支持 PDF / Word 导出）；「学术PPT」上传论文或勾选记忆，确认大纲后生成整套可编辑演示文稿。</span></div></div>
             </div>
 
             <h3 class="help-h3">🧭 功能速览</h3>
             <div class="help-grid">
-              <div class="help-card"><b>💬 对话</b><span>有记忆的聊天：自动抽取记忆、检索增强问答、附件聊天、聊天建待办。</span></div>
-              <div class="help-card"><b>🗂 记忆库</b><span>按类别浏览 / 搜索 / 手动录入 / 编辑记忆，支持挂附件原件。</span></div>
-              <div class="help-card"><b>✅ 待办事项</b><span>独立待办清单：优先级、截止提醒、每天 / 每周 / 每月重复、每项可挂 10 个文件。</span></div>
-              <div class="help-card"><b>📊 统计</b><span>记忆增长曲线、类别分布、访问热度一目了然。</span></div>
-              <div class="help-card"><b>🔥 AI 热点</b><span>AIHOT 提供的 AI 资讯：过去 24 小时 / 近 7 天 / 最热 / 日报，匿名只读。</span></div>
-              <div class="help-card"><b>📥 导入</b><span>文档拆条（AI 拆成记忆条目）与文件存档（原件直接入库）两种模式。</span></div>
-              <div class="help-card"><b>📄 AI 简历</b><span>多简历管理、记忆库一键初稿、模板市场、AI 润色 / 深挖 / 模拟面试、PDF / Word 导出。</span></div>
-              <div class="help-card"><b>🎓 学术PPT</b><span>论文 / 记忆 → 大纲确认 → 整套可编辑 PPTX，附渲染预览与质检报告。</span></div>
-              <div class="help-card"><b>⚙ 设置</b><span>模型 API 配置（DeepSeek / Embedding）与备份恢复（六类数据可勾选打包）。</span></div>
+              <div class="help-card"><b><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/static/assets/ui-icons.svg#chat"></use></svg> 对话</b><span>有记忆的聊天：自动抽取记忆、检索增强问答、附件聊天、聊天建待办。</span></div>
+              <div class="help-card"><b><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/static/assets/ui-icons.svg#folder"></use></svg> 记忆库</b><span>按类别浏览 / 搜索 / 手动录入 / 编辑记忆，支持挂附件原件。</span></div>
+              <div class="help-card"><b><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/static/assets/ui-icons.svg#check"></use></svg> 待办事项</b><span>独立待办清单：优先级、截止提醒、每天 / 每周 / 每月重复、每项可挂 10 个文件。</span></div>
+              <div class="help-card"><b><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/static/assets/ui-icons.svg#chart"></use></svg> 统计</b><span>记忆增长曲线、类别分布、访问热度一目了然。</span></div>
+              <div class="help-card"><b><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/static/assets/ui-icons.svg#flame"></use></svg> AI 热点</b><span>AIHOT 提供的 AI 资讯：过去 24 小时 / 近 7 天 / 最热 / 日报，匿名只读。</span></div>
+              <div class="help-card"><b><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/static/assets/ui-icons.svg#paperclip"></use></svg> 对话文件处理</b><span>上传文件后告诉助手需要解析、整理存入记忆或生成文档，普通操作自动完成。</span></div>
+              <div class="help-card"><b><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/static/assets/ui-icons.svg#document"></use></svg> AI 简历</b><span>多简历管理、记忆库一键初稿、模板市场、AI 润色 / 深挖 / 模拟面试、PDF / Word 导出。</span></div>
+              <div class="help-card"><b><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/static/assets/ui-icons.svg#cap"></use></svg> 学术PPT</b><span>论文 / 记忆 → 大纲确认 → 整套可编辑 PPTX，附渲染预览与质检报告。</span></div>
+              <div class="help-card"><b><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/static/assets/ui-icons.svg#settings"></use></svg> 设置</b><span>模型 API 配置（DeepSeek / Embedding）与备份恢复（六类数据可勾选打包）。</span></div>
             </div>
 
             <h3 class="help-h3">❔ 常见问题</h3>
@@ -708,8 +673,8 @@
               <details class="help-qa"><summary>怎么备份数据？</summary><p>「设置 → 备份与恢复」可勾选六类数据（记忆 / 待办 / 简历 / 学术PPT / 模型密钥 / 嵌入配置）打包加密 ZIP，换机或重装用同一页面恢复；应用每天首次打开也会自动备份到 <code>data/backups/</code>。</p></details>
               <details class="help-qa"><summary>模型 API 怎么配置？</summary><p>「设置 → 模型 API」填入 OpenAI 兼容服务的地址与密钥（如 DeepSeek）。密钥保存在本机、不出后端；Embedding 未配置时自动退化为关键词检索。</p></details>
               <details class="help-qa"><summary>学术PPT 生成的预览图为什么没有？</summary><p>预览图依赖本机安装 LibreOffice 与 poppler；缺省时 PPTX 本身照常生成，只是跳过渲染预览。装好后重新生成即可看到全稿预览。</p></details>
-              <details class="help-qa"><summary>证书照片能被识别吗？</summary><p>当前模型是纯文本模型，图片只按文件名识别。建议导入后在草稿里把标题改成奖项 / 证书的正式全称并补上年份，检索更准。</p></details>
-              <details class="help-qa"><summary>生成的记忆条目不对 / 有重复怎么办？</summary><p>记忆库支持逐条编辑、删除；导入的草稿在入库前都可以改。同一简历 / 条目重复时直接在记忆库删掉多余条目即可，不影响已生成的简历。</p></details>
+              <details class="help-qa"><summary>证书照片能被识别吗？</summary><p>当前模型是纯文本模型，图片只按文件名识别。建议在对话中补充奖项 / 证书的正式全称和年份，检索更准。</p></details>
+              <details class="help-qa"><summary>生成的记忆条目不对 / 有重复怎么办？</summary><p>记忆库支持逐条编辑、删除；对话存入的资料也可以随时修正。同一简历 / 条目重复时直接在记忆库删掉多余条目即可，不影响已生成的简历。</p></details>
             </div>
 
             <p class="help-foot">更多实现细节见项目内 <code>HANDOFF.md</code>（面向开发者）· 应用版本见左上角标题下方的说明或 <code>/health</code></p>
@@ -789,6 +754,6 @@
     }
   }
   </script>
-  <script type="module" src="/static/app.js?v=memory1"></script>
+  <script type="module" src="/static/app.js?v=quality1"></script>
 </body>
 </html>

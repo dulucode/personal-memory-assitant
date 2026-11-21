@@ -3,6 +3,10 @@ import { esc, toast } from './ui.js';
 const labels = {memory:'记忆与对话', todos:'待办', resumes:'简历与模板', presentations:'论文与PPT', llm_key:'模型设置与密钥', embedding:'Embedding配置'};
 
 export function initLegacyMigration() {
+  if (window.pmServerMode) {
+    document.getElementById('legacy-migration').hidden = true;
+    return;
+  }
   const sourceInput = document.getElementById('legacy-source');
   const choices = document.getElementById('legacy-sources');
   const previewButton = document.getElementById('legacy-preview');

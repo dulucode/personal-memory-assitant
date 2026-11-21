@@ -8,7 +8,7 @@
 
 | 对象 | 当前机器的位置 | 作用 |
 | --- | --- | --- |
-| 项目源码 | `H:\buffer\个人记忆助手\personal-memory` | 开发、测试和打包；换机可放其他目录 |
+| 项目源码 | `D:\Projects\personal-memory-assitant` | 开发、测试和打包；换机可放其他目录 |
 | 已安装程序 | 本次核对为`E:\C_Software\PersonalMemory` | EXE、前端和渲染工具；安装向导可选择位置 |
 | 安装版数据 | `%LOCALAPPDATA%\PersonalMemory\data` | 本机账号注册表、各账号资料，与程序安装位置分离 |
 | 安装版Skill | `%LOCALAPPDATA%\PersonalMemory\.PsnMory\skills` | 本机共享定义，与账号任务和程序资源分离；源码技能可用ZIP导入 |
@@ -33,7 +33,7 @@
 ## 3. 把看不见的旧数据迁入账号
 
 1. 登录需要接收资料的账号，点击右上角「迁移旧数据」，或打开「设置 → 备份与恢复 → 迁移旧版数据」。
-2. 选择自动发现的旧目录；若是本机旧源码资料，手动填写`H:\buffer\个人记忆助手\personal-memory\backend\data`。
+2. 选择自动发现的旧目录；若是本机旧源码资料，手动填写`D:\Projects\personal-memory-assitant\backend\data`。
 3. 点击预览，核对记忆、待办、简历、论文/PPT、附件、配置等数量；不要填写某个`profiles/<ID>`子目录。
 4. 勾选要迁入的类别，确认页面上的目标账号，再输入当前登录密码。
 5. 系统先验证源文件和可用空间，生成当前账号的AES安全备份，再合并资料；不修改或删除原目录。
@@ -85,7 +85,7 @@
 在项目根目录运行以下PowerShell命令，推荐Python3.11；已有环境可直接使用对应解释器。
 
 ```powershell
-Set-Location 'H:\buffer\个人记忆助手\personal-memory'
+Set-Location 'D:\Projects\personal-memory-assitant'
 python -m venv backend\.venv
 & backend\.venv\Scripts\python.exe -m pip install -r backend\requirements.txt
 npm.cmd ci --prefix resume-app

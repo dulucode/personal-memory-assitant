@@ -29,3 +29,15 @@
 #app .block-toolbar .ant-checkbox-wrapper {
   font-size: 14px;
 }
+
+
+:root {
+  --pm-font-ui:"Microsoft YaHei","Microsoft YaHei UI","PingFang SC","Noto Sans CJK SC","Segoe UI",sans-serif;
+  --pm-font-code:Consolas,"Cascadia Mono","Microsoft YaHei",monospace;
+}
+#app .resume-workbench .left, #app .resume-edit, #app .resume-edit *,
+#app .editor-module-nav, #app .resume-preview-workbench > .setting,
+#app .resume-preview-workbench > .setting *, #app .page-check, #app .overflow-advice,
+#app .template-container :is(.page-header,.template-info,.template-info *,
+  .import-tip,.selected-badge,.custom-tag,.placeholder) { font-family:var(--pm-font-ui); }
+#app .resume-edit :is(pre,code,kbd,samp) { font-family:var(--pm-font-code); }

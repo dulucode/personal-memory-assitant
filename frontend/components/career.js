@@ -246,6 +246,7 @@ export function initCareer() {
     await run(async()=>{
       const row = await api(editing ? `/jobs/${editing}` : '/jobs', payload, editing ? 'PUT' : 'POST');
       if (source) await api(`/jobs/${row.id}/link-resume`, {resume_id:source});
+      window.pmMarkClean?.(form);
       $('career-job-dialog').close(); await refreshList(); await selectJob(row.id);
       await setTab('analysis');
     });

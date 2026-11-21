@@ -1,98 +1,106 @@
-// reminders.js · 待办到期提醒（页内横幅 + 浏览器通知双通道）
-// 打开应用时检查 /api/todos/reminders：有到期/逾期则显示顶部横幅 + 系统通知（授权一次）。
-// 每天最多打扰一次（localStorage 记录当日已提醒）。
-
-const DISMISS_KEY = 'pm-reminder-dismissed';
-
-function today() { return new Date().toISOString().slice(0, 10); }
-
-function alreadyDismissedToday(payload) {
-  try { return window.pmStorage.getItem(DISMISS_KEY) === today() + ':' + payload.length; }
-  catch { return false; }
-}
-
-function requestNotify() {
-  try {
-    if ('Notification' in window && Notification.permission === 'default') {
-      Notification.requestPermission();
-    }
-  } catch { /* 忽略 */ }
-}
-
-function notifySystem(overdue, dueToday) {
-  try {
-    if (!('Notification' in window) || Notification.permission !== 'granted') return;
-    const parts = [];
-    if (overdue.length) parts.push(`${overdue.length} 条已逾期`);
-    if (dueToday.length) parts.push(`${dueToday.length} 条今天到期`);
-    const first = (overdue[0] || dueToday[0])?.title || '';
-    new Notification('个人记忆助手 · 待办提醒', {
-      body: `你有${parts.join('、')}。最近一条：${first}`,
-      tag: 'pm-todo-reminder-' + today(),
-    });
-  } catch { /* 忽略 */ }
-}
-
-function updateBadge(overdue, dueToday) {
-  const n = overdue.length + dueToday.length;
-  const tab = document.querySelector('#view-tabs .side-item[data-view="todos"]');
-  if (!tab) return;
-  let badge = tab.querySelector('.todo-badge');
-  if (!n) { badge?.remove(); return; }
-  if (!badge) {
-    badge = document.createElement('span');
-    badge.className = 'todo-badge';
-    tab.appendChild(badge);
-  }
-  badge.textContent = String(n);
-}
-
-function showBanner(container, overdue, dueToday) {
-  const old = document.getElementById('todo-reminder-banner');
-  if (old) old.remove();
-  const items = [...overdue, ...dueToday].slice(0, 4);
-  const banner = document.createElement('div');
-  banner.id = 'todo-reminder-banner';
-  banner.innerHTML = `
-    <span class="trb-ico">⏰</span>
-    <span class="trb-text">
-      <b>待办提醒：</b>
-      ${overdue.length ? `<b class="trb-overdue">${overdue.length} 条已逾期</b>` : ''}
-      ${dueToday.length ? `<b>${dueToday.length} 条今天到期</b>` : ''}
-      <span class="trb-first">最近：${(items[0]?.title || '').slice(0, 24)}</span>
-    </span>
-    <button type="button" class="trb-btn">去处理</button>
-    <button type="button" class="trb-close" title="今日不再提醒">×</button>
-  `;
-  banner.querySelector('.trb-btn').addEventListener('click', () => {
-    window.gotoLibrary?.('todos');
-    banner.remove();
-  });
-  banner.querySelector('.trb-close').addEventListener('click', () => {
-    try { window.pmStorage.setItem(DISMISS_KEY, today() + ':' + (overdue.length + dueToday.length)); } catch {}
-    banner.remove();
-  });
-  container.prepend(banner);
-}
+// Daily agenda: only the explicit, persisted acknowledgement dismisses it.
+import { esc } from './ui.js';
 
 export function initReminders() {
-  const host = document.querySelector('.app-main') || document.body;
-  const check = async () => {
-    try {
-      const r = await fetch('/api/todos/reminders');
-      if (!r.ok) return;
-      const j = await r.json();
-      const overdue = j.overdue || [];
-      const dueToday = j.due_today || [];
-      if (!overdue.length && !dueToday.length) { updateBadge([], []); return; }
-      if (alreadyDismissedToday([...overdue, ...dueToday])) return;
-      showBanner(host, overdue, dueToday);
-      updateBadge(overdue, dueToday);
-      requestNotify();
-      notifySystem(overdue, dueToday);
-    } catch { /* 静默 */ }
-  };
-  setTimeout(check, 1800);
-  // 每 30 分钟复查一次（应用长开场景）
-  setInterval(check, 30 * 60 * 1000);
+  let dialog=null, payload=null, busy=false, pending=true, sending=false, read=false;
+  let resize=null;
+  window.pmDailyReminderPending=()=>pending;
+  const groups=[['due_today','今日待办'],['due_tomorrow','明日待办'],['overdue','逾期未完成'],['undated','未设日期']];
+  const priority={high:'高优先级',normal:'普通',low:'低优先级'};
+  const repeat={daily:'每天重复',weekly:'每周重复',monthly:'每月重复'};
+
+  function updateBadge(data) {
+    const ids=new Set([...(data.overdue||[]),...(data.due_today||[])].map(r=>r.id));
+    const tab=document.querySelector('#view-tabs .side-item[data-view="todos"]');
+    if(!tab)return;
+    let badge=tab.querySelector('.todo-badge');
+    if(!ids.size){badge?.remove();return;}
+    if(!badge){badge=document.createElement('span');badge.className='todo-badge';tab.append(badge);}
+    badge.textContent=String(ids.size);
+  }
+
+  function removeDialog() {
+    resize?.disconnect();resize=null;
+    const old=dialog;dialog=null;
+    old?.close();old?.remove();
+  }
+
+  function openDialog() {
+    if(dialog)return;
+    dialog=document.createElement('dialog');
+    dialog.id='daily-reminder-dialog';dialog.className='daily-reminder';
+    dialog.setAttribute('aria-labelledby','daily-reminder-title');
+    dialog.setAttribute('aria-describedby','daily-reminder-instruction');
+    dialog.addEventListener('cancel',event=>event.preventDefault());
+    dialog.addEventListener('close',()=>{
+      if(pending&&dialog&&!dialog.open)queueMicrotask(()=>dialog?.showModal());
+    });
+    document.body.append(dialog);
+    dialog.showModal();
+  }
+
+  function row(item) {
+    const end=item.due_at?item.due_at.replace('T',' '):'尚未设置日期';
+    const date=item.starts_at?`${item.reminder_reason} · ${item.starts_at.replace('T',' ')} — ${end}`:end;
+    return `<li class="daily-reminder-item"><div class="daily-reminder-item-top"><strong>${esc(item.title)}</strong><span class="daily-reminder-priority ${item.priority==='high'?'is-high':''}">${esc(priority[item.priority]||'普通')}</span></div><p class="daily-reminder-meta">${esc(date)}${item.repeat!=='none'?` · ${esc(repeat[item.repeat]||'重复待办')}`:''}${item.projected?' · 本次日程预览':''}</p>${item.notes?`<p class="daily-reminder-notes">${esc(item.notes)}</p>`:''}${item.attachments?`<p class="daily-reminder-meta">附件 ${Number(item.attachments)} 个</p>`:''}</li>`;
+  }
+
+  function show(data) {
+    if(payload?.review_id===data.review_id&&dialog)return;
+    payload=data;read=false;openDialog();resize?.disconnect();
+    dialog.innerHTML=`<header class="daily-reminder-header"><div><p class="daily-reminder-date">${esc(data.date)} · 北京时间</p><h2 id="daily-reminder-title">今天与明天，有这些事要记得</h2></div><span class="daily-reminder-count">${data.total?`${data.total} 项日程`:'今日暂无具体事项'}</span></header><p id="daily-reminder-instruction" class="daily-reminder-instruction">请查看完整清单后，手动点击“我已查看”。确认仅关闭今日提醒，不会完成待办。</p><div class="daily-reminder-scroll" tabindex="0" role="region" aria-label="每日待办完整清单">${groups.map(([key,title])=>`<section class="daily-reminder-group"><h3>${title}<span>${data[key].length}</span></h3>${data[key].length?`<ul>${data[key].map(row).join('')}</ul>`:`<p class="daily-reminder-empty">${key==='due_today'?'今日暂无具体事项':key==='due_tomorrow'?'明日暂无具体事项':key==='overdue'?'暂无逾期事项':'暂无未设日期的待办'}</p>`}</section>`).join('')}<p class="daily-reminder-end">已到清单末尾${data.overdue.some(x=>x.repeat!=='none')?'；重复待办的历史未完成项与今明日日程分别列出':''}。</p></div><footer class="daily-reminder-footer"><p class="daily-reminder-status" role="status" aria-live="polite">请向下查看完整清单</p><button type="button" class="sb-btn primary daily-reminder-confirm" disabled>我已查看</button></footer>`;
+    const scroll=dialog.querySelector('.daily-reminder-scroll');
+    const button=dialog.querySelector('.daily-reminder-confirm');
+    const status=dialog.querySelector('.daily-reminder-status');
+    const update=()=>{
+      if(scroll.scrollHeight-scroll.clientHeight-scroll.scrollTop<=3)read=true;
+      button.disabled=!read||sending;
+      if(!sending)status.textContent=read?'已查看至末尾，确认后今日不再弹出。':'请向下查看完整清单';
+    };
+    scroll.addEventListener('scroll',update,{passive:true});
+    resize=new ResizeObserver(update);resize.observe(scroll);
+    requestAnimationFrame(()=>{update();scroll.focus();});
+    button.addEventListener('click',async()=>{
+      if(!read||sending)return;
+      sending=true;button.disabled=true;status.textContent='正在保存今日确认…';
+      try{
+        const response=await fetch('/api/todos/reminders/acknowledge',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({day:payload.date,review_id:payload.review_id})});
+        const result=await response.json();
+        if(!response.ok){
+          if(response.status===409){payload=null;sending=false;await check();return;}
+          throw new Error(result.detail||'确认未保存');
+        }
+        pending=false;removeDialog();payload=null;
+      }catch(error){status.textContent=`确认未保存：${error.message}，请重试。`;}
+      finally{sending=false;if(dialog)button.disabled=!read;}
+    });
+  }
+
+  function showError(error) {
+    if(dialog)return;
+    openDialog();
+    dialog.innerHTML=`<header class="daily-reminder-header"><h2 id="daily-reminder-title">每日待办暂时无法读取</h2></header><p id="daily-reminder-instruction" class="daily-reminder-instruction">${esc(error.message)}；尚未确认今日提醒，请重试。</p><footer class="daily-reminder-footer"><button class="sb-btn primary" type="button">重新读取</button></footer>`;
+    dialog.querySelector('button').onclick=()=>{removeDialog();check();};
+  }
+
+  async function check() {
+    if(busy||sending)return;
+    busy=true;
+    try{
+      const response=await fetch('/api/todos/reminders');
+      if(!response.ok)throw new Error('无法连接每日待办服务');
+      const data=await response.json();updateBadge(data);
+      pending=data.required;
+      if(data.required)show(data);
+      else{removeDialog();payload=null;}
+    }catch(error){if(pending)showError(error);}
+    finally{busy=false;}
+  }
+  window.pmCheckDailyReminders=check;
+  setTimeout(check,300);
+  setInterval(check,30*1000);
+  window.addEventListener('focus',check);
+  window.addEventListener('pageshow',check);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)check();});
+  window.addEventListener('todo-changed',check);
 }

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import json
 
 import httpx
 from fastapi import APIRouter, HTTPException
@@ -9,6 +10,7 @@ from pydantic import BaseModel, Field
 
 from ..config import config
 from ..llm.transport import post_model_json
+from ..ai_governance import AIControls, controls
 
 
 log = logging.getLogger(__name__)
@@ -37,6 +39,7 @@ async def get_settings():
         "vision": _hide_keys(s.get('vision', {})),
         "memory": s.get("memory", {}),
         "agent": {"max_steps":200,"timeout_seconds":1800,**s.get('agent',{})},
+        "ai_controls": controls(),
     }
 
 
@@ -52,6 +55,7 @@ class UpdateSettingsRequest(BaseModel):
     vision: dict | None = None
     memory: dict | None = None
     agent: AgentSafety | None = None
+    ai_controls: AIControls | None = None
 
 
 def _preserve_secret(incoming: dict) -> dict:
@@ -80,6 +84,8 @@ async def update_settings(req: UpdateSettingsRequest):
         patch["memory"] = req.memory
     if req.agent is not None:
         patch['agent']=req.agent.model_dump()
+    if req.ai_controls is not None:
+        patch['ai_controls']=req.ai_controls.model_dump()
     config.update(patch)
     return {"ok": True}
 
@@ -187,6 +193,49 @@ async def test_llm(req: TestConfigRequest | None = None):
         raise HTTPException(502, "连接超时（20s）· 请检查 base_url / api_key / model")
     except Exception as e:
         raise HTTPException(502, f"连接失败：{e}")
+
+
+@router.post('/settings/test_tools')
+async def test_tools(req: TestConfigRequest | None = None):
+    """Probe native tool selection and arguments; never dispatch or save a todo."""
+    from ..todos import TodoInput
+    cfg = _merge_cfg(config.settings.get('llm', {}), req, ['base_url','api_key','model'])
+    if not cfg.get('base_url') or not cfg.get('api_key'):
+        raise HTTPException(400,'请先填写文字模型地址和密钥')
+    schema = {'type':'object','properties':{'title':{'type':'string'},
+        'due_at':{'type':'string'}},'required':['title','due_at'],'additionalProperties':False}
+    body = {'model':cfg.get('model','deepseek-chat'),
+            'messages':[{'role':'user','content':'这是工具协议测试。只调用 validate_todo，title 为 测试待办，due_at 为 2026-10-27T14:00。不会实际创建待办。'}],
+            'tools':[{'type':'function','function':{'name':'validate_todo',
+                'description':'仅返回测试参数，不执行写入','parameters':schema}}],
+            'tool_choice':'required','parallel_tool_calls':False,'max_tokens':384,'temperature':0}
+    try:
+        response = await post_model_json(cfg['base_url'].rstrip('/')+'/chat/completions',
+            headers={'authorization':'Bearer '+cfg['api_key'],'content-type':'application/json'},
+            json=body,timeout=30)
+        if response.status_code >= 400:
+            raise HTTPException(502,f'工具调用测试被接口拒绝（HTTP {response.status_code}），请核对模型和接口能力')
+        choices = response.json().get('choices') or []
+        choice = choices[0] if choices else {}
+        if choice.get('finish_reason') == 'length':
+            raise HTTPException(502,'工具调用测试输出被截断，请核对模型输出配置')
+        calls = (choice.get('message') or {}).get('tool_calls') or []
+        if len(calls) != 1 or not calls[0].get('id') or calls[0]['function']['name'] != 'validate_todo':
+            raise ValueError('invalid tool response')
+        arguments = json.loads(calls[0]['function']['arguments'])
+        item = TodoInput.model_validate(arguments)
+        if set(arguments) != {'title','due_at'} or item.title != '测试待办' or item.due_at != '2026-10-27T14:00':
+            raise ValueError('unexpected test arguments')
+        return {'ok':True,'native_tools':True,'arguments_valid':True,
+                'note':'工具选择和日期参数测试通过，未创建待办；该测试会产生少量 API 用量。'}
+    except HTTPException:
+        raise
+    except httpx.TimeoutException:
+        raise HTTPException(502,'工具调用测试超时（30s），请检查网络和模型设置') from None
+    except httpx.RequestError:
+        raise HTTPException(502,'无法连接模型服务，请检查地址和网络') from None
+    except (ValueError,TypeError,KeyError,IndexError,AttributeError):
+        raise HTTPException(502,'接口已响应，但工具调用或参数测试未通过；普通联通成功不代表支持工具调用') from None
 
 
 @router.post("/settings/test_embed")

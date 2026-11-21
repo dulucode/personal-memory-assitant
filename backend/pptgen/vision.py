@@ -27,14 +27,14 @@ async def call_vision(cfg,data_url,prompt):
         'max_tokens':2048}
     if cfg['model'].startswith('qwen'):body['enable_thinking']=False
     if cfg['model'].startswith('deepseek'):body['thinking']={'type':'disabled'}
-    async with httpx.AsyncClient(timeout=100) as c:
-        r=await c.post(cfg['base_url'].rstrip('/')+'/chat/completions',headers={'Authorization':'Bearer '+cfg['api_key']},json=body)
-        if r.status_code>=400:raise RuntimeError(f'图片理解接口返回HTTP {r.status_code}，请检查该型号是否支持图片输入')
-        try:
-            text=r.json()['choices'][0]['message']['content']
-            if not isinstance(text,str) or not text.strip():raise ValueError()
-            return text
-        except (ValueError,KeyError,IndexError,TypeError):raise RuntimeError('图片理解模型没有返回可用内容')
+    from ..llm.transport import post_model_json
+    r=await post_model_json(cfg['base_url'].rstrip('/')+'/chat/completions',headers={'Authorization':'Bearer '+cfg['api_key']},json=body,timeout=100)
+    if r.status_code>=400:raise RuntimeError(f'图片理解接口返回HTTP {r.status_code}，请检查该型号是否支持图片输入')
+    try:
+        text=r.json()['choices'][0]['message']['content']
+        if not isinstance(text,str) or not text.strip():raise ValueError()
+        return text
+    except (ValueError,KeyError,IndexError,TypeError):raise RuntimeError('图片理解模型没有返回可用内容')
 
 
 async def describe_images(udir,selected,context):

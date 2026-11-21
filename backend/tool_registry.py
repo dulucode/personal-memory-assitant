@@ -11,6 +11,8 @@ class EmptyInput(BaseModel):
 
 class ReplyInput(BaseModel):
     message: str = Field(min_length=1, max_length=5000)
+    source_ids: list[str] = Field(default_factory=list, max_length=50,
+        description='答复引用的真实来源ID或已获取URL；只能选本任务sources/memory_sources/web_sources中的值，无资料可留空')
 
 
 @dataclass(frozen=True)
@@ -70,4 +72,8 @@ class ToolRegistry:
 
     async def dispatch(self, task, name, arguments):
         # Approval is enforced by the runner before reaching this method.
+        from . import server_mode
+        server_mode.tool_allowed(task, name)
+        if server_mode.enabled() and self.get(name).permission == 'execute':
+            server_mode.local_only()
         return await self.get(name).handler(task, arguments)

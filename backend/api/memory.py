@@ -29,6 +29,71 @@ from .attachments import canonicalize_attachments
 log = logging.getLogger(__name__)
 router = APIRouter()
 
+
+class CategoryName(BaseModel):
+    name: str = Field(max_length=100)
+
+
+class CategoryBatch(BaseModel):
+    item_ids: list[str] = Field(min_length=1, max_length=10000)
+    category: str
+
+
+@router.get('/memory/categories')
+async def list_categories():
+    from ..memory.categories import catalogue
+    return {'categories': catalogue()}
+
+
+@router.post('/memory/categories', status_code=201)
+async def create_category(req: CategoryName):
+    from ..memory import categories
+    from ..memory.knowledge import locks
+    async with locks.instance():
+        try:
+            return categories.create(req.name)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from None
+
+
+@router.put('/memory/categories/{identity}')
+async def rename_category(identity: str, req: CategoryName):
+    from ..memory import categories
+    from ..memory.knowledge import locks
+    async with locks.instance():
+        try:
+            row = categories.rename(identity, req.name)
+            from ..memory.retrieval_index import invalidate
+            invalidate(semantic_memory)
+            return row
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from None
+
+
+@router.delete('/memory/categories/{identity}')
+async def delete_category(identity: str):
+    from ..memory import categories
+    from ..memory.knowledge import locks
+    async with locks.instance():
+        if identity == 'other' or not any(c['id'] == identity for c in categories.catalogue()):
+            raise HTTPException(422, '该分类不能删除或已经不存在')
+        ids = [it.id for it in await semantic_memory.list_all(include_archived=True) if it.category == identity]
+        moved = await semantic_memory.reclassify(ids, 'other', remove_category=identity)
+    return {'deleted': True, 'moved': moved}
+
+
+@router.post('/memory/reclassify')
+async def reclassify_entries(req: CategoryBatch):
+    from ..memory.knowledge import locks
+    async with locks.instance():
+        try:
+            current_ids = {it.id for it in await semantic_memory.list_all()}
+            if not set(req.item_ids) <= current_ids:
+                raise ValueError('部分记忆已删除或合并，请刷新后重新选择')
+            return {'updated': await semantic_memory.reclassify(req.item_ids, req.category)}
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from None
+
 _TYPE_MAP = {
     "working": working_memory,
     "episodic": episodic_memory,
@@ -108,8 +173,11 @@ async def create_entry(req: EntryRequest):
     """手动录入一条档案记忆（semantic/long）。"""
     if not req.text.strip():
         raise HTTPException(400, "内容不能为空")
-    if req.category not in ("info", "honor", "project", "work", "skill", "preference", "other"):
-        raise HTTPException(400, f"未知类别: {req.category}")
+    from ..memory.categories import require
+    try:
+        category = require(req.category)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from None
     try:
         attachments = canonicalize_attachments(req.attachments)
     except ValueError as exc:
@@ -118,7 +186,7 @@ async def create_entry(req: EntryRequest):
         memory_type="semantic",
         storage_tier="long",
         text=req.text.strip(),
-        category=req.category,
+        category=category,
         tags=[t.strip() for t in req.tags if t.strip()][:8],
         event_time=(req.event_time or "").strip() or None,
         attachments=attachments,
@@ -159,6 +227,12 @@ async def _update_entry(item_id: str, req: EntryPatch):
     if req.expected_updated_at is not None and req.expected_updated_at!=before.updated_at:
         raise HTTPException(409,'记忆已更新，请重新打开详情后核对来源')
     patch = {k: v for k, v in req.model_dump().items() if v is not None}
+    if 'category' in patch:
+        from ..memory.categories import require
+        try:
+            patch['category'] = require(patch['category'])
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from None
     resolve=patch.pop('resolve_conflicts',False)
     patch.pop('expected_updated_at',None)
     meta=dict(before.metadata)

@@ -56,6 +56,7 @@ function resetForm() {
   $('todo-cancel').hidden = true;
   attachments = [];
   renderAttachments();
+  window.pmMarkClean?.($('todo-form'));
 }
 
 function renderAttachments() {
@@ -97,6 +98,7 @@ async function addAttachments(files) {
         });
         if (replaceIndex === null) attachments.push(saved);
         else attachments.splice(replaceIndex, 1, saved);
+        window.pmMarkDirty?.($('todo-form'));
       } catch (error) {
         if (error.name === 'AbortError') { toast('上传已取消', 'warn'); break; }
         toast(`附件上传失败：${error.message}`, 'err');
@@ -171,6 +173,7 @@ export function initTodos() {
     const button = event.target.closest('button[data-file-id]');
     if (!button || uploading || saving) return;
     attachments = attachments.filter(a => a.file_id !== button.dataset.fileId);
+    window.pmMarkDirty?.(form);
     renderAttachments();
   });
   $('todo-cancel').addEventListener('click', () => {
@@ -226,6 +229,7 @@ export function initTodos() {
       $('todo-save').textContent = '保存修改';
       $('todo-cancel').hidden = false;
       $('todo-title').focus();
+      window.pmMarkClean?.(form);
       return;
     }
     if (button.dataset.action === 'delete' && !window.confirm(`确定删除「${item.title}」吗？关联的记忆块，以及没有被其他条目引用的附件文件，也会一并删除。`)) return;

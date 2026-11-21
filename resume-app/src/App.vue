@@ -9,6 +9,7 @@ import { useRoute } from 'vue-router';
 import router from './router';
 const route = useRoute();
 const embedded = window.parent !== window;
+const uiFontFamily = '"Microsoft YaHei", "Microsoft YaHei UI", "PingFang SC", "Segoe UI", sans-serif';
 if (embedded) document.documentElement.classList.add('career-embedded');
 watch(() => route.path, path => { if (embedded) window.parent.postMessage({type:'pm:resume-route',route:path},location.origin); }, {immediate:true});
 const settingsStore = useSettingsStore();
@@ -81,6 +82,7 @@ onMounted(async () => {
     <a-config-provider :theme="{
       token: {
         colorPrimary: embedded ? '#ffa42f' : settingsStore.theme,
+        fontFamily: uiFontFamily,
       },
     }">
       <router-view v-slot="{ Component }">

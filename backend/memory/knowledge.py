@@ -41,7 +41,8 @@ class RememberInput(BaseModel):
     model_config=ConfigDict(extra='forbid')
     title: str=Field(min_length=1,max_length=100)
     topic: str=Field(min_length=1,max_length=100,description='同一人物/项目/主题的稳定名称，用于聚合增量事实')
-    category: Literal['info','honor','project','work','skill','preference','other']='other'
+    category: str=Field(default='other',min_length=1,max_length=50,description='使用当前分类ID；新名称须经用户同意')
+    category_reason: str=Field(default='',max_length=300,description='建议新分类的理由，已有分类可留空')
     evidence: list[Evidence]=Field(min_length=1,max_length=5)
     confidence: float=Field(ge=0,le=1,description='对来源支持该事实的置信度，不是重要度或客观真实性保证')
     reason: str=Field(min_length=1,max_length=300,description='模型判断这项信息为何值得长期记忆')
@@ -86,6 +87,8 @@ async def remember(task,args):
     if not config.settings.get('memory',{}).get('auto_semantic',True):
         return {'skipped':True,'reason':'用户已关闭自动长期记忆'}
     candidate=RememberInput.model_validate(args)
+    from .categories import require
+    candidate.category = require(candidate.category)
     evidence=[]
     for ref in candidate.evidence:
         source=task.get('memory_sources',{}).get(ref.source_id)
@@ -133,6 +136,7 @@ async def remember(task,args):
             saved=await semantic_memory.write(MemoryItem(memory_type='semantic',storage_tier='long',text=text,
                 category=candidate.category,metadata=meta,source_id=evidence[0]['source_id']))
         return {'memory_id':saved.id,'title':meta['title'],'confidence':meta['confidence'],
+                'category':saved.category,
                 'sources':evidence,'merged':bool(target),'conflict_pending':bool(conflicts),
                 'note':'已自动保存有来源的长期事实；原始引文与变更历史保留'}
 

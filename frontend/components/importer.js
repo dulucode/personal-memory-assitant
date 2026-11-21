@@ -126,7 +126,8 @@ async function parseDoc(file) {
 
     const fresh = (j.drafts || []).map(d => ({ ...d, _selected: true }));
     drafts.push(...fresh);
-    showStatus(`✅ 拆条完成：${esc(file.name)} · ${j.chunks ?? 1} 块 → <b>${fresh.length}</b> 条草稿`);
+    const warnings = Array.isArray(j.warnings) ? j.warnings : [];
+    showStatus(`${warnings.length ? '⚠️ 部分处理完成' : '✅ 拆条完成'}：${esc(file.name)} · ${j.chunks ?? 1} 块 → <b>${fresh.length}</b> 条草稿${warnings.length ? `<p>${warnings.map(w => esc(String(w))).join('<br>')}</p>` : ''}`);
     renderDrafts();
     if (!fresh.length) toast('没有拆出可保存的条目，试试内容更具体的文档', 'warn');
   } catch (err) {

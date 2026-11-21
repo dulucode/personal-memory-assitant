@@ -3,6 +3,7 @@ from pydantic import BaseModel,Field
 from ..memory import semantic_memory
 from ..memory import knowledge
 from ..config import config
+from ..memory import drag_merge
 
 router=APIRouter(prefix='/memory')
 
@@ -38,3 +39,34 @@ async def preview(payload:Preview):
 async def apply(identity:str,payload:Apply):
     try: return await knowledge.apply_plan(identity,payload.group_ids)
     except ValueError as exc: raise HTTPException(409,str(exc)) from None
+
+
+class DragMerge(BaseModel):
+    source_id: str = Field(min_length=1, max_length=100)
+    target_id: str = Field(min_length=1, max_length=100)
+    request_id: str = Field(min_length=32, max_length=36)
+    source_updated_at: int = Field(ge=0)
+    target_updated_at: int = Field(ge=0)
+
+
+@router.post('/merge')
+async def merge_cards(payload: DragMerge):
+    cfg = config.get_llm_cfg()
+    if not cfg.get('api_key') or not cfg.get('base_url'):
+        raise HTTPException(400, '请先在设置中配置文字模型，再拖动合并记忆')
+    try:
+        return await drag_merge.merge(**payload.model_dump())
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from None
+    except Exception:
+        raise HTTPException(502, '合并未能完成，请刷新记忆库核对状态后重试；原记录与来源均保留') from None
+
+
+@router.post('/merge/{identity}/undo')
+async def undo_merge(identity: str):
+    try:
+        return await drag_merge.undo(identity)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from None
+    except Exception:
+        raise HTTPException(502, '撤销未能完成，请刷新记忆库核对状态后重试') from None

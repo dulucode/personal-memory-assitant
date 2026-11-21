@@ -1,29 +1,32 @@
 // 个人记忆助手 · 主入口
-// 顶栏视图：对话、记忆库、待办、统计、AI 热点、导入与设置。
+// 顶栏视图：对话、记忆库、待办、统计、AI 热点与设置。
 
 import { initStatusBar, initClock } from './components/status-bar.js';
 import { initEventStream } from './components/event-stream.js';
-import { initChat } from './components/chat.js?v=memory1';
-import { initLibrary, refreshLibrary, refreshStats } from './components/memory-browser.js?v=memory1';
-import { initEntryForm } from './components/memory-form.js';
-import { initDrawer } from './components/memory-detail.js?v=memory1';
-import { initImporter } from './components/importer.js';
-import { initSettings, loadSettingsView } from './components/settings.js?v=memory1';
+import { initChat } from './components/chat.js?v=font1';
+import { initLibrary, refreshLibrary, refreshStats } from './components/memory-browser.js?v=font1';
+import { initEntryForm } from './components/memory-form.js?v=categories1';
+import { initDrawer } from './components/memory-detail.js?v=categories1';
+import { initSettings, loadSettingsView } from './components/settings.js?v=ai-controls1';
 import { toast } from './components/ui.js';
 import { initThreeBg } from "./components/three-bg.js";
 import { initTodos, refreshTodos } from './components/todos.js';
-import { initReminders } from './components/reminders.js';
+import { initReminders } from './components/reminders.js?v=window1';
 import { initAihot, loadAihot } from './components/aihot.js';
-import { initStats, loadStats } from './components/stats.js';
+import { initStats, loadStats } from './components/stats.js?v=quality1';
 import { initResumeView } from './components/resume.js?v=pm54';
-import { initPptView, loadPptView } from './components/ppt.js?v=pm42';
+import { initPptView, loadPptView } from './components/ppt.js?v=recovery1';
 import { initJobAgent } from './components/job-agent.js?v=pm54';
 import { initInterviewAgent } from './components/interview-agent.js?v=pm54';
 import { initCareer, loadCareer, openCareer } from './components/career.js?v=pm54';
-import { initSkillManager, loadSkillManager } from './components/skill-manager.js?v=pm52';
+import { initSkillManager, loadSkillManager } from './components/skill-manager.js?v=switch2';
 
+import { initDesktop } from './components/desktop.js?v=daily1';
 import { initAccountGate, initBackupAccounts } from './components/accounts.js?v=pm42';
+import { initTeams, loadTeams } from './components/teams.js';
+initDesktop();
 await initAccountGate();
+await initTeams().catch(error=>console.error('团队空间加载失败',error));
 document.body.classList.remove('account-locked');
 initBackupAccounts();
 
@@ -35,7 +38,6 @@ initSettings();
 initChat();
 initEntryForm();
 initLibrary();
-initImporter();
 initThreeBg();
 initReminders();
 initAihot();
@@ -54,8 +56,32 @@ window.refreshLibrary = refreshLibrary;
 
 /* ---------- 视图切换（侧栏导航） ---------- */
 const tabsBox = document.getElementById('view-tabs');
+const viewLoads = new Map();
+function loadModule(name, loader) {
+  if (viewLoads.has(name)) return viewLoads.get(name);
+  const view = document.getElementById(`view-${name}`);
+  let notice = view.querySelector('.view-load-status');
+  if (!notice) {
+    notice = document.createElement('div');
+    notice.className = 'view-load-status';
+    const label = document.createElement('span'); label.setAttribute('role', 'status');
+    const retry = document.createElement('button'); retry.type = 'button'; retry.className = 'sb-btn'; retry.textContent = '重试';
+    retry.addEventListener('click', () => loadModule(name, loader));
+    notice.append(label, retry); view.append(notice);
+  }
+  notice.hidden = false; notice.firstChild.textContent = '正在加载…'; notice.lastChild.hidden = true;
+  const request = Promise.resolve().then(loader).then(ok => {
+    if (ok === false) throw new Error('加载未完成');
+    notice.hidden = true;
+  }).catch(() => {
+    notice.firstChild.textContent = '加载未完成，已保留当前编辑内容'; notice.lastChild.hidden = false;
+  }).finally(() => { viewLoads.delete(name); });
+  viewLoads.set(name, request);
+  return request;
+}
 
-function switchView(name, id = '') {
+function switchView(name, id = '', preserveEdits = false) {
+  if (name === 'import') name = 'chat';
   let careerTarget = '';
   if (['resume','agent','interview'].includes(name)) {
     careerTarget = name; name = 'career';
@@ -67,16 +93,17 @@ function switchView(name, id = '') {
   const btn = tabsBox.querySelector(`.side-item[data-view="${name}"]`);
   tabsBox.querySelectorAll('.side-item').forEach(b => b.classList.toggle('active', b === btn));
   if (name === 'library') refreshLibrary();
-  if (name === 'settings') loadSettingsView();
+  if (name === 'settings' && !preserveEdits) loadSettingsView();
   if (name === 'stats') loadStats();
   if (name === 'aihot') loadAihot();
   if (name === 'todos') refreshTodos();
-  if (name === 'ppt') loadPptView();
+  if (name === 'ppt') loadModule('ppt', loadPptView);
   if (name === 'career') {
     if (careerTarget) openCareer(careerTarget, id).catch(error=>toast(error.message,'err'));
     else loadCareer();
   }
-  if (name === 'skills') loadSkillManager();
+  if (name === 'skills') loadModule('skills', loadSkillManager);
+  if (name === 'teams') loadModule('teams', loadTeams);
 }
 
 tabsBox.addEventListener('click', (e) => {

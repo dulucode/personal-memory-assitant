@@ -25,7 +25,11 @@ class WorkingMemory(MemoryBase):
 
     def _save(self):
         from ..persistence.jsonl_store import JsonlStore
-        JsonlStore.write_all('working', 'short', self._items)
+        try:
+            JsonlStore.write_all('working', 'short', self._items)
+        except BaseException:
+            self._items = JsonlStore.read('working', 'short')
+            raise
 
     @property
     def capacity(self) -> int:

@@ -8,10 +8,11 @@
 //   - 每轮对话后端自动固化记忆（fact upsert / archive 新条目），前端展示固化结果
 //   - 点回答里的档案引用 → 可跳转记忆库
 
+import { uiIcon } from './icons.js';
 import { esc, fmtHM, fmtSize, toast, fileIcon, CATEGORY_META } from './ui.js';
-import { mdToHtml } from './markdown.js';
+import { mdToHtml, linkMaterialTables } from './markdown.js?v=table1';
 import { MAX_ATTACHED_FILES, chooseAttachmentReplacement, uploadAttachment, uploadProgressHTML } from './file-upload.js?v=pm13';
-import { initConversationAgent } from './conversation-agent.js?v=memory1';
+import { initConversationAgent } from './conversation-agent.js?v=ai-controls1';
 
 const SUGGESTIONS = [
   '我获得过哪些荣誉？',
@@ -78,6 +79,7 @@ export function initChat() {
           });
           if (replaceIndex === null) attachments.push(saved);
           else attachments.splice(replaceIndex, 1, saved);
+          window.pmMarkDirty?.(form);
         } catch (error) {
           if (error.name === 'AbortError') { toast('上传已取消', 'warn'); break; }
           toast(`附件上传失败：${error.message}`, 'err');
@@ -94,6 +96,19 @@ export function initChat() {
   fileInput?.addEventListener('change', event => {
     const files = [...event.target.files || []];
     event.target.value = '';
+    void addFiles(files);
+  });
+  const chatPanel = form.closest('.panel');
+  chatPanel?.addEventListener('dragover', event => {
+    if ([...event.dataTransfer?.types || []].includes('Files')) {
+      event.preventDefault();
+      event.dataTransfer.dropEffect = sending || uploading ? 'none' : 'copy';
+    }
+  });
+  chatPanel?.addEventListener('drop', event => {
+    const files = [...event.dataTransfer?.files || []];
+    if (!files.length) return;
+    event.preventDefault();
     void addFiles(files);
   });
   input?.addEventListener('paste', event => {
@@ -139,6 +154,7 @@ export function initChat() {
     log.innerHTML = '';
     input.value = '';
     attachments = [];
+    window.pmMarkClean?.(form);
     renderAttachments();
     renderEmpty(log);
     const sug = document.getElementById('chat-suggest');
@@ -158,7 +174,7 @@ export function initChat() {
       document.getElementById('chat-suggest')?.setAttribute('hidden', '');
       sending = true;
       try {
-        if (await conversationAgent.send(text,[...attachments])) { input.value=''; attachments=[]; }
+        if (await conversationAgent.send(text,[...attachments])) { input.value=''; attachments=[]; window.pmMarkClean?.(form); }
       } finally { sending=false; renderAttachments(); input.focus(); }
       return;
     }
@@ -215,6 +231,7 @@ export function initChat() {
       if (!sentAttachments.length || j.attachments_consumed === true) {
         input.value = '';
         attachments = [];
+        window.pmMarkClean?.(form);
       } else {
         toast('附件仍保留在输入区，可补充说明后再次发送', 'warn');
       }
@@ -258,12 +275,12 @@ function renderSuggestions() {
   const box = document.getElementById('chat-suggest');
   if (!box) return;
   box.innerHTML = '';
-  const icons = ['⭐', '🗂️', '✅', '🐍', '💡'];
+  const icons = ['star', 'folder', 'check', 'code', 'bulb'];
   for (const [index, s] of SUGGESTIONS.entries()) {
     const chip = document.createElement('button');
     chip.type = 'button';
     chip.className = 'suggest-chip';
-    chip.textContent = icons[index] + ' ' + s;
+    chip.innerHTML = uiIcon(icons[index]) + '<span>' + esc(s) + '</span>';
     chip.addEventListener('click', () => {
       const form = document.getElementById('chat-form');
       form._send?.(s);
@@ -286,13 +303,14 @@ function appendMsg(role, text, isErr = false, attachments = []) {
   const body = isMd ? mdToHtml(text) : esc(text).replace(/\n/g, '<br>');
   const files = attachments.length ? `<div class="chat-message-files">${attachments.map(a => `<a href="/api/attachments/${encodeURIComponent(a.file_id)}" target="_blank" rel="noopener" title="${esc(a.filename)}">${fileIcon(a.filename, a.mime)} ${esc(a.filename)}</a>`).join('')}</div>` : '';
   div.innerHTML = `
-    <span class="avatar">${role === 'user' ? '🧑' : '🧠'}</span>
+    <span class="avatar" aria-hidden="true">${uiIcon(role === 'user' ? 'user' : 'assistant')}</span>
     <div class="bubble-wrap">
       <div class="bubble${isMd ? ' md' : ''}">${body}${files}</div>
       <div class="stamp">${fmtHM(Date.now())}</div>
     </div>
   `;
   log.appendChild(div);
+  if (isMd) void linkMaterialTables(div);
   scrollChatToEnd(log);
   return div;
 }
@@ -319,12 +337,12 @@ function appendRecallFiles(log, recall) {
         ${atts}
         <span class="rf-ops">
           <button type="button" class="rf-entry" data-id="${esc(it.id)}" title="查看详情">详情</button>
-          <button type="button" class="rf-entry rf-edit" data-id="${esc(it.id)}" title="编辑这条记忆">✏️ 编辑</button>
+          <button type="button" class="rf-entry rf-edit" data-id="${esc(it.id)}" title="编辑这条记忆">${uiIcon('pencil')} 编辑</button>
         </span>
       </div>`;
   }).join('');
   div.innerHTML = `
-    <span class="avatar">🗂</span>
+    <span class="avatar" aria-hidden="true">${uiIcon('folder')}</span>
     <div class="bubble-wrap">
       <div class="bubble note recall-files">
         <span class="rf-label">本次回答引用的记忆：</span>
@@ -341,6 +359,7 @@ function appendRecallFiles(log, recall) {
     });
   });
   log.appendChild(div);
+  if (isMd) void linkMaterialTables(div);
   scrollChatToEnd(log);
 }
 
@@ -361,6 +380,7 @@ function appendConsolidationNote(log, c) {  if (!c || (!c.facts && !c.archive &&
     </div>
   `;
   log.appendChild(div);
+  if (isMd) void linkMaterialTables(div);
   scrollChatToEnd(log);
 }
 
@@ -400,6 +420,7 @@ function appendThinking() {
     </div>
   `;
   log.appendChild(div);
+  if (isMd) void linkMaterialTables(div);
   scrollChatToEnd(log);
   return div;
 }

@@ -70,10 +70,29 @@ export const CATEGORY_META = {  info:       { zh: '个人信息', icon: '🪪', 
   work:       { zh: '工作经历', icon: '💼', color: '#ee8540' },
   skill:      { zh: '技能证书', icon: '🎓', color: '#7fae8d' },
   preference: { zh: '偏好习惯', icon: '❤️', color: '#f2884b' },
-  other:      { zh: '其他',     icon: '📌', color: '#a8936c' },
+  other:      { zh: '未分类',     icon: '📌', color: '#a8936c' },
 };
 
 export const CATEGORIES = ['info', 'honor', 'project', 'work', 'skill', 'preference', 'other'];
+
+export async function loadCategories() {
+  const response = await fetch('/api/memory/categories');
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.detail || '读取分类失败');
+  for (const key of Object.keys(CATEGORY_META)) delete CATEGORY_META[key];
+  CATEGORIES.splice(0, CATEGORIES.length);
+  for (const row of data.categories) {
+    CATEGORIES.push(row.id);
+    CATEGORY_META[row.id] = { zh: row.name, icon: row.icon, color: row.color, fixed: row.fixed };
+  }
+  window.dispatchEvent(new Event('memory-categories-loaded'));
+  return data.categories;
+}
+
+export function categoryOptions(selected = 'other') {
+  if (!CATEGORIES.includes(selected)) selected = 'other';
+  return CATEGORIES.map(c => `<option value="${esc(c)}" ${c === selected ? 'selected' : ''}>${esc(CATEGORY_META[c].icon)} ${esc(CATEGORY_META[c].zh)}</option>`).join('');
+}
 
 export const SOURCE_META = {
   manual: { zh: '手动录入', icon: '✍️' },

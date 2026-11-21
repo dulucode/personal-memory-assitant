@@ -14,6 +14,7 @@ from .episodic import episodic_memory
 from .schema import MemoryItem
 from .semantic import semantic_memory
 from .working import working_memory
+from .retrieval_index import context_excerpt
 
 
 log = logging.getLogger(__name__)
@@ -37,12 +38,40 @@ AGGREGATION_WORDS = ("哪些", "有什么", "所有", "全部", "列出", "列�
 
 def _detect_hints(query: str) -> list[str]:
     q = query or ""
-    return [cat for cat, kws in CATEGORY_HINTS if any(k in q for k in kws)]
+    from .categories import catalogue
+    rows = catalogue()
+    known = {r['id'] for r in rows}
+    # A named custom category such as 科研项目 should not also enumerate every 项目经历.
+    remaining = q.casefold()
+    hinted = []
+    for row in sorted(rows, key=lambda r: len(r['name']), reverse=True):
+        label = row['name'].casefold()
+        if label in remaining:
+            hinted.append(row['id'])
+            remaining = remaining.replace(label, ' ')
+    hinted += [cat for cat, kws in CATEGORY_HINTS if cat in known and any(k in remaining for k in kws)]
+    return list(dict.fromkeys(hinted))
 
 
 def _is_aggregation(query: str) -> bool:
     q = query or ""
     return any(w in q for w in AGGREGATION_WORDS)
+
+
+async def recall_semantic(memory, query: str, top_k: int = 12, *, complete_categories: bool = False,
+                          category_query: str | None = None):
+    """Shared retrieval for chat tools and legacy chat; no fixed category cutoff."""
+    items = await memory.read(query, top_k=top_k)
+    if complete_categories:
+        seen = {it.id for it in items}
+        for category in _detect_hints(category_query or query):
+            scoped=getattr(memory,'read_category_for_query',None)
+            candidates=await scoped(category,category_query or query) if scoped else await memory.read_by_category(category,limit=None)
+            for item in candidates:
+                if item.id not in seen:
+                    seen.add(item.id)
+                    items.append(item)
+    return items
 
 
 class Retriever:
@@ -71,28 +100,11 @@ class Retriever:
         if episodic_items:
             await self._emit_class("episodic", episodic_items)
 
-        semantic_items = await self.semantic.read(query, top_k=k)
+        semantic_items = await recall_semantic(self.semantic,query,top_k=k,
+            complete_categories=_is_aggregation(query),category_query=query)
         result["semantic"] = semantic_items
         if semantic_items:
             await self._emit_class("semantic", semantic_items)
-
-        # 类别补全：把提示类别的全部档案并入（去重），保证"一条不落"
-        seen = {it.id for it in semantic_items}
-        extra: list[MemoryItem] = []
-        for cat in hinted[:2]:
-            for it in await self.semantic.read_by_category(cat, limit=40):
-                if it.id not in seen:
-                    seen.add(it.id)
-                    extra.append(it)
-        if extra:
-            result["semantic"] = semantic_items + extra
-            await bus.publish({
-                "type": "retrieve",
-                "memory_type": "semantic",
-                "storage_tier": "long",
-                "summary": f"SEMANTIC 类别补全 {','.join(hinted[:2])} → +{len(extra)} 条",
-                "data": {"class": "semantic", "categories": hinted[:2], "count": len(extra)},
-            })
 
         counts = {k2: len(v) for k2, v in result.items()}
         await bus.publish({
@@ -120,6 +132,9 @@ class Retriever:
             if not items:
                 return "（无）"
             out = []
+            budget = 60000 if label == 'S' else 8000
+            used = 0
+            shortened = False
             for it in items:
                 # 档案条目带上类别 / 发生时间 / 附件文件名，方便 LLM 引用
                 extra = ""
@@ -133,15 +148,24 @@ class Retriever:
                         bits.append("📎附件文件: " + "、".join(a.filename for a in it.attachments))
                     if bits:
                         extra = f" ({', '.join(bits)})"
-                out.append(f"- [{label}] {it.text}{extra}")
+                entry=f"- [{label}] {it.text}{extra}"
+                if len(entry)>6000:
+                    entry=f"- [{label}] "+context_excerpt(it.text,query,5800)+extra+'（该条文字已截断）'
+                    shortened=True
+                if used+len(entry)+1>budget:
+                    break
+                out.append(entry)
+                used+=len(entry)+1
+            if len(out)<len(items) or shortened:
+                out.append(f'（上下文预算限制：候选共{len(items)}条，本次仅提供{len(out)}条，部分文字可能截断；不可声称已完整列举，请缩小范围。）')
             return "\n".join(out)
 
         semantic_block = lines(recall.get("semantic", []), "S")
         if broad and hinted:
             cats = "、".join(hinted)
             semantic_block += (
-                f"\n\n（⚠️ 本次是列举类提问，命中类别：{cats}。上面已给出这些类别的全部档案条目，"
-                f"回答时必须逐条完整列出，一条都不许省略，也不要自行筛选；"
+                f"\n\n（本次是列举类提问，命中类别：{cats}。请依据上面检索到的档案条目，"
+                f"按问题范围列出已提供条目；若有预算或截断提示，须说明尚不完整，不能声称全部；"
                 f"若某类一条都没有，才可以说记忆里没有记录。）"
             )
 

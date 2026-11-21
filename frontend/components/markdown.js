@@ -15,7 +15,7 @@ import { esc } from './ui.js';
 export function mdToHtml(src) {
   const codeBlocks = [];
   const inlineCodes = [];
-  let s = esc(String(src ?? ''));
+  let s = esc(String(src ?? '').replace(/\u0000/g, ''));
 
   // 1) 围栏代码块 → 占位符（内容不再参与后续任何匹配）
   s = s.replace(/```[\w-]*\n?([\s\S]*?)```/g, (_, code) => {
@@ -47,7 +47,20 @@ export function mdToHtml(src) {
   };
   const flushAll = () => { flushPara(); flushList(); flushQuote(); };
 
-  for (const raw of s.split(/\r?\n/)) {
+  const lines = s.split(/\r?\n/);
+  for (let lineIndex=0; lineIndex<lines.length; lineIndex++) {
+    const raw=lines[lineIndex];
+    const header=tableCells(raw), separator=tableCells(lines[lineIndex+1] || '');
+    if(header.length>1 && separator.length===header.length && separator.every(c=>/^:?-{3,}:?$/.test(c.trim()))) {
+      flushAll(); lineIndex+=1;
+      const align=separator.map(c=>c.startsWith(':')&&c.endsWith(':')?'center':c.endsWith(':')?'right':'left');
+      let html='<div class="md-table-scroll" tabindex="0" role="region" aria-label="回复表格，可横向滚动"><table class="md-table"><thead><tr>'+header.map((c,i)=>`<th scope="col" style="text-align:${align[i]}">${inline(c)}</th>`).join('')+'</tr></thead><tbody>';
+      while(lineIndex+1<lines.length && lines[lineIndex+1].includes('|') && lines[lineIndex+1].trim()) {
+        const cells=tableCells(lines[++lineIndex]);
+        html+='<tr>'+header.map((_,i)=>`<td style="text-align:${align[i]}">${inline(cells[i]||'')}</td>`).join('')+'</tr>';
+      }
+      out.push(html+'</tbody></table></div>');continue;
+    }
     const t = raw.trimEnd().trim();
 
     if (/^\u0000B\d+\u0000$/.test(t)) { flushAll(); out.push(t); continue; } // 代码块占位独占一行
@@ -103,4 +116,58 @@ function inline(t) {
     .replace(/~~([^~]+?)~~/g, '<del>$1</del>')
     .replace(/\[([^\]]+?)\]\((https?:\/\/[^)\s]+?)\)/g,
       '<a class="md-a" href="$2" target="_blank" rel="noopener">$1</a>');
+}
+
+function tableCells(line) {
+  let value=line.trim();
+  if(value.startsWith('|'))value=value.slice(1);
+  if(value.endsWith('|')&&!value.endsWith('\\|'))value=value.slice(0,-1);
+  const cells=[];let cell='';
+  for(let i=0;i<value.length;i++) {
+    if(value[i]==='\\'&&value[i+1]==='|'){cell+='|';i++;}
+    else if(value[i]==='|'){cells.push(cell.trim());cell='';}
+    else cell+=value[i];
+  }
+  cells.push(cell.trim());return cells;
+}
+
+/** Only verified, account-local IDs turn a material name into a download. */
+export async function linkMaterialTables(root) {
+  const requests=[];
+  for(const table of root.querySelectorAll('.md-table')) {
+    const headers=[...table.querySelectorAll('thead th')].map(n=>n.textContent.replace(/\s/g,'').toLowerCase());
+    const idColumn=headers.findIndex(t=>/^(文件id|附件id|fileid|file_id)$/.test(t));
+    const nameColumn=headers.findIndex(t=>/^(书名|名称|文件名|材料名称|材料|附件名称|文档名称)$/.test(t));
+    if(idColumn<0||nameColumn<0)continue;
+    for(const row of table.querySelectorAll('tbody tr')) {
+      const id=row.cells[idColumn]?.textContent.trim(),cell=row.cells[nameColumn];
+      if(!cell||cell.dataset.materialChecked)continue;
+      cell.dataset.materialChecked='pending';
+      // File ID remains plain text, even if the model supplied a link.
+      row.cells[idColumn].textContent=id;
+      cell.textContent=cell.textContent;
+      if(!/^[a-f0-9]{8,32}$/.test(id||'')) {cell.dataset.materialChecked='true';cell.append(document.createTextNode('（文件不可下载）'));continue;}
+      requests.push({id,cell});
+    }
+  }
+  for(let start=0;start<requests.length;start+=100) {
+    const batch=requests.slice(start,start+100);
+    let files={};
+    try {
+      const response=await fetch('/api/attachments/resolve',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({file_ids:[...new Set(batch.map(r=>r.id))]})});
+      if(response.ok)files=(await response.json()).files||{};
+    }catch {/* Plain text remains usable if verification is unavailable. */}
+    for(const {id,cell} of batch) {
+      if(!root.contains(cell))continue;
+      cell.dataset.materialChecked='true';
+      if(files[id]) {
+        const link=document.createElement('a');link.className='md-a md-material-download';
+        link.textContent=cell.textContent;link.href='/api/attachments/'+encodeURIComponent(id);
+        link.download=files[id].filename;link.title='下载 '+files[id].filename;
+        cell.replaceChildren(link);
+      } else {
+        const note=document.createElement('span');note.className='md-file-unavailable';note.textContent='（文件不存在或无权访问）';cell.append(note);
+      }
+    }
+  }
 }

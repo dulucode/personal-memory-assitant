@@ -29,7 +29,8 @@ def checked(function, *args, **kwargs):
 
 @router.get('')
 async def list_skills():
-    return {'skills': checked(skills.list_skills), 'directory': str(skills.root()), 'shared': True}
+    from ..server_mode import enabled
+    return {'skills': checked(skills.list_skills), 'directory': '' if enabled() else str(skills.root()), 'shared': not enabled()}
 
 
 @router.get('/{name}')

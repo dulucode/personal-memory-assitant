@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import datetime as _dt
 import json
+import hashlib
 import logging
 import os
 import re
@@ -71,20 +72,27 @@ def presentation_dir(pid: str) -> Path:
 
 
 def _atomic_write_json(path: Path, data: Any) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-    tmp.replace(path)
+    from ..persistence.core_store import atomic_json
+    atomic_json(path, data)
 
 
 def set_stage(pid: str, stage: str, pct: int, message: str = "") -> None:
+    if JOBS.get(pid,{}).get('stage') != stage:
+        from ..diagnostics import record
+        record('ppt.stage',task_id=pid,stage=stage,status='error' if stage=='failed' else 'ok')
     JOBS[pid] = {"stage": stage, "pct": pct, "message": message or STAGE_LABELS.get(stage, stage),
                  "error": JOBS.get(pid, {}).get("error"), "done": stage in ("done", "failed"),
                  "updated_at": _dt.datetime.now().isoformat(timespec="seconds")}
+    meta = _read_meta(pid)
+    if meta:
+        meta.update(stage=stage, pct=pct)
+        _atomic_write_json(presentation_dir(pid) / 'meta.json', meta)
     log.info("ppt %s [%s] %s", pid, stage, JOBS[pid]["message"])
 
 
 def _fail(pid: str, err: str) -> None:
+    from ..diagnostics import record
+    record('ppt.stage',task_id=pid,stage='failed',status='error',error='INTERNAL_ERROR')
     JOBS[pid] = {**JOBS.get(pid, {}), "failed_stage": JOBS.get(pid, {}).get('stage'), "stage": "failed", "message": "生成未通过核对", "error": err, "done": True,
                  "updated_at": _dt.datetime.now().isoformat(timespec="seconds")}
     log.warning("ppt %s 失败: %s", pid, err)
@@ -319,6 +327,13 @@ async def _fill_content(spec: DeckSpec, digest_text: str, memories: str,
     source = original or digest_text
     catalog = evidence_catalog(source)
     excerpts = "\n\n".join(f"[{k}]\n{v}" for k, v in catalog.items())
+    cache_path = presentation_dir(pid) / 'content-checkpoint.json' if pid else None
+    cache_key = hashlib.sha256((source + spec.model_dump_json()).encode()).hexdigest()
+    page_cache = {}
+    if cache_path and cache_path.exists():
+        saved = json.loads(cache_path.read_text(encoding='utf-8'))
+        if saved.get('key') == cache_key:
+            page_cache = saved.get('pages', {})
     content_idx = [i for i, s in enumerate(spec.slides) if s.layout not in _FRAMEWORK_LAYOUTS]
     report = {'total': len(content_idx), 'source_chars': len(source), 'pages': [
         {'page': idx + 1, 'title': spec.slides[idx].title, 'layout': spec.slides[idx].layout,
@@ -337,6 +352,13 @@ async def _fill_content(spec: DeckSpec, digest_text: str, memories: str,
         batch_idx = content_idx[start:start + _CONTENT_BATCH]
         batch = [spec.slides[i] for i in batch_idx]
         pending = list(range(len(batch))); verified = {}; previous = {}
+        for i in list(pending):
+            raw = page_cache.get(str(batch_idx[i]))
+            if raw:
+                candidate = DeckSlide.model_validate(raw)
+                if not check_slide(candidate, source):
+                    verified[i] = candidate; pending.remove(i)
+                    report['pages'][start+i].update(status='passed', restored=True)
         for attempt in (1, 2, 3):
             if not pending: break
             pages = [{'idx': start + i, 'title': batch[i].title, 'layout': batch[i].layout,
@@ -397,6 +419,9 @@ async def _fill_content(spec: DeckSpec, digest_text: str, memories: str,
                 if not issues:
                     verified[i] = candidate; pending.remove(i)
                     record['status'] = 'repaired' if repaired or attempt > 1 else 'passed'
+                    page_cache[str(batch_idx[i])] = candidate.model_dump(mode='json')
+            if cache_path:
+                _atomic_write_json(cache_path, {'key': cache_key, 'pages': page_cache})
             persist()
         for i, os_slide in enumerate(batch):
             record = report['pages'][start+i]
@@ -462,7 +487,7 @@ def _render_previews(pdir: Path, tools: dict[str, Optional[str]]) -> Optional[Pa
                montage=pdir / 'montage.png', soffice=tools['soffice'], pdftoppm=tools['pdftoppm'])
     except Exception as error:
         log.warning('预览渲染失败: %s', error)
-        return None
+        raise RuntimeError('预览转换失败，PPTX已保留，可在历史作品中继续生成') from error
     return pdir / 'montage.png'
 
 
@@ -516,13 +541,23 @@ async def _generate_concept_images(pid: str, pdir: Path, spec: DeckSpec, limit: 
         raise RuntimeError(f'固定数量要求{budget}张概念图，当前{len(planned)}页，请修改大纲。')
     if any(not s.art_prompt.strip() for _,s in planned):
         raise RuntimeError('概念配图页缺少提示词，请修改大纲。')
+    cache_path = pdir / 'illustration-checkpoint.json'
+    completed = json.loads(cache_path.read_text(encoding='utf-8')) if cache_path.exists() else {}
     for count,(i,s) in enumerate(planned,1):
         label = f'Auto按需，共{len(planned)}张，上限{budget}张' if mode == 'auto' else f'本次固定{budget}张'
         set_stage(pid,'art',65 + int(10*(count-1)/max(1,len(planned))),f'生成概念示意图 {count}/{len(planned)}（{label}）')
         try:
-            s.figure=await generate_illustration(pdir,i,s.art_prompt,s.title)
+            key = hashlib.sha256((str(i) + s.title + s.art_prompt).encode()).hexdigest()
+            previous = completed.get(key, {})
+            cached = pdir / ASSETS_DIRNAME / previous.get('file', '__missing__')
+            if cached.resolve().is_relative_to((pdir / ASSETS_DIRNAME).resolve()) and cached.is_file() and hashlib.sha256(cached.read_bytes()).hexdigest() == previous.get('sha256'):
+                s.figure = previous['file']
+            else:
+                s.figure=await generate_illustration(pdir,i,s.art_prompt,s.title)
             if not s.figure or not (pdir / ASSETS_DIRNAME / s.figure).is_file():
                 raise RuntimeError('生图接口未返回可用的本地图片')
+            completed[key] = {'file': s.figure, 'sha256': hashlib.sha256((pdir / ASSETS_DIRNAME / s.figure).read_bytes()).hexdigest()}
+            _atomic_write_json(cache_path, completed)
         except Exception as e:
             raise RuntimeError(f'概念图「{s.title}」生成失败（已生成{count-1}/{len(planned)}张）：{e}') from e
         meta = _read_meta(pid)
@@ -535,107 +570,174 @@ async def _generate_concept_images(pid: str, pdir: Path, spec: DeckSpec, limit: 
         set_stage(pid,'art',65 + int(10*count/max(1,len(planned))),f'概念配图已完成 {count}/{len(planned)} 张')
 
 
+async def _prepare_generation(pid, outline, source_texts, memory_ids, memories_text):
+    pdir = presentation_dir(pid)
+    expected = sum(s.layout == 'illustration' for s in outline.slides)
+    meta = _read_meta(pid)
+    meta.update(illustration_mode=outline.illustration_mode, planned_illustrations=expected,
+                generated_illustrations=0)
+    _atomic_write_json(pdir / 'meta.json', meta)
+    if outline.illustration_mode == 'auto' and not expected:
+        raise RuntimeError('Auto大纲没有规划概念图，已停止生成；请重新生成大纲。')
+    if outline.illustration_mode == 'manual' and expected != outline.illustration_limit:
+        raise RuntimeError(f'固定数量要求{outline.illustration_limit}张概念图，大纲数量不符，请重新生成大纲。')
+    scenario = SCENARIOS[outline.scenario]
+    set_stage(pid, "extract", 8)
+
+    if memories_text is None:
+        memories_text = _format_memories(await _memory_snippets(memory_ids or []))
+    memories = memories_text
+
+    # 1) 素材摘要
+    joined = "\n\n".join(f"【素材：{name}】\n{text}" for name, text in source_texts if text.strip())
+    digest = await _digest_source(joined) if joined.strip() else {}
+    digest_text = _digest_text(digest)
+    set_stage(pid, "digest", 25, f"素材要点 {len(digest_text)} 字")
+
+    # 2) 组装规格（框架页由叙事结构自动插入）
+    spec = _build_spec(outline, scenario.qa_profile)
+    set_stage(pid, "content", 40, f"共 {len(spec.slides)} 页，分批撰写中")
+
+    # 3) 内容填充
+    original = joined + "\n" + (memories if memories != "（无）" else "")
+    if len(original.strip()) < 200:
+        raise RuntimeError("原文素材不足，请提供论文或详细进展记录。")
+    warns = await _fill_content(spec, digest_text, memories, original, pid=pid)
+    if sum(s.layout == 'illustration' for s in spec.slides) != expected:
+        raise RuntimeError('概念配图页在内容核对中缺失，已停止导出；请调整大纲后重试。')
+    planned_figures = [s for s in outline.slides if s.layout in FIGURE_LAYOUTS and s.figure]
+    if planned_figures and not any(s.layout in FIGURE_LAYOUTS and s.figure for s in spec.slides):
+        raise RuntimeError('论文图对应页面没有通过内容核对，已停止导出；请调整大纲后重试。')
+    from .diagrams import layout_diagram
+    for i, s in enumerate(spec.slides, 1):
+        if s.layout == 'diagram':
+            s.diagram = layout_diagram(s.diagram)
+            s.caption = '依据论文内容重绘的关系示意'
+    await _generate_concept_images(pid,pdir,spec,outline.illustration_limit,outline.illustration_mode)
+    manifest_path = pdir / "figure-manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8")) if manifest_path.exists() else {}
+    images = {im["file"]: im for im in manifest.get("images", [])}
+    for s in spec.slides:
+        if s.figure and s.layout != 'illustration':
+            im = images.get(s.figure)
+            if not im or not (pdir / ASSETS_DIRNAME / s.figure).is_file():
+                raise RuntimeError(f"页面「{s.title}」缺少已选中的论文图，请重新选择配图。")
+            s.caption = (s.caption if s.caption and len(s.caption) <= 60 else
+                         (f"Fig. {im['figure_number']} · {s.title}" if im.get('figure_number') else s.title)[:60])
+            if im.get('kind') == 'manual_image':
+                s.source = f"用户提供截图：{im.get('source_document') or im.get('display_name', im.get('source',''))}"
+                if im.get('page'): s.source += f" · p. {im['page']}"
+                if im.get('figure_number'): s.source += f" · Fig. {im['figure_number']}"
+            elif im.get('figure_number'):
+                s.source = f"{im.get('source', '')} · p. {im.get('page', '')} · Fig. {im['figure_number']}"
+            else:
+                s.source = f"用户提供图片：{im.get('source') or s.figure}"
+            s.notes += "\n原始图注：" + im.get("caption", "")
+        elif s.evidence and s.layout != 'illustration':
+            from .evidence import compact
+            s.source = next((n for n, t in source_texts if compact(s.evidence[0]) in compact(t)),
+                            "、".join(n for n, _ in source_texts) or "用户提供的进展记录")
+        s.notes += "\n依据原文：\n" + "\n".join(s.evidence)
+    warns += validate_deck_spec(spec)
+    used = {s.figure for s in spec.slides if s.figure}
+    hero = next((im for im in images.values() if im['file'] not in used
+                 and .7 < im.get('width', 0) / max(im.get('height', 1), 1) < 1.6
+                 and re.search(r'examples?|image patches|SAR images|optical images', im.get('caption', ''), re.I)), None)
+    if hero and spec.design_style != 'classic':
+        spec.slides[0].figure = hero['file']
+        spec.slides[0].caption = (f"Fig. {hero['figure_number']}" if hero.get('figure_number') else '论文配图') + (f" · p. {hero['page']}" if hero.get('page') else '')
+        spec.slides[0].notes += '\n封面来源：' + hero.get('source', '') + '\n' + hero.get('caption', '')
+    elif spec.design_style != 'classic':
+        cover_image = next((s for s in spec.slides if s.figure and s.layout in FIGURE_LAYOUTS), None)
+        cover_image = cover_image or next((s for s in spec.slides if s.figure and s.layout == 'illustration'), None)
+        if cover_image:
+            spec.slides[0].figure = cover_image.figure
+            spec.slides[0].caption = cover_image.caption
+            spec.slides[0].notes += '\n封面复用正文配图：'+cover_image.source+'\n'+cover_image.notes
+    forbidden = scan_forbidden_text(spec)
+    if forbidden:
+        raise RuntimeError("生成正文含占位或内部词汇，请修改大纲后重试：" + forbidden[0])
+    set_stage(pid, "art", 76, "论文图、概念图与来源核对完成")
+    return spec, warns
+
+
 async def run_generation(pid: str, outline: Outline, source_texts: list[tuple[str, str]],
                          memory_ids: Optional[list[str]] = None, user_note: str = "",
                          memories_text: Optional[str] = None) -> None:
+    from .. import ai_governance
+    if ai_governance.CURRENT.get() is not None:
+        return await _run_generation(pid, outline, source_texts, memory_ids, user_note, memories_text)
+    meta = _read_meta(pid)
+    task = {'id': pid}
+    if meta.get('ai_budget'):
+        task['ai_budget'] = meta['ai_budget']
+    with ai_governance.task_scope(task):
+        meta['ai_budget'] = task['ai_budget']
+        _atomic_write_json(presentation_dir(pid) / 'meta.json', meta)
+        try:
+            return await _run_generation(pid, outline, source_texts, memory_ids, user_note, memories_text)
+        finally:
+            meta = _read_meta(pid)
+            meta['ai_usage'] = ai_governance.summary(task_id=pid)
+            ai_governance.finish_task({'id': pid, 'status': meta.get('status', 'unknown')}, 'ppt')
+            _atomic_write_json(presentation_dir(pid) / 'meta.json', meta)
+
+
+async def _run_generation(pid: str, outline: Outline, source_texts: list[tuple[str, str]],
+                          memory_ids: Optional[list[str]] = None, user_note: str = "",
+                          memories_text: Optional[str] = None) -> None:
     """后台任务：从确认后的大纲生成完整交付物。source_texts=[(文件名, 文本)]。"""
     pdir = presentation_dir(pid)
     try:
-        expected = sum(s.layout == 'illustration' for s in outline.slides)
-        meta = _read_meta(pid)
-        meta.update(illustration_mode=outline.illustration_mode, planned_illustrations=expected,
-                    generated_illustrations=0)
-        _atomic_write_json(pdir / 'meta.json', meta)
-        if outline.illustration_mode == 'auto' and not expected:
-            raise RuntimeError('Auto大纲没有规划概念图，已停止生成；请重新生成大纲。')
-        if outline.illustration_mode == 'manual' and expected != outline.illustration_limit:
-            raise RuntimeError(f'固定数量要求{outline.illustration_limit}张概念图，大纲数量不符，请重新生成大纲。')
-        scenario = SCENARIOS[outline.scenario]
-        set_stage(pid, "extract", 8)
-
         if memories_text is None:
             memories_text = _format_memories(await _memory_snippets(memory_ids or []))
-        memories = memories_text
-
-        # 1) 素材摘要
-        joined = "\n\n".join(f"【素材：{name}】\n{text}" for name, text in source_texts if text.strip())
-        digest = await _digest_source(joined) if joined.strip() else {}
-        digest_text = _digest_text(digest)
-        set_stage(pid, "digest", 25, f"素材要点 {len(digest_text)} 字")
-
-        # 2) 组装规格（框架页由叙事结构自动插入）
-        spec = _build_spec(outline, scenario.qa_profile)
-        set_stage(pid, "content", 40, f"共 {len(spec.slides)} 页，分批撰写中")
-
-        # 3) 内容填充
-        original = joined + "\n" + (memories if memories != "（无）" else "")
-        if len(original.strip()) < 200:
-            raise RuntimeError("原文素材不足，请提供论文或详细进展记录。")
-        warns = await _fill_content(spec, digest_text, memories, original, pid=pid)
-        if sum(s.layout == 'illustration' for s in spec.slides) != expected:
-            raise RuntimeError('概念配图页在内容核对中缺失，已停止导出；请调整大纲后重试。')
-        planned_figures = [s for s in outline.slides if s.layout in FIGURE_LAYOUTS and s.figure]
-        if planned_figures and not any(s.layout in FIGURE_LAYOUTS and s.figure for s in spec.slides):
-            raise RuntimeError('论文图对应页面没有通过内容核对，已停止导出；请调整大纲后重试。')
-        from .diagrams import layout_diagram
-        for i, s in enumerate(spec.slides, 1):
-            if s.layout == 'diagram':
-                s.diagram = layout_diagram(s.diagram)
-                s.caption = '依据论文内容重绘的关系示意'
-        await _generate_concept_images(pid,pdir,spec,outline.illustration_limit,outline.illustration_mode)
-        manifest_path = pdir / "figure-manifest.json"
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8")) if manifest_path.exists() else {}
-        images = {im["file"]: im for im in manifest.get("images", [])}
-        for s in spec.slides:
-            if s.figure and s.layout != 'illustration':
-                im = images.get(s.figure)
-                if not im or not (pdir / ASSETS_DIRNAME / s.figure).is_file():
-                    raise RuntimeError(f"页面「{s.title}」缺少已选中的论文图，请重新选择配图。")
-                s.caption = (s.caption if s.caption and len(s.caption) <= 60 else
-                             (f"Fig. {im['figure_number']} · {s.title}" if im.get('figure_number') else s.title)[:60])
-                if im.get('kind') == 'manual_image':
-                    s.source = f"用户提供截图：{im.get('source_document') or im.get('display_name', im.get('source',''))}"
-                    if im.get('page'): s.source += f" · p. {im['page']}"
-                    if im.get('figure_number'): s.source += f" · Fig. {im['figure_number']}"
-                elif im.get('figure_number'):
-                    s.source = f"{im.get('source', '')} · p. {im.get('page', '')} · Fig. {im['figure_number']}"
-                else:
-                    s.source = f"用户提供图片：{im.get('source') or s.figure}"
-                s.notes += "\n原始图注：" + im.get("caption", "")
-            elif s.evidence and s.layout != 'illustration':
-                from .evidence import compact
-                s.source = next((n for n, t in source_texts if compact(s.evidence[0]) in compact(t)),
-                                "、".join(n for n, _ in source_texts) or "用户提供的进展记录")
-            s.notes += "\n依据原文：\n" + "\n".join(s.evidence)
-        warns += validate_deck_spec(spec)
-        used = {s.figure for s in spec.slides if s.figure}
-        hero = next((im for im in images.values() if im['file'] not in used
-                     and .7 < im.get('width', 0) / max(im.get('height', 1), 1) < 1.6
-                     and re.search(r'examples?|image patches|SAR images|optical images', im.get('caption', ''), re.I)), None)
-        if hero and spec.design_style != 'classic':
-            spec.slides[0].figure = hero['file']
-            spec.slides[0].caption = (f"Fig. {hero['figure_number']}" if hero.get('figure_number') else '论文配图') + (f" · p. {hero['page']}" if hero.get('page') else '')
-            spec.slides[0].notes += '\n封面来源：' + hero.get('source', '') + '\n' + hero.get('caption', '')
-        elif spec.design_style != 'classic':
-            cover_image = next((s for s in spec.slides if s.figure and s.layout in FIGURE_LAYOUTS), None)
-            cover_image = cover_image or next((s for s in spec.slides if s.figure and s.layout == 'illustration'), None)
-            if cover_image:
-                spec.slides[0].figure = cover_image.figure
-                spec.slides[0].caption = cover_image.caption
-                spec.slides[0].notes += '\n封面复用正文配图：'+cover_image.source+'\n'+cover_image.notes
-        forbidden = scan_forbidden_text(spec)
-        if forbidden:
-            raise RuntimeError("生成正文含占位或内部词汇，请修改大纲后重试：" + forbidden[0])
-        set_stage(pid, "art", 76, "论文图、概念图与来源核对完成")
+        inputs = {'schema': 1, 'outline': outline.model_dump(mode='json'), 'source_texts': source_texts,
+                  'memory_ids': memory_ids or [], 'user_note': user_note, 'memories_text': memories_text}
+        input_path = pdir / 'generation-input.json'
+        if not input_path.exists(): _atomic_write_json(input_path, inputs)
+        else:
+            frozen = json.loads(input_path.read_text(encoding='utf-8'))
+            if frozen.get('schema') != 1: raise ValueError('检查点版本不兼容')
+            outline = Outline.model_validate(frozen['outline'])
+            source_texts = frozen['source_texts']; memories_text = frozen.get('memories_text')
+        signature = hashlib.sha256(input_path.read_bytes()).hexdigest()
+        checkpoint_path = pdir / 'generation-checkpoint.json'
+        checkpoint = json.loads(checkpoint_path.read_text(encoding='utf-8')) if checkpoint_path.exists() else {}
+        if checkpoint and (checkpoint.get('schema') != 1 or checkpoint.get('input_sha256') != signature):
+            raise RuntimeError('检查点与素材不匹配，请核对素材后新建任务，已保留原产物。')
+        if checkpoint.get('spec'):
+            spec = DeckSpec.model_validate(checkpoint['spec'])
+            warns = checkpoint.get('warnings', [])
+            if any(slide.figure and (not (pdir / ASSETS_DIRNAME / slide.figure).resolve().is_relative_to((pdir / ASSETS_DIRNAME).resolve()) or not (pdir / ASSETS_DIRNAME / slide.figure).is_file()) for slide in spec.slides):
+                raise RuntimeError('检查点引用的配图缺失，请恢复配图文件后继续。')
+        else:
+            spec, warns = await _prepare_generation(pid, outline, source_texts, memory_ids, memories_text)
+            checkpoint = {'schema': 1, 'input_sha256': signature, 'spec': spec.model_dump(mode='json'), 'warnings': warns}
+            _atomic_write_json(checkpoint_path, checkpoint)
+        scenario = SCENARIOS[outline.scenario]
         set_stage(pid, "write", 78, "调用渲染器生成 PPTX")
 
         # 4) Node 渲染
-        await asyncio.to_thread(_run_node_renderer, spec, pdir)
+        deck = pdir / 'deck.pptx'
+        rendered_hash = hashlib.sha256(deck.read_bytes()).hexdigest() if deck.exists() else None
+        if not checkpoint.get('deck_sha256') or checkpoint['deck_sha256'] != rendered_hash:
+            await asyncio.to_thread(_run_node_renderer, spec, pdir)
+            checkpoint['deck_sha256'] = hashlib.sha256(deck.read_bytes()).hexdigest()
+            checkpoint.pop('preview_sha256', None)
+            _atomic_write_json(checkpoint_path, checkpoint)
         set_stage(pid, "render", 86)
 
         # 5) 预览渲染
         tools = detect_tools()
-        montage = await asyncio.to_thread(_render_previews, pdir, tools)
+        montage_path = pdir / 'montage.png'
+        preview_hash = hashlib.sha256(montage_path.read_bytes()).hexdigest() if montage_path.exists() else None
+        if checkpoint.get('preview_sha256') and checkpoint['preview_sha256'] == preview_hash:
+            montage = montage_path
+        else:
+            montage = await asyncio.to_thread(_render_previews, pdir, tools)
+            if montage:
+                checkpoint['preview_sha256'] = hashlib.sha256(montage.read_bytes()).hexdigest()
+                _atomic_write_json(checkpoint_path, checkpoint)
         if montage is None:
             warns.append("未检测到 LibreOffice/poppler，已跳过预览图渲染（PPTX 本身不受影响）")
         set_stage(pid, "qa", 93)
@@ -653,7 +755,7 @@ async def run_generation(pid: str, outline: Outline, source_texts: list[tuple[st
         meta.update({
             "id": pid, "title": spec.title, "scenario": outline.scenario,
             "scenario_label": scenario.label, "page_count": len(spec.slides),
-            "status": "done", "qa": {"errors": len(errors), "warnings": warnings_n,
+            "status": "done", "error": None, "failed_stage": None, "qa": {"errors": len(errors), "warnings": warnings_n,
                                      "profile": scenario.qa_profile},
             "has_preview": montage is not None, "finished_at": _dt.datetime.now().isoformat(timespec="seconds"),
             "warnings": warns[:20],
@@ -664,6 +766,12 @@ async def run_generation(pid: str, outline: Outline, source_texts: list[tuple[st
         })
         _atomic_write_json(pdir / "meta.json", meta)
         set_stage(pid, "done", 100, f"完成：{len(spec.slides)} 页，QA 错误 {len(errors)} 个")
+    except asyncio.CancelledError:
+        meta = _read_meta(pid)
+        meta.update(status='interrupted', error='任务中断，已保留检查点和完成的产物，可手动继续')
+        _atomic_write_json(pdir / 'meta.json', meta)
+        JOBS.pop(pid, None)
+        raise
     except Exception as e:
         log.exception("PPT 生成任务 %s 异常", pid)
         _fail(pid, str(e))
@@ -754,5 +862,7 @@ def list_presentations() -> list[dict[str, Any]]:
             # 服务重启后残留的 running 状态修正
             if meta.get("status") == "running" and child.name not in JOBS:
                 meta["status"] = "interrupted"
+            meta['has_pptx'] = (child / 'deck.pptx').is_file()
+            meta['can_resume'] = meta.get('status') in ('failed', 'interrupted') and (child / 'generation-input.json').is_file()
             out.append(meta)
     return out

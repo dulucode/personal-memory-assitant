@@ -25,7 +25,7 @@ MemoryType = Literal["working", "episodic", "semantic"]
 StorageTier = Literal["short", "mid", "long"]
 
 # 档案类别（semantic 条目的领域分类）
-Category = Literal["info", "honor", "project", "work", "skill", "preference", "other"]
+Category = str  # Stable IDs in the account-local category catalogue.
 CATEGORIES = ["info", "honor", "project", "work", "skill", "preference", "other"]
 MAX_ATTACHMENTS = 10
 

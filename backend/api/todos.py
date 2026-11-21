@@ -9,6 +9,8 @@ from .attachments import canonicalize_attachments
 from ..memory import semantic_memory
 from ..todo_memory import cleanup_unreferenced_files, sync_todo_memory
 from ..todos import TodoInput, TodoPatch, is_overdue, todo_store
+from ..daily_reminders import daily_reminders, ReminderConflict
+from pydantic import BaseModel, Field
 
 
 router = APIRouter()
@@ -91,22 +93,30 @@ async def delete_todo(item_id: str):
     return {"deleted": True}
 
 
-from datetime import datetime as _dt
-
 @router.get("/todos/reminders")
 async def todo_reminders():
-    """到期/逾期待办（供打开应用时检查提醒）。"""
-    items = todo_store.list("pending")
-    today = _dt.now().strftime("%Y-%m-%d")
-    due_today, overdue = [], []
-    for it in items:
-        due = (it.due_at or "")[:10]
-        if not due:
-            continue
-        rec = {"id": it.id, "title": it.title, "due_at": it.due_at,
-               "priority": it.priority, "attachments": len(it.attachments or [])}
-        if due < today:
-            overdue.append(rec)
-        elif due == today:
-            due_today.append(rec)
-    return {"due_today": due_today, "overdue": overdue}
+    """完整每日提醒；读取不代表用户已经查看。"""
+    data=daily_reminders.snapshot()
+    _sync_desktop()
+    return data
+
+
+def _sync_desktop():
+    from .. import desktop
+    if desktop.controller:
+        desktop.controller.refresh_daily_reminders()
+
+
+class ReminderAcknowledgement(BaseModel):
+    day: str = Field(pattern=r'^\d{4}-\d{2}-\d{2}$')
+    review_id: str = Field(pattern=r'^[0-9a-f]{64}$')
+
+
+@router.post('/todos/reminders/acknowledge')
+def acknowledge_reminders(req:ReminderAcknowledgement):
+    try:
+        data=daily_reminders.acknowledge(req.day,req.review_id)
+    except ReminderConflict as exc:
+        raise HTTPException(409,str(exc)) from exc
+    _sync_desktop()
+    return data

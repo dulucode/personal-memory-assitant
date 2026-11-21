@@ -9,9 +9,11 @@
 from __future__ import annotations
 
 import json
+from copy import deepcopy
 from typing import Any
 
 from .runtime_paths import DATA_DIR
+from .secret_protection import transform
 
 
 from .runtime_paths import AccountPath
@@ -59,7 +61,7 @@ class Config:
         """从磁盘读 settings.json。"""
         if SETTINGS_PATH.exists():
             with open(SETTINGS_PATH, "r", encoding="utf-8") as f:
-                self._settings = json.load(f)
+                self._settings = transform(json.load(f), decrypt=True)
             try:
                 self._mtime = SETTINGS_PATH.stat().st_mtime
             except OSError:
@@ -81,10 +83,8 @@ class Config:
 
     def save(self) -> None:
         DATA_DIR.mkdir(parents=True, exist_ok=True)
-        tmp = SETTINGS_PATH.with_suffix('.json.tmp')
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(self._settings, f, indent=2, ensure_ascii=False)
-        tmp.replace(SETTINGS_PATH)
+        from .persistence.core_store import atomic_json
+        atomic_json(SETTINGS_PATH, transform(self._settings))
         try:
             self._mtime = SETTINGS_PATH.stat().st_mtime
         except OSError:
@@ -93,8 +93,13 @@ class Config:
     def update(self, patch: dict[str, Any]) -> None:
         """深合并更新配置。"""
         self.maybe_reload()
-        self._deep_merge(self._settings, patch)
-        self.save()
+        previous = deepcopy(self._settings)
+        try:
+            self._deep_merge(self._settings, patch)
+            self.save()
+        except BaseException:
+            self._settings = previous
+            raise
 
     # ---------- 便捷访问 ----------
     @property

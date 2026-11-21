@@ -117,7 +117,7 @@ function renderDetail(it) {
     </ul>`);
 
   const badges = isArchive
-    ? `<span class="d-badge type" style="--dc:${color}">${icon} ${cat.zh}</span>
+    ? `<span class="d-badge type" style="--dc:${color}">${icon} ${esc(cat.zh)}</span>
        ${src ? `<span class="d-badge tier">${src.icon} ${src.zh}</span>` : ''}
        <span class="d-badge tier">ARCHIVE · 长期</span>`
     : `<span class="d-badge type" style="--dc:${color}">${icon} ${tm.zh}记忆 · ${tm.en}</span>

@@ -5,13 +5,13 @@
 from __future__ import annotations
 
 import logging
-from typing import Optional
 
 from ..events.bus import bus
 from ..persistence.jsonl_store import JsonlStore
 from .base import MemoryBase
 from .importance import score_item
 from .schema import MemoryItem
+from .retrieval_index import index_for, invalidate
 
 
 log = logging.getLogger(__name__)
@@ -39,7 +39,13 @@ class EpisodicMemory(MemoryBase):
         log.info("episodic loaded: %d items", len(self._items))
 
     def _persist(self) -> None:
-        JsonlStore.write_all("episodic", "mid", self._items)
+        invalidate(self)
+        try:
+            JsonlStore.write_all("episodic", "mid", self._items)
+        except BaseException:
+            self._items = JsonlStore.read("episodic", "mid")
+            invalidate(self)
+            raise
 
     async def write(self, item: MemoryItem) -> MemoryItem:
         item.memory_type = "episodic"
@@ -57,22 +63,10 @@ class EpisodicMemory(MemoryBase):
         return item
 
     async def read(self, query: str, top_k: int = 5) -> list[MemoryItem]:
-        """关键词命中 + 时间倒序（摘要文本量小，关键词足够）。"""
-        if not self._items:
+        """Reuse an account-local inverted index; writes invalidate it."""
+        if not self._items or top_k <= 0 or not (query or '').strip():
             return []
-        q_words = [w for w in query.lower().split() if len(w) > 1]
-        # 中文没有空格分词：整串包含匹配兜底
-        scored: list[tuple[float, MemoryItem]] = []
-        for it in self._items:
-            text = (it.text + " " + (it.summary or "")).lower()
-            hits = sum(1 for w in q_words if w in text)
-            if not q_words and query and query.lower() in text:
-                hits = 1
-            scored.append((hits, it))
-        scored.sort(key=lambda x: (-(x[0] + (x[1].importance or 0) * 0.5), -x[1].updated_at))
-        out = [it for hits, it in scored[:top_k] if hits > 0]
-        if not out:
-            out = list(reversed(self._items[-top_k:]))
+        out=index_for(self).rank(query,limit=top_k)
         for it in out:
             it.touch()
         return out

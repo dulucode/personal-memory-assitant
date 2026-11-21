@@ -97,6 +97,7 @@ class Summarizer:
         """Legacy chat uses the same grounded write path as the main ReAct tool."""
         from uuid import uuid4
         from .knowledge import RememberInput,add_source,remember
+        from .categories import catalogue
         stats = {"facts": 0, "archive": 0}
         users=[it for it in items if it.metadata.get('role')=='user']
         if not users or not config.settings.get('memory',{}).get('auto_semantic',True): return stats
@@ -104,7 +105,7 @@ class Summarizer:
         for it in users:add_source(task,it.id,it.text,kind='user_message',recorded_at=it.created_at)
         try:
             raw = await llm_client.chat(
-                [{'role':'system','content':GROUNDED_MEMORY_PROMPT+'\n参数schema：'+json.dumps(RememberInput.model_json_schema(),ensure_ascii=False)},
+                [{'role':'system','content':GROUNDED_MEMORY_PROMPT+'\n后台整理只使用已有分类ID，无法匹配时使用other，不能创建新分类。\n当前分类：'+json.dumps(catalogue(),ensure_ascii=False)+'\n参数schema：'+json.dumps(RememberInput.model_json_schema(),ensure_ascii=False)},
                  {'role':'user','content':json.dumps(list(task['memory_sources'].values()),ensure_ascii=False)}],
                 temperature=0.1, max_tokens=3000,
             )
@@ -116,6 +117,8 @@ class Summarizer:
                 if not isinstance(f, dict):
                     continue
                 try:
+                    from .categories import resolve
+                    f['category'] = resolve(f.get('category')) or 'other'
                     result=await remember(task,f)
                     if not result.get('deduplicated') and not result.get('skipped'):
                         stats['facts' if f.get('category') in ('info','preference') else 'archive']+=1

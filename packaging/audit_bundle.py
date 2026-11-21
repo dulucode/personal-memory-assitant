@@ -23,7 +23,10 @@ for source in tls.values():
     if not target.exists() or hashlib.sha256(original.read_bytes()).digest() != hashlib.sha256(target.read_bytes()).digest():
         raise SystemExit('Python TLS DLL was overwritten by a tool dependency')
 required = ['frontend/components/accounts.js', 'frontend/components/legacy-migration.js', 'frontend/resume/index.html',
-            'frontend/career.css', 'frontend/responsive.css', 'frontend/components/career.js',
+            'frontend/career.css', 'frontend/responsive.css', 'frontend/memory.css', 'frontend/components/career.js',
+            'frontend/ppt-reference.css', 'frontend/skill-reference.css', 'frontend/assets/skill-icons.svg', 'frontend/components/ppt.js',
+            'frontend/components/ppt-presentation.js', 'frontend/assets/ppt-icons.svg',
+            'frontend/components/desktop.js', 'webview/lib/WebBrowserInterop.x64.dll',
             'frontend/components/conversation-agent.js', 'frontend/components/skill-manager.js',
             'frontend/assets/desktop-icon.png', 'packaging/assets/app.png',
             'tools/node/node.exe', 'tools/LibreOffice/program/soffice.exe',
@@ -35,7 +38,9 @@ for name in required:
         raise SystemExit('Missing functional resource: ' + name)
 if (runtime/'frontend/resume/index.html').read_bytes() != (root/'resume-app/dist/index.html').read_bytes():
     raise SystemExit('Stale resume build staged')
-for name in ('index.html','app.js','styles.css','career.css','responsive.css'):
+for name in ('index.html','app.js','styles.css','career.css','responsive.css','memory.css',
+             'ppt-reference.css','skill-reference.css','components/skill-manager.js','assets/skill-icons.svg','components/ppt.js','components/ppt-presentation.js','assets/ppt-icons.svg',
+             'components/chat.js','components/conversation-agent.js'):
     if (runtime/'frontend'/name).read_bytes() != (root/'frontend'/name).read_bytes():
         raise SystemExit('Stale frontend resource staged: ' + name)
 icon = (root/'packaging/assets/app.png').read_bytes()

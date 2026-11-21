@@ -1,3 +1,4 @@
+import { uiIcon } from './icons.js';
 // memory-browser.js：记忆库视图。
 //
 // 两种浏览模式：
@@ -5,9 +6,11 @@
 //   episodes 对话摘要（episodic/mid）：时间倒序列表
 // 卡片点击 → 详情抽屉；卡片上的编辑按钮 → 录入表单。
 
-import { esc, toast, fmtRel, fmtSize, CATEGORY_META, CATEGORIES, SOURCE_META, fileIcon } from './ui.js';
+import { esc, toast, fmtRel, fmtSize, CATEGORY_META, CATEGORIES, SOURCE_META, fileIcon, loadCategories, categoryOptions } from './ui.js';
+import { initCategories } from './memory-categories.js?v=categories1';
 import { renderGraph } from './memory-graph.js?v=memory1';
 import { organizeMemories } from './memory-organize.js?v=memory1';
+import { initCardMerge } from './memory-card-merge.js?v=merge1';
 
 const state = {
   mode: 'archive',       // archive | episodes
@@ -19,8 +22,34 @@ const state = {
   focus: '',
 };
 let requestId = 0;
+let selecting = false;
+const selected = new Set();
+let cardMerge;
 
 export function initLibrary() {
+  cardMerge = initCardMerge({ getItems: () => state.items, enabled: () => state.mode === 'archive' && !selecting, refresh: refreshLibrary });
+  cardMerge.sync();
+  initCategories();
+  window.addEventListener('memory-categories-changed', () => refreshLibrary());
+  document.getElementById('lib-batch-toggle').onclick = () => {
+    selecting = !selecting; selected.clear(); renderItems(); renderBatch();
+  };
+  document.getElementById('lib-select-all').onclick = () => {
+    const all = state.items.every(it => selected.has(it.id));
+    state.items.forEach(it => all ? selected.delete(it.id) : selected.add(it.id));
+    renderItems(); renderBatch();
+  };
+  document.getElementById('lib-batch-apply').onclick = async e => {
+    if (!selected.size) { toast('请先选择记忆', 'warn'); return; }
+    e.target.disabled = true;
+    try {
+      const response = await fetch('/api/memory/reclassify', {method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify({item_ids:[...selected],category:document.getElementById('lib-batch-category').value})});
+      const result = await response.json();
+      if (!response.ok) throw new Error(typeof result.detail === 'string' ? result.detail : '调整分类失败');
+      selected.clear(); await refreshLibrary(); toast(`已调整 ${result.updated} 条记忆的分类`, 'ok');
+    } catch (error) { toast(error.message, 'err'); }
+    finally { e.target.disabled = false; }
+  };
   document.getElementById('lib-add')?.addEventListener('click', () => {
     window.openEntryForm?.();
   });
@@ -59,6 +88,9 @@ export function initLibrary() {
 
 function setMode(mode) {
   state.mode = mode;
+  selecting = false; selected.clear(); renderBatch();
+  cardMerge?.cancelSelection();
+  document.getElementById('lib-batch-toggle').hidden = mode !== 'archive';
   document.getElementById('lib-mode-archive')?.classList.toggle('active', mode === 'archive');
   document.getElementById('lib-mode-episodes')?.classList.toggle('active', mode === 'episodes');
   document.getElementById('lib-mode-graph')?.classList.toggle('active', mode === 'graph');
@@ -70,16 +102,18 @@ function setMode(mode) {
 /** 供外部（切视图 / 新增记忆后）刷新列表 */
 export async function refreshLibrary() {
   await refreshStats();
-  await loadItems();
+  return await loadItems();
 }
 
 export async function refreshStats() {
   try {
-    const s = await fetch('/api/memory/stats').then(r => r.json());
+    const [s] = await Promise.all([fetch('/api/memory/stats').then(r => { if (!r.ok) throw new Error('读取记忆统计失败'); return r.json(); }), loadCategories()]);
     state.stats = s;
+    if (state.category !== 'all' && !CATEGORIES.includes(state.category)) state.category = 'all';
     const badge = document.getElementById('lib-total');
     if (badge) badge.textContent = String(s.archive_total ?? 0);
     renderCats();
+    renderBatch();
   } catch (e) {
     console.warn('[lib stats]', e);
   }
@@ -112,15 +146,30 @@ async function loadItems() {
     }
     if(request!==requestId)return;
     state.items=items;
+    for (const id of selected) if (!items.some(it => it.id === id)) selected.delete(id);
     renderItems();
+    renderBatch();
+    return true;
   } catch (e) {
     if(request!==requestId)return;
     console.error('[lib load]', e);
     body.innerHTML = '<div class="lib-loading err">加载失败：' + esc(e.message) + '</div>';
+    return false;
   }
 }
 
 /* ---------- 类别 chips ---------- */
+
+function renderBatch() {
+  const bar = document.getElementById('lib-batch');
+  bar.hidden = !selecting || state.mode !== 'archive';
+  document.getElementById('lib-batch-toggle').textContent = selecting ? '退出批量选择' : '批量归类';
+  document.getElementById('lib-selected-count').textContent = `已选 ${selected.size} 条`;
+  const select = document.getElementById('lib-batch-category');
+  select.innerHTML = categoryOptions(select.value || 'other');
+  document.getElementById('lib-batch-apply').disabled = !selected.size;
+  cardMerge?.sync();
+}
 
 function renderCats() {
   const box = document.getElementById('lib-cats');
@@ -130,8 +179,8 @@ function renderCats() {
 
   const chip = (key, label, count, color) => `
     <button type="button" class="lib-cat${state.category === key ? ' active' : ''}"
-            data-cat="${key}" style="--tc:${color}">
-      <span class="lc-dot"></span>${label}<i>${count}</i>
+            data-cat="${esc(key)}" style="--tc:${color}">
+      <span class="lc-dot"></span>${esc(label)}<i>${count}</i>
     </button>`;
 
   let html = chip('all', '全部', total, '#ef6088');
@@ -160,7 +209,7 @@ function renderItems() {
   if (!state.items.length) {
     const empty = state.mode === 'episodes'
       ? { ico: '🕒', t: '还没有对话摘要', s: '和助手聊天后，满一段对话会自动生成摘要' }
-      : { ico: '🗂', t: '记忆库还是空的', s: '点右上角「＋ 添加记忆」手动录入，\n或到「导入」页批量导入资料' };
+      : { ico: '🗂', t: '当前没有记忆', s: '点击「＋ 添加记忆」手动录入，\n或在对话中发送资料，让助手帮你保存' };
     body.innerHTML = `
       <div class="lib-empty">
         <span class="big">${empty.ico}</span><b>${empty.t}</b>
@@ -175,9 +224,15 @@ function renderItems() {
 
   body.querySelectorAll('[data-id]').forEach(card => {
     card.addEventListener('click', (e) => {
-      if (e.target.closest('button')) return; // 编辑/删除按钮自己处理
+      if (e.target.closest('button,input,label')) return;
       const item = state.items.find(x => x.id === card.dataset.id);
       if (item) window.openMemoryDrawer?.(item);
+    });
+  });
+  body.querySelectorAll('[data-select-memory]').forEach(input => {
+    input.addEventListener('change', () => {
+      input.checked ? selected.add(input.dataset.selectMemory) : selected.delete(input.dataset.selectMemory);
+      renderBatch();
     });
   });
   body.querySelectorAll('[data-act="edit"]').forEach(btn => {
@@ -197,8 +252,9 @@ function renderCard(it) {
   const atts = it.attachments || [];
   return `
     <article class="mem-card" data-id="${esc(it.id)}" style="--tc:${cat.color}">
+      ${selecting ? `<label class="memory-select"><input type="checkbox" data-select-memory="${esc(it.id)}" aria-label="选择记忆：${esc(title)}" ${selected.has(it.id) ? 'checked' : ''}>选择</label>` : ''}
       <header class="mc-head">
-        <span class="mc-cat"><span class="mc-ico">${cat.icon}</span>${cat.zh}</span>
+        <span class="mc-cat"><span class="mc-ico">${cat.icon}</span>${esc(cat.zh)}</span>
         <span class="mc-src" title="来源：${src.zh}">${src.icon}</span>
       </header>
       <h3 class="mc-title">${esc(title)}</h3>
@@ -213,7 +269,8 @@ function renderCard(it) {
         </div>
         <div class="mc-tags">${tags}</div>
       </footer>
-      <button type="button" class="mc-edit" data-act="edit" title="编辑">✏️</button>
+      <button type="button" class="mc-edit" data-act="edit" title="编辑" aria-label="编辑记忆">${uiIcon('pencil')}</button>
+      ${!selecting && !it.metadata?.todo_id ? `<div class="mc-merge-actions"><button type="button" class="mc-merge" data-memory-merge aria-pressed="false" aria-label="合并记忆：${esc(title)}" title="拖到另一张卡片上；也可点击后选择目标">合并</button>${it.metadata?.drag_merge?.id ? `<button type="button" class="mc-merge" data-memory-undo="${esc(it.metadata.drag_merge.id)}">撤销合并</button>` : ''}</div>` : ''}
     </article>
   `;
 }

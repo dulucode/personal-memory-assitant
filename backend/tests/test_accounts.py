@@ -7,6 +7,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 from fastapi.testclient import TestClient
+from backend.persistence.core_store import CoreStore
 from backend.main import app
 from backend import accounts
 from backend.runtime_paths import account_scope, DATA_DIR
@@ -140,9 +141,9 @@ class AccountTests(unittest.TestCase):
         self.assertEqual(r.status_code,403)
         archive = self.export(account_ids=[alice,bob],account_passwords={bob:'bob-password'})
         with account_scope(alice):
-            (DATA_DIR/'todos.json').write_text('[]')
+            CoreStore().replace('todos', [])
         with account_scope(bob):
-            (DATA_DIR/'todos.json').write_text('[]')
+            CoreStore().replace('todos', [])
         wrong = self.restore(archive,account_ids=json.dumps([alice,bob]),account_passwords=json.dumps({bob:'wrong'}))
         self.assertEqual(wrong.status_code,403)
         self.assertEqual(self.client.get('/api/todos').json(),[])

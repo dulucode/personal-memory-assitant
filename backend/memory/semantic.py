@@ -17,6 +17,7 @@ from ..persistence.vector_store import vector_store
 from .base import MemoryBase
 from .importance import score_item, score_item_maybe_llm
 from .schema import MemoryItem, now_ms
+from .retrieval_index import index_for, invalidate, eligible, query_scope
 
 
 log = logging.getLogger(__name__)
@@ -44,16 +45,28 @@ class SemanticMemory(MemoryBase):
         log.info("semantic loaded: %d items", len(self._items))
 
     def _persist(self) -> None:
-        JsonlStore.write_all("semantic", "long", self._items)
+        invalidate(self)
+        try:
+            JsonlStore.write_all("semantic", "long", self._items)
+        except BaseException:
+            self._items = JsonlStore.read("semantic", "long")
+            invalidate(self)
+            raise
 
     async def write(self, item: MemoryItem) -> MemoryItem:
+        from .categories import resolve
+        item.category = resolve(item.category) or 'other'
         item.memory_type = "semantic"
         item.storage_tier = "long"
         await score_item_maybe_llm(item)
         vec, dim = await llm_client.embed(item.text)
         if vec:
+            if vector_store.vectors is not None and vector_store.vectors.shape[1] != dim:
+                for existing in self._items:
+                    existing.vector_id = None
             vid = vector_store.add(id=item.id, vector=vec, dimension=dim)
             item.vector_id = vid
+        item.category = resolve(item.category) or 'other'
         self._items.append(item)
         self._persist()
         await bus.publish({
@@ -67,6 +80,9 @@ class SemanticMemory(MemoryBase):
 
     async def update(self, item_id: str, patch: dict) -> Optional[MemoryItem]:
         """编辑档案条目：文本/类别/时间/标签/附件变化后重算重要度 + 重新 embedding。"""
+        from .categories import resolve
+        if 'category' in patch:
+            patch = {**patch, 'category': resolve(patch['category']) or 'other'}
         item_id=self.resolve_id(item_id)
         original = next((x for x in self._items if x.id == item_id), None)
         if original is None:
@@ -79,14 +95,20 @@ class SemanticMemory(MemoryBase):
                 setattr(it, k, patch[k])
         it.updated_at = now_ms()
         score_item(it)
-        # 重新 embedding（条目数 N<1万，全量重写可接受）
-        vec, dim = await llm_client.embed(it.text)
+        # Category/title/source-only edits leave the embedded text unchanged.
+        vec, dim = await llm_client.embed(it.text) if it.text != original.text else ([], 0)
+        if it.text != original.text and not vec:
+            it.vector_id = None
         current=next((x for x in self._items if x.id==item_id),None)
         if current is not original or fingerprint(current)!=signature:
             raise ValueError('记忆在更新期间发生变化，请重新读取后再保存')
         if vec:
+            if vector_store.vectors is not None and vector_store.vectors.shape[1] != dim:
+                for existing in self._items:
+                    existing.vector_id = None
             vid = vector_store.add(id=it.id, vector=vec, dimension=dim)
             it.vector_id = vid
+        it.category = resolve(it.category) or 'other'
         self._items=[it if x.id==item_id else x for x in self._items]
         self._persist()
         await bus.publish({
@@ -98,16 +120,72 @@ class SemanticMemory(MemoryBase):
         })
         return it
 
+    async def reclassify(self, item_ids: list[str], category: str, *, remove_category: str | None = None) -> int:
+        """Caller holds knowledge lock. Validate the entire batch and persist once; text vectors stay valid."""
+        from .categories import require
+        from .knowledge import history
+        category = require(category)
+        identities = set(item_ids)
+        if not identities <= {it.id for it in self._items}:
+            raise ValueError('部分记忆已删除或合并，请刷新后重新选择')
+        replacements = []
+        count = 0
+        for original in self._items:
+            if original.id not in identities or (original.category or 'other') == category:
+                replacements.append(original)
+                continue
+            item = original.model_copy(deep=True)
+            item.metadata['history'] = [*item.metadata.get('history', []), history(original, '用户调整记忆分类')]
+            item.category = category
+            item.updated_at = now_ms()
+            score_item(item)
+            replacements.append(item)
+            count += 1
+        from ..persistence.core_store import CoreStore
+        with CoreStore().transaction():
+            if count: JsonlStore.write_all('semantic', 'long', replacements)
+            if remove_category is not None:
+                from .categories import remove
+                remove(remove_category)
+        if count:
+            self._items = replacements
+            invalidate(self)
+            await bus.publish({'type': 'write', 'memory_type': 'semantic', 'storage_tier': 'long',
+                               'summary': f'调整 {count} 条记忆分类', 'data': {'category': category, 'count': count}})
+        return count
+
     async def read(self, query: str, top_k: int = 5) -> list[MemoryItem]:
-        if not self._items:
+        if not self._items or not (query or '').strip() or top_k <= 0:
             return []
         vec, _ = await llm_client.embed(query)
-        if vec:
-            found=await self._read_vector(vec, top_k)
-            if found: return found
-        return self._read_keyword(query, top_k)
+        index=index_for(self)
+        matrix=vector_store.vectors
+        # A fixed pool prevents requested K from changing the first results.
+        # Both lexical and vector routes contribute; missing/stale vectors still
+        # have a lexical route, while archived and orphan rows cannot displace it.
+        from datetime import date
+        key=(query,id(matrix),len(matrix) if matrix is not None else 0,bool(vec),date.today())
+        cache=getattr(self,'_retrieval_cache',{})
+        if key not in cache:
+            by_row=index.vector_rows
+            scope=query_scope(query)
+            allowed=[row for row,it in by_row.items() if eligible(it,query,profile=index.profiles[it.id],scope=scope)]
+            hits=vector_store.search(vec,top_k=128,allowed_rows=allowed) if vec else []
+            vector_hits=[(by_row[row].id,score) for identity,score,row in hits if row in by_row and by_row[row].id == identity]
+            ranked=index.rank(query,vector_hits,limit=256)
+            if len(cache)>=32:cache.clear()
+            cache[key]=ranked;self._retrieval_cache=cache
+        out=cache[key][:top_k]
+        for item in out:item.touch()
+        return out
 
-    async def read_by_category(self, category: str, limit: int = 40) -> list[MemoryItem]:
+    async def read_category_for_query(self, category: str, query: str) -> list[MemoryItem]:
+        """Complete a category within the requested scope, rather than inject it wholesale."""
+        out=index_for(self).category(query,category)
+        out.sort(key=lambda item:(-(item.importance or 0),item.id))
+        return out
+
+    async def read_by_category(self, category: str, limit: int | None = 40) -> list[MemoryItem]:
         """按档案类别整类拉取（列举类问题的广度召回），重要度优先。"""
         items = [it for it in self._items if not it.metadata.get('merged_into') and (it.category or "other") == category]
         items.sort(key=lambda it: -(it.importance or 0))
@@ -117,15 +195,15 @@ class SemanticMemory(MemoryBase):
         return out
 
     async def _read_vector(self, vec: list[float], top_k: int) -> list[MemoryItem]:
-        results = vector_store.search(vec, top_k=top_k+sum(bool(it.metadata.get('merged_into')) for it in self._items))
+        id_to_item = {it.vector_id: it for it in self._items if it.vector_id is not None and not it.metadata.get('merged_into')}
+        results = vector_store.search(vec, top_k=top_k, allowed_rows=id_to_item)
         if not results:
             return []
-        id_to_item = {it.vector_id: it for it in self._items if it.vector_id is not None and not it.metadata.get('merged_into')}
         max_s = max((s for _i, s, _v in results), default=1.0) or 1.0
         ranked: list[tuple[float, MemoryItem]] = []
         for _id, score, vid in results:
             it = id_to_item.get(vid)
-            if it is not None:
+            if it is not None and it.id == _id:
                 norm = (score / max_s) if max_s else 0.0
                 combined = 0.85 * norm + 0.15 * (it.importance or 0.0)
                 ranked.append((combined, it))
@@ -136,22 +214,8 @@ class SemanticMemory(MemoryBase):
         return out
 
     def _read_keyword(self, query: str, top_k: int) -> list[MemoryItem]:
-        """embedding 不可用时的兜底：字符 n-gram 重叠打分（中文友好）。"""
-        q = (query or "").lower().strip()
-        if not q:
-            return []
-        grams = {q[i:i + 2] for i in range(len(q) - 1)} if len(q) > 1 else {q}
-        ranked: list[tuple[float, MemoryItem]] = []
-        for it in self._items:
-            if it.metadata.get('merged_into'): continue
-            text = (it.text + " " + (it.summary or "") + " " + " ".join(it.tags)).lower()
-            hit = sum(1 for g in grams if g in text)
-            if hit == 0 and q not in text:
-                continue
-            ratio = hit / max(1, len(grams))
-            ranked.append((0.85 * ratio + 0.15 * (it.importance or 0.0), it))
-        ranked.sort(key=lambda x: -x[0])
-        out = [it for _, it in ranked[:top_k]]
+        """Indexed BM25 fallback with the same evidence and rejection checks."""
+        out=index_for(self).rank(query,limit=top_k) if top_k>0 else []
         for it in out:
             it.touch()
         return out
@@ -213,6 +277,8 @@ class SemanticMemory(MemoryBase):
         source_id: Optional[str] = None,
     ) -> MemoryItem:
         """按 key upsert：同一字段（如姓名/电话）新值覆盖旧值 + 记版本历史。"""
+        from .categories import resolve
+        category = resolve(category) or 'other'
         for it in self._items:
             if it.metadata.get('merged_into'): continue
             if it.metadata.get("key") == key:
@@ -221,8 +287,9 @@ class SemanticMemory(MemoryBase):
                 versions.append({"value": value, "at": now_ms(), "reason": "new"})
                 it.metadata["versions"] = versions
                 it.text = f"{key}: {value}"
+                it.vector_id = None
                 it.updated_at = now_ms()
-                it.category = category if category in ("info", "preference", "other") else it.category
+                it.category = category
                 score_item(it)
                 it.touch()
                 self._persist()
@@ -238,7 +305,7 @@ class SemanticMemory(MemoryBase):
             memory_type="semantic",
             storage_tier="long",
             text=f"{key}: {value}",
-            category=category if category in ("info", "preference", "other") else "info",
+            category=category,
             metadata={
                 "key": key,
                 "versions": [{"value": value, "at": now_ms(), "reason": "initial"}],

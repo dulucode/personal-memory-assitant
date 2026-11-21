@@ -77,10 +77,10 @@ class ChatToolsTests(unittest.IsolatedAsyncioTestCase):
         retry=store.create_many([TodoInput(**x) for x in ITEMS],source='chat',source_id='batch')
         self.assertEqual(len(store.list('all')),2);self.assertEqual(retry[0].status,'completed')
         with self.assertRaises(ValueError):TodoBatch(items=[TodoInput(title='一样'),TodoInput(title=' 一样 ')])
-        before=store.path.read_bytes()
+        before=store.database.path.read_bytes()
         with patch.object(store,'_write',side_effect=OSError('synthetic write failure')):
             with self.assertRaises(OSError):store.create_many([TodoInput(title='new')],source_id='new')
-        self.assertEqual(store.path.read_bytes(),before)
+        self.assertEqual(store.database.path.read_bytes(),before)
 
     async def test_agent_batch_approval_full_mode_and_local_time(self):
         store=jobs.TaskStore();row=task();row['input']['text']=NOTICE;store.save(row)

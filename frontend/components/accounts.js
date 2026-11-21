@@ -5,12 +5,20 @@ export async function initAccountGate() {
   const response = await nativeFetch('/api/auth/session');
   if (!response.ok) throw new Error('无法连接本机账号服务，请升级并启动新版程序');
   const session = await response.json();
+  window.pmServerMode = Boolean(session.server_mode);
   if (!session.authenticated) {
     document.body.classList.add('account-locked');
     const gate = document.createElement('main');
     gate.className = 'account-gate';
     gate.innerHTML = `<form class="account-card"><img src="/static/assets/sleepy-cat.png" alt="" onerror="this.hidden=true"><span class="account-eyebrow">PERSONAL MEMORY</span><h1>欢迎回到你的记忆空间</h1><p>在这台设备上，每个账号都有独立的个人资料。</p><label>用户名<input name="username" autocomplete="username" maxlength="32" required placeholder="输入用户名"></label><label>密码<input name="password" type="password" autocomplete="current-password" minlength="6" maxlength="128" required placeholder="至少 6 个字符"></label><p class="account-error" role="alert"></p><button class="account-submit" type="submit">登录</button><button class="account-mode" type="button">还没有账号？立即注册</button><small>账号与数据保存在本机，后续启动会自动登录；换设备请先注册与备份相同的用户名和密码。</small></form>`;
     document.body.append(gate);
+    if (session.server_mode) {
+      gate.querySelector('h1').textContent='登录局域网记忆助手';
+      gate.querySelector('form > p').textContent='使用同一账号，可在不同电脑访问你的个人资料与获准加入的团队。';
+      gate.querySelector('small').textContent='数据保存在提供服务的电脑上；登录有效期为 24 小时，退出仅影响当前浏览器。';
+      gate.querySelector('[name=password]').minLength=10;
+      gate.querySelector('[name=password]').placeholder='至少 10 个字符';
+    }
     let register = false;
     const form = gate.querySelector('form'), submit = gate.querySelector('.account-submit'), toggle = gate.querySelector('.account-mode');
     toggle.onclick = () => {
@@ -34,6 +42,7 @@ export async function initAccountGate() {
   }
   const identity = session.account.id;
   const pending = new Map();
+  window.pmPendingTasks = () => [...new Set(pending.values())];
   window.pmBeginTask = label => { const key = Symbol(label); pending.set(key, label); return () => pending.delete(key); };
   window.pmAccount = session.account;
   const storage = window.localStorage;

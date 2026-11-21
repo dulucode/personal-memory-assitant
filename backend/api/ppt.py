@@ -80,10 +80,8 @@ def _pres_dir(pid: str) -> Path:
 
 
 def _atomic_write_json(path: Path, data: Any) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-    tmp.replace(path)
+    from ..persistence.core_store import atomic_json
+    atomic_json(path, data)
 
 
 def _read_json(path: Path) -> dict[str, Any]:
@@ -632,6 +630,32 @@ async def generate(req: GenerateRequest):
     return {"id": pid}
 
 
+@router.post('/retry/{pid}', status_code=202)
+async def retry_generation(pid: str):
+    pdir = _pres_dir(pid)
+    active = _GENERATION_TASKS.get(pid)
+    if active is not None and not active.done(): return {'id': pid, 'already_running': True}
+    meta = _read_json(pdir / 'meta.json')
+    if meta.get('status') == 'done': return {'id': pid, 'already_done': True}
+    source = pdir / 'generation-input.json'
+    if not source.is_file(): raise HTTPException(409, '旧任务没有可恢复检查点，请保留原产物后重新生成')
+    value = _read_json(source)
+    if value.get('schema') != 1: raise HTTPException(409, '检查点版本不兼容，请使用匹配版本')
+    outline = Outline.model_validate(value['outline'])
+    meta.update(status='running', error=None)
+    meta.pop('ai_budget', None)  # Explicit human retry grants a fresh generation budget.
+    _atomic_write_json(pdir / 'meta.json', meta)
+    pipeline.JOBS.pop(pid, None)
+    runner = asyncio.create_task(pipeline.run_generation(pid, outline, value['source_texts'],
+        value.get('memory_ids'), value.get('user_note', ''), value.get('memories_text')))
+    from ..accounts import track_task
+    track_task(runner, 'PPT继续生成')
+    _BACKGROUND_TASKS.add(runner); runner.add_done_callback(_BACKGROUND_TASKS.discard)
+    _GENERATION_TASKS[pid] = runner
+    runner.add_done_callback(lambda done: _GENERATION_TASKS.pop(pid, None))
+    return {'id': pid, 'resumed': True}
+
+
 @router.get("/status/{pid}")
 async def status(pid: str):
     d = _pres_dir(pid)
@@ -641,7 +665,7 @@ async def status(pid: str):
     meta = _read_json(d / "meta.json")
     if meta.get("status") == "running":
         meta["status"] = "interrupted"
-        meta["message"] = "服务已重启，任务中断；请删除后重新生成"
+        meta["message"] = "服务已重启，任务中断；已保存检查点的任务可在历史作品中点击继续生成"
         return {"stage": "failed", "pct": 0, "message": meta["message"],
                 "error": "任务中断", "done": True}
     return {"stage": meta.get("status", "unknown"), "pct": 100 if meta.get("status") == "done" else meta.get('pct',0),
@@ -688,6 +712,9 @@ def _ppt_download_name(title: object) -> str:
 
 @router.delete("/{pid}")
 async def delete_presentation(pid: str):
+    active = _GENERATION_TASKS.get(pid)
+    if active is not None and not active.done():
+        raise HTTPException(409, '作品正在生成，请等待任务结束后再删除')
     d = _pres_dir(pid)
     pipeline.JOBS.pop(pid, None)
     shutil.rmtree(d, ignore_errors=True)

@@ -7,6 +7,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 from uuid import uuid4
+from types import SimpleNamespace
+from unittest.mock import Mock
 
 from fastapi import HTTPException
 from pydantic import ValidationError
@@ -122,11 +124,13 @@ class MemoryEvolutionTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_approval_retains_budget_without_counting_human_wait(self):
         row=task();store=jobs.TaskStore();store.save(row)
-        with patch.object(agent.llm_client,'chat',AsyncMock(return_value=decision('create_todo',{'title':'待核对'}))):await agent.run(store,row['id'])
+        clock=SimpleNamespace(monotonic=Mock(side_effect=[100,100.02,3700,3700.03]))
+        with patch.object(agent,'time',clock), patch.object(agent.llm_client,'chat',AsyncMock(return_value=decision('create_todo',{'title':'待核对'}))):await agent.run(store,row['id'])
         row=store.get(row['id']);self.assertEqual(row['safety']['steps'],1);self.assertEqual(row['status'],'waiting_approval');spent=row['safety']['elapsed_seconds']
-        await asyncio.sleep(.08);pending=row['pending'];row['status']='running';store.save(row)
-        with patch.object(agent.llm_client,'chat',AsyncMock(return_value=decision('finish',message='完成'))):await agent.run(store,row['id'],pending)
-        final=store.get(row['id']);self.assertEqual(final['safety']['steps'],2);self.assertLess(final['safety']['elapsed_seconds']-spent,.08)
+        pending=row['pending'];row['status']='running';store.save(row)
+        with patch.object(agent,'time',clock), patch.object(agent.llm_client,'chat',AsyncMock(return_value=decision('finish',message='完成'))):await agent.run(store,row['id'],pending)
+        final=store.get(row['id']);self.assertEqual(final['safety']['steps'],2)
+        self.assertAlmostEqual(spent,.02);self.assertAlmostEqual(final['safety']['elapsed_seconds'],.05)
 
     async def test_preview_is_read_only_then_merge_preserves_aliases_and_history(self):
         one=await self.item('晨光项目负责导入。',confidence=.9,tags=['a']);two=await self.item('晨光项目使用 Python。',confidence=.8)

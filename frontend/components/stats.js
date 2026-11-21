@@ -1,7 +1,8 @@
+import { uiIcon } from './icons.js';
 // stats.js · 📊 统计视图（手账风 SVG 自绘图表，零依赖）
 // 数据源：GET /api/stats（总量 / 类别分布 / 每日增长 / 访问热度 / 待办状态）
 
-import { esc } from './ui.js';
+import { esc, loadCategories, CATEGORY_META } from './ui.js';
 
 const CAT_COLOR = { info: '#c2a06b', honor: '#d9a02f', project: '#ffa45e',
                     work: '#ef8a5e', skill: '#7fae8d', preference: '#f787a5', other: '#ab8f9c' };
@@ -15,7 +16,11 @@ export function loadStats() {
   const cards = document.getElementById('stats-cards');
   if (!cards) return;
   cards.innerHTML = '<div class="stats-loading">统计加载中…</div>';
-  fetch('/api/stats').then(r => r.json()).then(j => {
+  Promise.all([fetch('/api/stats').then(async r => {
+    const data = await r.json();
+    if (!r.ok) throw new Error(typeof data.detail === 'string' ? data.detail : '读取统计失败 · HTTP ' + r.status);
+    return data;
+  }), loadCategories()]).then(([j]) => {
     renderCards(j);
     renderGrowth(j.growth || []);
     renderCats(j.by_category || {});
@@ -27,14 +32,14 @@ function renderCards(j) {
   const t = j.totals || {};
   const td = j.todos || {};
   const cards = [
-    ['🗂', '档案记忆', t.semantic ?? 0],
-    ['🕒', '对话摘要', t.episodic ?? 0],
-    ['📎', '附件文件', t.attachments ?? 0],
-    ['✅', '待办完成', `${td.completed ?? 0}/${td.total ?? 0}`],
+    ['folder', '档案记忆', t.semantic ?? 0],
+    ['clock', '对话摘要', t.episodic ?? 0],
+    ['paperclip', '附件文件', t.attachments ?? 0],
+    ['check', '待办完成', `${td.completed ?? 0}/${td.total ?? 0}`],
   ];
   document.getElementById('stats-cards').innerHTML = cards.map(([ico, label, val]) => `
     <div class="stat-card">
-      <span class="sc-ico">${ico}</span>
+      <span class="sc-ico">${uiIcon(ico)}</span>
       <div class="sc-num">${esc(String(val))}</div>
       <div class="sc-label">${esc(label)}</div>
     </div>`).join('');
@@ -81,8 +86,8 @@ function renderCats(byCat) {
                skill: '技能证书', preference: '偏好习惯', other: '其他' };
   box.innerHTML = entries.map(([cat, n]) => `
     <div class="cat-row">
-      <span class="cat-name">${esc(ZH[cat] || cat)}</span>
-      <div class="cat-bar-track"><div class="cat-bar" style="width:${Math.max(4, (n / max) * 100).toFixed(1)}%; background:${CAT_COLOR[cat] || '#ab8f9c'}"></div></div>
+      <span class="cat-name">${esc(CATEGORY_META[cat]?.zh || ZH[cat] || cat)}</span>
+      <div class="cat-bar-track"><div class="cat-bar" style="width:${Math.max(4, (n / max) * 100).toFixed(1)}%; background:${CATEGORY_META[cat]?.color || CAT_COLOR[cat] || '#ab8f9c'}"></div></div>
       <span class="cat-n">${n}</span>
     </div>`).join('');
 }

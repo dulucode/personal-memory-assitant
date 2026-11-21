@@ -208,7 +208,8 @@ class MaterialTests(unittest.TestCase):
 
 class VisionTests(unittest.IsolatedAsyncioTestCase):
     async def test_http_failure_does_not_echo_provider_secrets(self):
-        response=type('Response',(),{'status_code':429,'text':'secret provider response'})()
+        import httpx
+        response=httpx.Response(429, text='secret provider response')
         client=AsyncMock();client.post.return_value=response;client.__aenter__.return_value=client
         with patch.object(vision.httpx,'AsyncClient',return_value=client):
             with self.assertRaisesRegex(RuntimeError,'HTTP 429') as caught:
@@ -234,7 +235,8 @@ class VisionTests(unittest.IsolatedAsyncioTestCase):
         uri=vision.preview_data(p)
         with Image.open(io.BytesIO(base64.b64decode(uri.split(',')[1]))) as im:self.assertLessEqual(max(im.size),1600)
         self.assertEqual(p.read_bytes(),raw)
-        response=type('Response',(),{'status_code':200,'json':lambda _: {'choices':[{'message':{'content':'TEST 42'}}]}})()
+        import httpx
+        response=httpx.Response(200, json={'choices':[{'message':{'content':'TEST 42'}}]})
         client=AsyncMock();client.post.return_value=response;client.__aenter__.return_value=client
         with patch.object(vision.httpx,'AsyncClient',return_value=client):
             answer=await vision.call_vision({'base_url':'http://mock/v1','api_key':'secret','model':'deepseek-flash'},uri,'read')

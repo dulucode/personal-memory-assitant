@@ -22,7 +22,7 @@ Windows 10/11 双击 `PersonalMemory-Setup-1.0.13.exe`，按向导选择安装�
 
 1. 启动v1.0.13，登录或注册需要接收旧数据的账号。
 2. 点击右上角「迁移旧数据」，或进入「设置 → 备份与恢复 → 迁移旧版数据」。
-3. 选择检测到的旧目录；需要迁入源码版资料时，可粘贴原项目的`backend/data`绝对路径，本机为`H:\buffer\个人记忆助手\personal-memory\backend\data`。旧PC安装版目录为`C:\Users\Win11\AppData\Local\PersonalMemory\data`。
+3. 选择检测到的旧目录；需要迁入源码版资料时，可粘贴原项目的`backend/data`绝对路径，本机为`D:\Projects\personal-memory-assitant\backend\data`。旧PC安装版目录为`%LOCALAPPDATA%\PersonalMemory\data`。
 4. 点击「预览旧数据」，核对记忆、待办、简历、论文/PPT、附件及目标账号；选择需要的分类。
 5. 输入当前账号的登录密码确认归属，点击「合并导入当前账号」，等待完成并刷新。
 

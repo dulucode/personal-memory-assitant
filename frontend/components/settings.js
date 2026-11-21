@@ -5,6 +5,7 @@ import { initLegacyMigration } from './legacy-migration.js?v=pm42';
 
 import { toast } from './ui.js';
 import { normalizeImageConfig } from './image-config.js?v=pm33';
+import { loadStartupSetting } from './desktop.js?v=desktop1';
 
 function prepareImageFields(form) {
   const prepared = normalizeImageConfig({ base_url: form.image_base_url.value,
@@ -14,6 +15,42 @@ function prepareImageFields(form) {
 }
 
 export function initSettings() {
+  const diagnosticsPanel=document.getElementById('diagnostics-summary')?.parentElement;
+  if (diagnosticsPanel) {
+    const button=document.createElement('button'); button.type='button'; button.className='sb-btn';
+    button.id='ai-usage-refresh'; button.textContent='查看 AI 用量';
+    const status=document.createElement('p'); status.id='ai-usage-summary'; status.setAttribute('role','status');
+    button.addEventListener('click',async()=>{
+      button.disabled=true;
+      try {
+        const r=await fetch('/api/diagnostics/ai-usage'); if(!r.ok) throw new Error('读取用量失败');
+        const d=await r.json();
+        const cost=d.groups.map(g=>`${g.kind}：${g.calls} 次，预估 ${g.estimated_cost==null?'未知':Number(g.estimated_cost).toFixed(6)} ${g.currency}，${g.unpriced} 次未定价，${g.uncertain} 次结果不明`).join('；');
+        const successCost=(d.cost_per_success||[]).map(g=>`每个成功任务的已知费用 ${g.known_cost_per_success==null?'暂无':Number(g.known_cost_per_success).toFixed(6)} ${g.currency}${g.incomplete?'（缺少部分单价）':''}`).join('；');
+        status.textContent=[`当前账号累计 ${d.requests} 次请求 · ${d.tokens} Token（含预估），${d.successful_tasks||0} 个成功任务`,cost,successCost,d.note].filter(Boolean).join('。');
+      } catch(e) { status.textContent=e.message; }
+      finally { button.disabled=false; }
+    });
+    diagnosticsPanel.append(button,status);
+  }
+  for (const action of ['refresh','export']) document.getElementById(`diagnostics-${action}`)?.addEventListener('click', async (event) => {
+    const button=event.currentTarget, status=document.getElementById('diagnostics-summary');
+    button.disabled=true;
+    try {
+      const response=await fetch('/api/diagnostics'+(action==='export'?'/export':''));
+      if (!response.ok) throw new Error('诊断请求失败 · HTTP '+response.status);
+      if (action==='export') {
+        const url=URL.createObjectURL(await response.blob()), link=document.createElement('a');
+        link.href=url; link.download='PersonalMemory-diagnostics.zip'; link.click();
+        setTimeout(()=>URL.revokeObjectURL(url),30000);
+        status.textContent='脱敏诊断包已下载，没有上传到服务器。';
+      } else {
+        const data=await response.json(), s=data.summary;
+        status.textContent=`当前版本 ${data.app_version} · 最近 ${s.events} 条事件 · ${s.errors} 条错误 · 请求 P95 ${s.http_p95_ms==null?'暂无样本':s.http_p95_ms+' ms'}`;
+      }
+    } catch (error) { status.textContent=error.message; }
+    finally { button.disabled=false; }
+  });
   // 左侧选项卡切换
   document.querySelectorAll('#settings-tabs .st-item').forEach(btn => {
     btn.addEventListener('click', () => {
@@ -31,6 +68,9 @@ export function initSettings() {
     const fd = new FormData(form);
     const payload = {
       agent: {max_steps: Number(fd.get('agent_max_steps')), timeout_seconds: Number(fd.get('agent_timeout'))},
+      ai_controls: {max_requests:Number(fd.get('ai_max_requests')),max_tokens:Number(fd.get('ai_max_tokens')),
+        max_cost:Number(fd.get('ai_max_cost')),currency:fd.get('ai_currency'),input_price:Number(fd.get('ai_input_price')),
+        output_price:Number(fd.get('ai_output_price')),embedding_price:Number(fd.get('ai_embedding_price'))},
       memory: {auto_semantic: fd.get('auto_semantic') === 'on'},
       llm: {
         base_url: fd.get('llm_base_url'),
@@ -60,7 +100,7 @@ export function initSettings() {
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(payload),
       });
-      if (r.ok) { toast('设置已保存 · 下次对话自动热加载', 'ok'); refresh(); }
+      if (r.ok) { window.pmMarkClean?.(form); toast('设置已保存 · 下次对话自动热加载', 'ok'); refresh(); }
       else toast('保存失败 · HTTP ' + r.status, 'err');
     } catch (err) { toast('保存失败：' + err.message, 'err'); }
   });
@@ -92,6 +132,21 @@ export function initSettings() {
       toast(j.ok ? '✅ LLM 联通正常' : '❌ ' + (j.detail || r.status), j.ok ? 'ok' : 'err');
     } catch (err) { toast('❌ ' + err.message, 'err'); }
     finally { btn.disabled = false; btn.textContent = '测试联通'; }
+  });
+
+  document.getElementById('test_tools')?.addEventListener('click', async (e) => {
+    const btn = e.currentTarget; btn.disabled = true; btn.textContent = '测试中…';
+    try {
+      const f = document.getElementById('settings-form');
+      const r = await fetch('/api/settings/test_tools', {
+        method: 'POST', headers: {'content-type':'application/json'},
+        body: JSON.stringify({base_url:f.llm_base_url.value.trim()||null,
+          api_key:f.llm_api_key.value.trim()||null, model:f.llm_model.value.trim()||null}),
+      });
+      const j = await r.json();
+      toast(j.ok ? j.note : j.detail||'工具调用测试失败',j.ok ? 'ok' : 'err');
+    } catch (err) { toast(err.message,'err'); }
+    finally { btn.disabled = false; btn.textContent = '测试工具调用'; }
   });
 
   document.getElementById('test_embed')?.addEventListener('click', async (e) => {
@@ -173,6 +228,8 @@ export function initSettings() {
 /* ---------- 刷新 ---------- */
 
 async function refresh() {
+  loadStartupSetting();
+  if (window.pmHasUnsaved?.(document.getElementById('settings-form'))) return;
   try {
     const r = await fetch('/api/settings');
     const s = await r.json();
@@ -207,10 +264,14 @@ async function refresh() {
     const v=s.vision || {};
     f.agent_max_steps.value=s.agent?.max_steps ?? 200;
     f.agent_timeout.value=s.agent?.timeout_seconds ?? 1800;
+    if (['llm','embedding','image_gen','vision'].some(k=>s[k]?.key_protection_error)) toast('部分模型密钥无法由当前Windows账号读取，请重新填写并保存。', 'err');
+    const defaults={max_requests:80,max_tokens:500000,max_cost:0,currency:'CNY',input_price:0,output_price:0,embedding_price:0};
+    for(const [key,value] of Object.entries(defaults)) f[`ai_${key}`].value=s.ai_controls?.[key] ?? value;
     f.auto_semantic.checked=s.memory?.auto_semantic !== false;
     f.vision_base_url.value=v.base_url || ''; f.vision_model.value=v.model || '';
     f.vision_reuse.checked=!!v.use_llm_credentials; f.vision_api_key.value='';
     f.vision_api_key.placeholder=v.api_key ? `已保存 ${v.api_key} · 留空=保持不变` : '填入 api_key（留空=保持不变）';
+    window.pmMarkClean?.(f);
   } catch (e) { console.warn('[settings refresh]', e); }
 }
 export { refresh as loadSettingsView };

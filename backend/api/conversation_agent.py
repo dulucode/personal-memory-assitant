@@ -1,4 +1,5 @@
 import asyncio
+from copy import deepcopy
 import json
 import re
 
@@ -8,6 +9,7 @@ from pydantic import BaseModel, Field
 
 from .. import conversation_agent as agent, job_agent as jobs, skills
 from ..config import config
+from .. import server_mode
 
 router=APIRouter(prefix='/conversation-agent')
 
@@ -26,6 +28,7 @@ def get_task(identity):
     store=jobs.TaskStore(); task=store.get(identity)
     if not task or task.get('kind')!='conversation':
         raise HTTPException(404,'对话任务不存在')
+    server_mode.task_access(task)
     return store,jobs.recovered(store,task)
 
 
@@ -38,15 +41,19 @@ def launch(store,task,approved=None):
 
 @router.get('/capabilities')
 async def capabilities():
-    return {'version':6,'strategy':'react','native_tools':True,'automatic':True,'role_selection':True,'skills':True,
-            'directory':str(skills.root()),'tools':[t['name'] for t in agent.TOOLS.catalog()],
-            'permissions':['approval'],'content_confirmation':True,'step_limit':agent.agent_safety.limits()['max_steps'],
+    return {'version':8,'strategy':'react','native_tools':True,'automatic':True,'role_selection':True,'skills':True,
+            'automatic_workflow':True,'web_search':True,'knowledge_search':True,'document_outputs':True,
+            'todo_field_errors':True,'todo_repair_draft':True,'todo_idempotency':True,
+            'directory':'' if server_mode.enabled() else str(skills.root()),
+            'tools':[t['name'] for t in agent.TOOLS.catalog() if server_mode.visible_tool(t['name'])],
+            'permissions':['automatic','approval'],'content_confirmation':'sensitive_only','step_limit':agent.agent_safety.limits()['max_steps'],
             'execution_timeout':agent.agent_safety.limits()['timeout_seconds'],'auto_semantic':True}
 
 
 @router.get('/tools')
 async def tools():
-    return {'tools':agent.TOOLS.catalog(), 'directories':agent.general_tools.grants(),
+    return {'tools':[{**t, 'automatic':t['permission'] in ('read','memory') or t['name'] in agent.agent_policy.AUTOMATIC}
+                    for t in agent.TOOLS.catalog() if server_mode.visible_tool(t['name'])], 'directories':agent.general_tools.grants(),
             'permission_levels':{'read':'只读，自动执行','confirm':'修改或生成，逐次确认','execute':'执行代码，逐次确认','memory':'有来源的长期记忆，自动保存'}}
 
 
@@ -77,6 +84,14 @@ async def create(payload:agent.AgentInput):
 async def list_tasks():
     store=jobs.TaskStore()
     rows=[jobs.recovered(store,t) for t in store.all() if t.get('kind')=='conversation']
+    visible = []
+    for row in rows:
+        try:
+            server_mode.task_access(row)
+            visible.append(row)
+        except HTTPException:
+            pass
+    rows = visible
     return {'tasks':[{k:t[k] for k in ('id','input','status','created_at','updated_at','reply','error')} for t in rows]}
 
 
@@ -96,20 +111,34 @@ async def approve(identity:str,payload:ApprovalInput):
         raise HTTPException(409,'当前没有等待批准的操作，请刷新记录')
     if any(key[0]==str(store.path.resolve()) for key in jobs.ACTIVE):
         raise HTTPException(409,'当前账号已有 Agent 正在执行')
+    if task['pending'].get('category_proposal'):
+        if payload.arguments is not None or payload.draft is not None:
+            raise HTTPException(422, '分类确认不接受修改记忆内容，请先同意或拒绝')
+        if not payload.approve:
+            pending = deepcopy(task['pending'])
+            declined = pending.pop('category_proposal')['name']
+            task.setdefault('declined_categories', []).append(declined.casefold())
+            pending['arguments']['category'] = 'other'
+            jobs.event(task, 'approval', '用户拒绝新建分类，继续将记忆保存到未分类')
+            launch(store, task, pending)
+            return task
     if not payload.approve:
         jobs.event(task,'approval','用户拒绝本次操作，未执行')
         task['observations'].append({'tool':task['pending']['tool'],'result':{'rejected':True}})
         agent.close_tool_call(task,{'rejected':True,'message':'用户拒绝，禁止执行本次操作'})
         task.update(status='paused',pending=None,error='操作已拒绝，可补充要求后继续')
         store.save(task); return task
-    pending=task['pending']
-    if payload.arguments is not None:
+    pending=deepcopy(task['pending'])
+    if pending['tool'] in ('create_todo','create_todos') or payload.arguments is not None:
         if pending['tool'] not in ('create_todo','create_todos'):
             raise HTTPException(422,'本次操作不接受待办参数修改')
         try:
-            pending['arguments']=agent.TOOLS.validate(pending['tool'],payload.arguments)
-        except ValueError:
-            raise HTTPException(422,'待办格式无效，请检查标题、日期、重复设置和事项数量') from None
+            pending['arguments']=agent.TOOLS.validate(pending['tool'],
+                payload.arguments if payload.arguments is not None else pending['arguments'])
+        except ValueError as exc:
+            issue=agent.validation_feedback(exc,pending['tool'])
+            message='；'.join(f"{e['field']}：{e['hint']}" for e in issue['errors'])
+            raise HTTPException(422, '待办尚未创建。'+message) from None
     if payload.draft is not None:
         if pending['tool']=='commit_resume':
             if task.get('draft', {}).get('kind') == 'resume_selection':
@@ -144,6 +173,8 @@ async def approve(identity:str,payload:ApprovalInput):
                 raise HTTPException(422,'PPT大纲格式无效') from None
         else:
             raise HTTPException(422,'本次操作不接受草稿修改')
+    task['pending']=pending
+    task.pop('todo_repair',None)
     jobs.event(task,'approval','用户批准本次操作：'+pending['tool'])
     if pending['tool']=='commit_resume' and task.get('draft',{}).get('kind')=='resume_selection':
         raise HTTPException(422,'请勾选并确认岗位素材后生成')
@@ -172,6 +203,7 @@ async def continue_task(identity:str,payload:ContinueInput):
     # A failed approved operation is never silently replayed after restart.
     task['pending']=None
     agent.agent_safety.reset(task)
+    task.pop('ai_budget', None)  # Only this explicit human action renews model quota.
     launch(store,task)
     return task
 

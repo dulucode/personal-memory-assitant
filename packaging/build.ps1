@@ -1,7 +1,8 @@
 ﻿param(
     [string]$Python = "packaging\.venv\Scripts\python.exe",
     [string]$InnoCompiler = "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe",
-    [string]$LibreOffice = 'C:\Program Files\LibreOffice'
+    [string]$LibreOffice = 'C:\Program Files\LibreOffice',
+    [string]$Poppler = 'tools\poppler-24.08.0'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -16,6 +17,8 @@ if (-not (Test-Path -LiteralPath $InnoCompiler)) { throw "找不到 Inno Setup �
 
 & $Python -m pip install -q -r backend\requirements.txt -r packaging\requirements-build.txt
 if ($LASTEXITCODE -ne 0) { throw '依赖安装失败' }
+& $Python scripts\quality_gate.py
+if ($LASTEXITCODE -ne 0) { throw '发布门禁失败：查看 build\quality\gate.json 与各检查日志' }
 $appVersion = & $Python -c "from backend.version import VERSION; print(VERSION)"
 if ($LASTEXITCODE -ne 0 -or -not ($appVersion -match '^\d+\.\d+\.\d+$')) { throw '无法读取应用版本' }
 & $Python packaging\make_assets.py
@@ -39,7 +42,7 @@ if (Test-Path -LiteralPath $runtimeFrontend) {
     Remove-Item -LiteralPath $resolved -Recurse -Force
 }
 New-Item -ItemType Directory -Path $runtimeFrontend -Force | Out-Null
-Copy-Item frontend\index.html,frontend\app.js,frontend\styles.css,frontend\career.css,frontend\responsive.css -Destination $runtimeFrontend
+Copy-Item frontend\index.html,frontend\app.js,frontend\styles.css,frontend\career.css,frontend\responsive.css,frontend\memory.css,frontend\ppt-reference.css,frontend\skill-reference.css -Destination $runtimeFrontend
 Copy-Item frontend\components,frontend\assets -Destination $runtimeFrontend -Recurse
 Copy-Item resume-app\dist -Destination (Join-Path $runtimeFrontend 'resume') -Recurse
 
@@ -59,7 +62,7 @@ foreach ($folder in @('program','share','presets','readmes')) {
     if (-not (Test-Path -LiteralPath $source)) { throw "缺少PPT渲染资源：$source" }
     Copy-Item -LiteralPath $source -Destination (Join-Path $runtimeTools 'LibreOffice') -Recurse
 }
-Copy-Item -LiteralPath tools\poppler-24.08.0 -Destination $runtimeTools -Recurse
+Copy-Item -LiteralPath $Poppler -Destination (Join-Path $runtimeTools 'poppler-24.08.0') -Recurse
 & npm.cmd ci --prefix backend\pptgen\assets --omit=dev
 if ($LASTEXITCODE -ne 0) { throw 'PPT渲染依赖安装失败' }
 
@@ -72,6 +75,18 @@ $tlsJson | Set-Content -LiteralPath (Join-Path $root 'build\python-tls.json') -E
 & $Python packaging\write_version.py
 if ($LASTEXITCODE -ne 0) { throw '程序版本资源生成失败' }
 
+# Signed Microsoft bootstrapper installs the per-user WebView2 runtime if absent.
+$webViewInstaller = Join-Path $root 'build\MicrosoftEdgeWebview2Setup.exe'
+if (-not (Test-Path -LiteralPath $webViewInstaller)) {
+    Invoke-WebRequest -Uri 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile $webViewInstaller -TimeoutSec 60
+}
+$webViewSignature = Get-AuthenticodeSignature -LiteralPath $webViewInstaller
+if ($webViewSignature.Status -ne 'Valid' -or $webViewSignature.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation') {
+    throw 'WebView2安装器签名验证失败'
+}
+
+& $Python scripts\quality_gate.py --verify-existing
+if ($LASTEXITCODE -ne 0) { throw '源码在检查后发生变化，停止打包并要求重新检查' }
 & $Python -m PyInstaller --noconfirm --clean --onedir --windowed `
     --name PersonalMemory `
     --icon packaging\assets\app.ico `
@@ -87,6 +102,7 @@ if ($LASTEXITCODE -ne 0) { throw '程序版本资源生成失败' }
     --collect-submodules openpyxl `
     --collect-submodules pyzipper `
     --collect-submodules Cryptodome `
+    --collect-all webview `
     packaging\launcher.py
 if ($LASTEXITCODE -ne 0) { throw '程序打包失败' }
 & $Python packaging\audit_bundle.py
@@ -105,6 +121,9 @@ try {
     $env:LOCALAPPDATA = $smokeHome
     $process = Start-Process -FilePath (Join-Path $root 'dist\PersonalMemory\PersonalMemory.exe') `
         -ArgumentList @('--smoke-result', $smoke) -Wait -PassThru -WindowStyle Hidden
+    $desktopSmoke = Join-Path $smokeHome 'desktop-result.json'
+    $desktopProcess = Start-Process -FilePath (Join-Path $root 'dist\PersonalMemory\PersonalMemory.exe') `
+        -ArgumentList @('--desktop-smoke-result', $desktopSmoke) -Wait -PassThru -WindowStyle Hidden
 } finally {
     $env:PM_APP_HOME = $previousAppHome
     $env:PM_DATA_DIR = $previousDataDir
@@ -114,7 +133,11 @@ try {
 if ($process.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $smoke)) { throw '安装版启动检查失败' }
 $result = Get-Content -LiteralPath $smoke -Raw | ConvertFrom-Json
 if (-not $result.ok) { throw "安装版健康检查失败：$($result.error)" }
+if ($desktopProcess.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $desktopSmoke)) { throw '原生窗口检查失败' }
+$desktopResult = Get-Content -LiteralPath $desktopSmoke -Raw | ConvertFrom-Json
+if (-not $desktopResult.ok) { throw "原生窗口检查失败：$($desktopResult.error)" }
 Copy-Item -LiteralPath $smoke -Destination (Join-Path $root "build\packaged-smoke-$appVersion.json") -Force
+Copy-Item -LiteralPath $desktopSmoke -Destination (Join-Path $root "build\desktop-smoke-$appVersion.json") -Force
 
 & $InnoCompiler "/DAppVersion=$appVersion" packaging\personal-memory.iss
 if ($LASTEXITCODE -ne 0) { throw '安装包编译失败' }

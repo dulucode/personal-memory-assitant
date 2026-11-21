@@ -32,6 +32,8 @@ from .api.conversation_agent import router as conversation_agent_router
 from .api.skills import router as skills_router
 from .api.career import router as career_router
 from .version import VERSION
+from . import server_mode
+from .api.desktop import router as desktop_router
 
 
 BASE_DIR = Path(__file__).parent.parent
@@ -53,11 +55,20 @@ app = FastAPI(
 @app.middleware("http")
 async def same_origin_writes(request: Request, call_next):
     """阻止其他网页向本机无鉴权服务发起写操作。"""
+    if server_mode.enabled():
+        if request.headers.get('host', '').lower() not in server_mode.hosts():
+            return JSONResponse({'detail': '访问地址未被服务器允许'}, status_code=400)
+        if request.url.scheme != 'https':
+            return JSONResponse({'detail': '局域网服务必须使用 HTTPS'}, status_code=400)
+        p = request.url.path
+        if (p.startswith(('/api/legacy', '/api/backup/legacy', '/api/desktop', '/api/promo/')) or
+                p == '/api/conversation-agent/tool-directories'):
+            return JSONResponse({'detail': '局域网模式不开放本机管理操作'}, status_code=403)
     if request.method not in {"GET", "HEAD", "OPTIONS"}:
         origin = request.headers.get("origin")
         if origin:
-            allowed = {f"http://127.0.0.1:{request.url.port or 80}",
-                       f"http://localhost:{request.url.port or 80}"}
+            allowed = server_mode.origins() if server_mode.enabled() else {
+                f"http://127.0.0.1:{request.url.port or 80}", f"http://localhost:{request.url.port or 80}"}
             if origin.rstrip("/") not in allowed:
                 return JSONResponse({"detail": "跨站写入已阻止"}, status_code=403)
     return await call_next(request)
@@ -80,11 +91,22 @@ async def no_cache_static(request, call_next):
     return response
 
 from .api.auth import router as auth_router
+from .api.teams import router as teams_router
+from .api.team_reliability import router as team_reliability_router
+from .team_operations import TeamOperationsMiddleware
 from .api.legacy import router as legacy_router
 from .accounts import AccountMiddleware
 app.state.allow_legacy_test_access = False
+app.add_middleware(TeamOperationsMiddleware)
 app.add_middleware(AccountMiddleware, owner=app)
+from .diagnostics import DiagnosticMiddleware
+from .api.diagnostics import router as diagnostics_router
+app.add_middleware(DiagnosticMiddleware)
+app.include_router(diagnostics_router,prefix='/api')
 app.include_router(auth_router, prefix="/api")
+app.include_router(teams_router, prefix='/api')
+app.include_router(team_reliability_router, prefix='/api')
+app.include_router(desktop_router, prefix="/api")
 app.include_router(legacy_router, prefix="/api")
 
 # 路由
@@ -112,7 +134,7 @@ async def health():
     return {"status": "ok", "version": app.version}
 
 
-if os.environ.get("PM_ENABLE_PROMO_UPLOAD") == "1":
+if os.environ.get("PM_ENABLE_PROMO_UPLOAD") == "1" and not server_mode.enabled():
     # 仅本地制作宣传片时启用；安装版和普通源码启动均不暴露写盘端点。
     @app.post("/api/promo/upload")
     async def promo_upload(request: Request):

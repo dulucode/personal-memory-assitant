@@ -75,9 +75,9 @@
   --grad-panel:   linear-gradient(180deg, rgba(255,255,255,0.84) 0%, rgba(255,253,247,0.78) 100%);
 
   /* ---- 字体 ---- */
-  --font-display: "Unbounded", "Manrope", "PingFang SC", "Microsoft YaHei", sans-serif;
-  --font-body: "Manrope", -apple-system, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, Consolas, monospace;
+  --font-display: var(--font-body);
+  --font-body: "Microsoft YaHei", "Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC", "Segoe UI", sans-serif;
+  --font-mono: Consolas, "Cascadia Mono", "JetBrains Mono", "Microsoft YaHei", monospace;
 
   /* ---- 节奏（圆角体系：标签8/小按钮10/导航12/输入15/内部卡14/主卡21/胶囊999） ---- */
   --r-xs: 8px; --r-sm: 10px; --r-md: 14px; --r-lg: 21px; --r-xl: 24px;
@@ -104,7 +104,7 @@ body {
   text-rendering: optimizeLegibility;
 }
 a { color: inherit; }
-button { font-family: inherit; }
+button, input, select, textarea { font-family: inherit; }
 ::selection { background: var(--gold-200); color: var(--gold-700); }
 
 /* ---------- 环境背景 ---------- */
@@ -955,14 +955,14 @@ body[data-mode="chat"] .demo-only { display: none !important; }
   display: block; margin: 7px 0;
   font-size: 10px; font-weight: 700; letter-spacing: .08em; color: var(--ink-3);
 }
-.settings-form input {
+.settings-form input, .settings-form select[name="ai_currency"] {
   display: block; width: 100%; margin-top: 3px;
   padding: 8px 11px; border-radius: var(--r-sm);
   border: 1px solid var(--line); background: rgba(255,255,255,.92);
   font: 600 12px var(--font-body); color: var(--ink); outline: none;
   transition: all var(--t-fast) var(--ease);
 }
-.settings-form input:focus { border-color: var(--gold-400); box-shadow: 0 0 0 3px rgba(255,201,77,.16); }
+.settings-form input:focus, .settings-form select[name="ai_currency"]:focus { border-color: var(--gold-400); box-shadow: 0 0 0 3px rgba(255,201,77,.16); }
 .settings-form fieldset > button {
   margin-top: 6px; padding: 6px 13px; border-radius: var(--r-sm); cursor: pointer;
   border: 1px solid var(--line); background: rgba(255,255,255,.85);
@@ -2317,7 +2317,8 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   border-radius: var(--r-md); padding: 14px 18px 18px; box-shadow: var(--shadow-panel);
 }
 .stats-chart-card h4 { margin: 0 0 10px; font-size: 14px; font-weight: 800; color: var(--ink); }
-.stats-chart-card svg { width: 100%; height: auto; display: block; }
+/* Only the chart fills its card; heading SVGs keep the shared small icon size. */
+.stats-chart-card > #chart-growth { width: 100%; height: auto; display: block; }
 .stats-loading, .stats-empty { text-align: center; color: var(--ink-3); font-size: 13px; padding: 30px 0; }
 .cat-row { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
 .cat-name { flex: 0 0 76px; font-size: 12.5px; font-weight: 700; color: var(--ink-2); text-align: right; }
@@ -3179,10 +3180,19 @@ body:is([data-view="agent"],[data-view="interview"],[data-view="skills"]) { heig
 .chat-agent-toolbar { display:flex; gap:8px; padding:8px 16px; align-items:center; flex-wrap:wrap; font-size:12px; }
 .chat-agent-toolbar label { display:flex; gap:5px; align-items:center; }.chat-agent-toolbar select { max-width:190px; border:1px solid #eadcc8; border-radius:8px; padding:5px; background:#fffdf8; }
 .chat-agent-task { margin:10px; }.chat-agent-task pre { white-space:pre-wrap; overflow-wrap:anywhere; max-height:240px; overflow:auto; font-size:12px; }
+.agent-process-heading { flex-wrap:wrap; gap:8px; }
+.agent-process-heading > strong { min-width:0; overflow-wrap:anywhere; }
+#chat-agent-process[hidden] { display:none; }
+.agent-compact-progress { margin:8px 0 0; }
+.agent-result-actions:empty { display:none; }
+.agent-update-error { display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+.agent-update-error>span { flex:1; min-width:180px; overflow-wrap:anywhere; }
 .chat-agent-task textarea { box-sizing:border-box; width:100%; }.chat-agent-task .agent-reply { white-space:pre-wrap; }
 .chat-form { position:relative; }.chat-skill-picker { position:absolute; bottom:100%; left:16px; right:16px; z-index:25; max-height:250px; overflow:auto; padding:8px; background:#fffcf6; border:1px solid #e6ba77; border-radius:12px; box-shadow:0 8px 24px #936c2326; }
 .chat-skill-picker button { display:flex; flex-direction:column; align-items:start; width:100%; padding:10px; border:0; border-radius:8px; background:transparent; color:#59442e; cursor:pointer; }.chat-skill-picker button:hover,.chat-skill-picker button:focus { background:#fff0d4; }.chat-skill-picker span { font-size:12px; text-align:left; }.chat-skill-picker button:disabled { opacity:.5; cursor:default; }
 .chat-agent-toolbar~.chat-main { overflow:auto; }.chat-agent-toolbar~.chat-main .chat-log { flex-shrink:0; overflow:visible; }
+.chat-agent-toolbar~.chat-main:has(>.chat-agent-task:not([hidden]))>.chat-log { flex-grow:0; }
+.chat-agent-toolbar~.chat-main:has(>.chat-agent-task:not([hidden]))>.chat-log:has(>.chat-empty:only-child) { display:none; }
 #view-skills input[type="checkbox"] { width:auto; }
 #view-skills label:has(>input[type="checkbox"]) { flex-direction:row; align-items:center; }
 .resume-role-dialog { width:min(820px, calc(100vw - 32px)); max-height:85vh; overflow:auto; border:1px solid #e6d9c5; border-radius:20px; padding:24px; color:#4a3c2c; background:#fffcf6; box-sizing:border-box; }
@@ -3259,3 +3269,74 @@ body[data-view="career"] { height:100vh; height:100dvh; overflow:hidden; }
 [data-role-review] pre, [data-role-review] blockquote { white-space:pre-wrap; overflow-wrap:anywhere; max-height:280px; overflow:auto; }
 [data-role-review] label { display:block; line-height:1.8; }
 [data-role-review] input[type=checkbox] { margin-right:8px; }
+
+/* Daily agenda: one readable list, one explicit acknowledgement. */
+dialog.daily-reminder{padding:0;border:1px solid var(--tea-200);border-radius:20px;background:var(--bg-0);color:var(--ink);width:min(820px,calc(100vw - 40px));max-width:none;max-height:calc(100dvh - 56px);box-shadow:0 24px 80px #4d403433;overflow:hidden;font-family:inherit}
+.daily-reminder::backdrop{background:rgba(49,40,30,.42)}
+.daily-reminder[open]{display:flex;flex-direction:column}
+.daily-reminder-header{padding:24px 28px 16px;display:flex;gap:16px;align-items:start;justify-content:space-between;border-bottom:1px solid var(--line)}
+.daily-reminder-date{font-size:13px;color:var(--ink-2);margin:0 0 8px}
+.daily-reminder-header h2{font-size:23px;line-height:1.4;margin:0;font-weight:700;letter-spacing:0}
+.daily-reminder-count{padding:5px 10px;flex-shrink:0;border-radius:7px;background:var(--gold-200);font-size:12px;color:var(--ink)}
+.daily-reminder-instruction{padding:14px 28px;margin:0;font-size:13px;line-height:1.7;color:var(--ink-2);background:var(--bg-1)}
+.daily-reminder-scroll{padding:0 28px 14px;overflow-y:auto;min-height:0;overscroll-behavior:contain;scrollbar-gutter:stable;outline-offset:-3px}
+.daily-reminder-group{padding-top:20px}
+.daily-reminder-group h3{display:flex;align-items:center;gap:10px;font-size:16px;margin:0 0 8px;font-weight:700}
+.daily-reminder-group h3 span{font-size:12px;color:var(--ink-2);font-weight:400}
+.daily-reminder-group ul{list-style:none;padding:0;margin:0}
+.daily-reminder-item{border-bottom:1px solid var(--line);padding:12px 0;overflow-wrap:anywhere}
+.daily-reminder-item-top{display:flex;align-items:start;justify-content:space-between;gap:12px;font-size:15px}
+.daily-reminder-item-top strong{font-weight:600;line-height:1.6}
+.daily-reminder-priority{flex-shrink:0;font-size:11px;color:var(--ink-2);padding:2px 6px;border-radius:4px;background:var(--tea-100)}
+.daily-reminder-priority.is-high{background:#fde8da;color:#92471b}
+.daily-reminder-meta{margin:5px 0 0;font-size:12px;color:var(--ink-2)}
+.daily-reminder-notes{font-size:13px;line-height:1.8;margin:8px 0 0;white-space:pre-wrap;color:var(--ink)}
+.daily-reminder-empty,.daily-reminder-end{font-size:13px;color:var(--ink-2);line-height:1.8;margin:0;padding:8px 0}
+.daily-reminder-end{margin-top:20px;border-top:1px solid var(--line)}
+.daily-reminder-footer{padding:16px 28px;display:flex;align-items:center;justify-content:space-between;gap:14px;background:var(--bg-1);border-top:1px solid var(--line)}
+.daily-reminder-status{font-size:12px;color:var(--ink-2);margin:0;line-height:1.7}
+.daily-reminder-confirm{flex-shrink:0;min-width:112px}
+.daily-reminder-confirm:disabled{opacity:.48;cursor:not-allowed}
+@media(max-width:600px){dialog.daily-reminder{width:calc(100vw - 20px);max-height:calc(100dvh - 24px);border-radius:14px}.daily-reminder-header{padding:18px 18px 12px;flex-direction:column;gap:10px}.daily-reminder-header h2{font-size:20px}.daily-reminder-instruction{padding:10px 18px}.daily-reminder-scroll{padding:0 18px 10px}.daily-reminder-footer{padding:12px 18px;align-items:stretch;flex-direction:column}.daily-reminder-confirm{width:100%}}
+
+/* Chat shares the UI font; preserve its readable size and line spacing. */
+.msg.user .bubble, .msg.assistant .bubble, #chat-input, .agent-reply {
+  font-family: var(--font-body);
+  font-size: 16px;
+  line-height: 1.75;
+}
+.msg .bubble-wrap { max-width: 100%; }
+.msg .bubble, .agent-reply { min-width: 0; overflow-wrap: anywhere; }
+.bubble.md .md-h, .agent-reply .md-h { font-size: 1.08em; font-weight: 700; line-height: 1.5; }
+.chat-agent-task .agent-reply { white-space: normal; }
+.agent-reply .md-h { margin: .8em 0 .4em; }
+.agent-reply strong { font-weight: 700; }
+.agent-reply .md-a { color: var(--gold-600); font-weight: 700; text-decoration: underline; }
+.md-table-scroll {
+  max-width: 100%; min-width: 0; overflow-x: auto; margin: .8em 0;
+  border: 1px solid var(--line, #e8d9c5); border-radius: 10px;
+  overscroll-behavior-x: contain;
+}
+.md-table-scroll:focus-visible { outline: 2px solid var(--accent, #986b36); outline-offset: 2px; }
+.md-table { width: 100%; border-collapse: collapse; font: inherit; }
+.md-table th, .md-table td {
+  padding: 10px 14px; border-bottom: 1px solid var(--line, #e8d9c5);
+  white-space: nowrap; vertical-align: top;
+}
+.md-table th { font-weight: 700; background: rgba(173, 122, 59, .09); }
+.md-table tbody tr:last-child td { border-bottom: 0; }
+.md-table tbody tr:hover { background: rgba(173, 122, 59, .035); }
+.md-material-download { text-underline-offset: 3px; }
+.md-file-unavailable { display: block; font-size: .82em; color: var(--muted, #8d7765); }
+
+
+/* Shared local SVG controls. Text labels remain available to screen readers. */
+.ui-icon { display:inline-block; width:1.1em; height:1.1em; vertical-align:-.16em;
+  flex-shrink:0; fill:none; stroke:currentColor; stroke-width:1.8;
+  stroke-linecap:round; stroke-linejoin:round; pointer-events:none; }
+.title-glyph .ui-icon { width:21px; height:21px; }
+.avatar .ui-icon { width:20px; height:20px; }
+.suggest-chip .ui-icon { margin-right:5px; }
+code, kbd, samp, .agent-reply :is(.md-code,.md-pre), .agent-reply .md-pre code,
+.agent-point pre, .agent-answer pre, .agent-events pre, .agent-tool-dialog pre,
+.agent-change-preview pre, #chat-agent-draft, #skill-file-content { font-family:var(--font-mono); }

@@ -9,6 +9,7 @@ from unittest.mock import patch, AsyncMock
 
 import numpy as np
 from fastapi.testclient import TestClient
+from backend.persistence.core_store import CoreStore
 from backend.main import app
 from backend import accounts
 from backend.memory.schema import MemoryItem
@@ -94,8 +95,9 @@ class LegacyMigrationTests(unittest.TestCase):
         self.assertEqual(safety.status_code,200,safety.text)
         self.assertEqual(self.contents(self.source),original)
         with account_scope(self.identity):
-            self.assertEqual((DATA_DIR/'vectors.npy').read_bytes(),(self.source/'vectors.npy').read_bytes())
-            self.assertEqual(json.loads((DATA_DIR/'memories.semantic.long.jsonl').read_text(encoding='utf-8'))['vector_id'],0)
+            from backend.persistence.vector_store import vector_store
+            self.assertEqual(vector_store.export_cache()[0], (self.source/'vectors.npy').read_bytes())
+            self.assertEqual(CoreStore().read('semantic.long')[0]['vector_id'],0)
             self.assertTrue((DATA_DIR/'presentations/_uploads/0123456789ab/paper.pdf').exists())
             self.assertEqual(json.loads((DATA_DIR/'settings.json').read_text(encoding='utf-8'))['memory']['short_capacity'],30)
             before = len(list((DATA_DIR/'resumes').glob('*.json')))
@@ -115,7 +117,7 @@ class LegacyMigrationTests(unittest.TestCase):
         self.assertEqual(result.status_code,200,result.text)
         self.assertEqual(len(self.client.get('/api/todos').json()),2)
         with account_scope(self.identity):
-            incoming = [json.loads(line) for line in (DATA_DIR/'memories.semantic.long.jsonl').read_text(encoding='utf-8').splitlines()]
+            incoming = CoreStore().read('semantic.long')
             self.assertIsNone(next(value for value in incoming if value['id']==item.id)['vector_id'])
             self.assertFalse((DATA_DIR/'presentations').exists())
             self.assertNotIn('synthetic-key',(DATA_DIR/'settings.json').read_text(encoding='utf-8'))

@@ -1,5 +1,5 @@
 /* Approved image concepts: docs/design/career-layout/. Document typography stays separate. */
-body[data-view="career"] { height:100dvh; min-height:0; overflow:hidden; font-family:"Microsoft YaHei","PingFang SC",Arial,sans-serif; }
+body[data-view="career"] { height:100dvh; min-height:0; overflow:hidden; font-family:var(--font-body); }
 body[data-view="career"] .app-shell { padding:24px 24px 24px; gap:20px; height:100%; }
 body[data-view="career"] .sidebar { flex:0 0 clamp(224px,16.3vw,274px); padding:16px 14px 20px; border-radius:28px; box-shadow:0 8px 30px #c08b3420,inset 0 0 0 1px #f3e8d6; }
 body[data-view="career"] .sidebar .brand { height:86px; padding:10px; border:1px solid #f0e3ce; border-radius:24px; background:#ffffffd9; margin-bottom:14px; gap:14px; }
@@ -21,7 +21,7 @@ body[data-view="career"] .status-float { min-height:51px; height:51px; gap:12px;
 body[data-view="career"] .status-float .status-pill { padding:9px 12px; font-size:12px; letter-spacing:.4px; }
 body[data-view="career"] .analog-clock { width:56px; height:56px; margin-top:-4px; flex:none; }
 body[data-view="career"] .clock { min-width:132px; padding:4px 12px; border-radius:20px; }
-body[data-view="career"] .clock-time { font:800 25px/1.2 Arial,sans-serif; }
+body[data-view="career"] .clock-time { font:800 25px/1.2 var(--font-body); }
 body[data-view="career"] .clock-date { font-size:10px; }
 body[data-view="career"] .account-tools { font-size:12px; gap:10px; padding:10px 14px; border-radius:16px; white-space:nowrap; }
 body[data-view="career"] .app-main { flex:1; min-height:0; padding:0; }

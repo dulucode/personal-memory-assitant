@@ -6,14 +6,13 @@ import ctypes
 import json
 import logging
 import os
-import shutil
 import socket
 import subprocess
 import sys
 import threading
 import time
 import urllib.request
-import webbrowser
+import getpass
 from pathlib import Path
 
 if not getattr(sys, "frozen", False):
@@ -24,7 +23,8 @@ APP_HOME = Path(os.environ.get("PM_APP_HOME") or
                 (Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local") / "PersonalMemory"))
 DATA_HOME = Path(os.environ.get("PM_DATA_DIR") or APP_HOME / "data")
 PORT_FILE = APP_HOME / "port.json"
-MUTEX_NAME = "Local\\PersonalMemorySingleton"
+MUTEX_NAME = "Global\\PersonalMemorySingleton-" + getpass.getuser().casefold()
+INSTALL_MUTEX = "Global\\PersonalMemoryInstaller-" + getpass.getuser().casefold()
 
 
 def _notify_error(message: str) -> None:
@@ -63,27 +63,15 @@ def run_skill_python(script: Path, logfile: Path, arguments: list[str]) -> int:
             sys.stdout, sys.stderr = previous_stdout, previous_stderr
 
 
-def _edge_path() -> str | None:
-    candidates = [shutil.which("msedge")]
-    for key in ("PROGRAMFILES(X86)", "PROGRAMFILES", "LOCALAPPDATA"):
-        root = os.environ.get(key)
-        if root:
-            candidates.append(str(Path(root) / "Microsoft" / "Edge" / "Application" / "msedge.exe"))
-    return next((p for p in candidates if p and Path(p).is_file()), None)
-
-
-def open_window(port: int) -> None:
-    url = f"http://127.0.0.1:{port}/"
-    edge = _edge_path()
-    if edge:
-        subprocess.Popen([edge, f"--app={url}", "--new-window"], close_fds=True)
-    else:
-        webbrowser.open(url)
-
-
 def _available_port() -> int:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-        sock.bind(("127.0.0.1", 0))
+        try:
+            preferred = int((APP_HOME / 'http-port.txt').read_text())
+            if not 1024 <= preferred <= 65535:
+                raise ValueError('invalid port')
+            sock.bind(('127.0.0.1', preferred))
+        except (OSError, ValueError):
+            sock.bind(("127.0.0.1", 0))
         return int(sock.getsockname()[1])
 
 
@@ -104,6 +92,21 @@ def _existing_port() -> int | None:
         return None
 
 
+def _mutex_present(name):
+    if sys.platform != 'win32':
+        return False
+    kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+    kernel.OpenMutexW.argtypes = (ctypes.c_ulong, ctypes.c_bool, ctypes.c_wchar_p)
+    kernel.OpenMutexW.restype = ctypes.c_void_p
+    kernel.CloseHandle.argtypes = (ctypes.c_void_p,)
+    handle = kernel.OpenMutexW(0x100000, False, name)
+    if handle:
+        kernel.CloseHandle(handle)
+        return True
+    # Access denied also means another process owns a matching mutex.
+    return ctypes.get_last_error() == 5
+
+
 def _mutex():
     if sys.platform != "win32":
         return None, False
@@ -118,7 +121,7 @@ def _mutex():
     return handle, ctypes.get_last_error() == 183
 
 
-def _tray_icon(port: int, stop: threading.Event):
+def _tray_icon(host):
     import pystray
     from PIL import Image
 
@@ -126,13 +129,12 @@ def _tray_icon(port: int, stop: threading.Event):
     icon = Image.open(asset)
 
     def quit_app(tray, _item):
-        stop.set()
-        tray.stop()
+        threading.Thread(target=host.quit_from_tray, daemon=True).start()
 
     return pystray.Icon(
         "personal-memory", icon, "个人记忆助手",
         menu=pystray.Menu(
-            pystray.MenuItem("打开个人记忆助手", lambda _tray, _item: open_window(port), default=True),
+            pystray.MenuItem("打开个人记忆助手", lambda _tray, _item: threading.Thread(target=host.activate, daemon=True).start(), default=True),
             pystray.MenuItem("退出", quit_app),
         ),
     )
@@ -143,12 +145,12 @@ def _auto_backup() -> None:
     def _run():
         try:
             from backend.api.backup import auto_backup as _ab
-            from backend.accounts import remembered
+            from backend.accounts import remembered, busy
             from backend.runtime_paths import account_scope
             record, _ = remembered()
             if not record:
                 return
-            with account_scope(record['id']):
+            with account_scope(record['id']), busy('启动自动备份', record['id']):
                 r = _ab()
             if r:
                 print(f"[auto-backup] {r['file']} ({r['size']} bytes)")
@@ -304,7 +306,7 @@ def _smoke_backup(port: int) -> None:
 
 
 
-def run(smoke_result: Path | None = None) -> int:
+def run(smoke_result: Path | None = None, autostart: bool = False) -> int:
     APP_HOME.mkdir(parents=True, exist_ok=True)
     DATA_HOME.mkdir(parents=True, exist_ok=True)
     os.environ["PM_DATA_DIR"] = str(DATA_HOME)
@@ -318,19 +320,37 @@ def run(smoke_result: Path | None = None) -> int:
 
     handle = None
     if smoke_result is None:
+        if _mutex_present(INSTALL_MUTEX):
+            if not autostart:
+                _notify_error('正在安装新版本，请等待安装完成后启动。')
+            return 1
+        if _mutex_present('Local\\PersonalMemorySingleton'):
+            _notify_error('旧版本仍在运行，请先通过旧版托盘菜单退出，再启动新版。')
+            return 1
         handle, exists = _mutex()
         if exists:
             if handle:
                 ctypes.WinDLL("kernel32", use_last_error=True).CloseHandle(ctypes.c_void_p(handle))
-            port = _existing_port()
-            if port is not None:
-                _auto_backup()
-                open_window(port)
+            # The first instance publishes IPC only after the service is ready.
+            # Wait through cold startup and never create a second window.
+            from backend.desktop_host import send_command
+            if autostart:
                 return 0
-            _notify_error("程序似乎正在启动，请稍后重试。")
+            for _ in range(250):
+                try:
+                    record = json.loads(PORT_FILE.read_text(encoding='utf-8'))
+                    result = send_command(record, 'activate', timeout=30)
+                    if result.get('ok'):
+                        return 0
+                    break
+                except (OSError, ValueError, KeyError):
+                    time.sleep(.1)
+            _notify_error("程序正在启动或退出，请稍后重试。")
             return 1
 
     server = None
+    host = None
+    thread = None
     try:
         import uvicorn
         from backend.main import app
@@ -374,12 +394,17 @@ def run(smoke_result: Path | None = None) -> int:
                                                "skill_python_node_verified": True}), encoding="utf-8")
             return 0
 
-        PORT_FILE.write_text(json.dumps({"port": port}), encoding="utf-8")
+        from backend.desktop_host import DesktopHost
+        host = DesktopHost(port, APP_HOME, _notify_error)
+        host.create_window(hidden=autostart)
+        record = {'port': port, 'pid': os.getpid(), 'version': VERSION, **host.start_control()}
+        temporary = PORT_FILE.with_suffix('.tmp')
+        temporary.write_text(json.dumps(record), encoding='utf-8')
+        temporary.replace(PORT_FILE)
+        (APP_HOME / 'http-port.txt').write_text(str(port), encoding='ascii')
         _auto_backup()
-        open_window(port)
-        stop = threading.Event()
-        tray = _tray_icon(port, stop)
-        tray.run()
+        tray = _tray_icon(host)
+        host.run(tray)
         return 0
     except Exception as exc:
         logging.exception("启动失败")
@@ -390,8 +415,12 @@ def run(smoke_result: Path | None = None) -> int:
             _notify_error(f"启动失败：{exc}")
         return 1
     finally:
+        if host is not None:
+            host.close()
         if server is not None:
             server.should_exit = True
+            if thread is not None:
+                thread.join(timeout=15)
         if smoke_result is None:
             PORT_FILE.unlink(missing_ok=True)
         if handle:
@@ -403,6 +432,8 @@ def run(smoke_result: Path | None = None) -> int:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--smoke-result", type=Path, help="无界面启动并写入健康检查结果")
+    parser.add_argument('--autostart', action='store_true', help='登录 Windows 后检查每日待办，确认过则启动到托盘')
+    parser.add_argument('--desktop-smoke-result', type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--run-skill-python", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--script-log", type=Path, help=argparse.SUPPRESS)
     args, remaining = parser.parse_known_args()
@@ -410,6 +441,11 @@ if __name__ == "__main__":
         if not args.script_log:
             parser.error('Python Skill worker requires --script-log')
         raise SystemExit(run_skill_python(args.run_skill_python, args.script_log, remaining[1:] if remaining[:1] == ['--'] else remaining))
+    if args.desktop_smoke_result:
+        if not os.environ.get('PM_APP_HOME') or not os.environ.get('PM_DATA_DIR'):
+            parser.error('Desktop QA requires an isolated PM_APP_HOME and PM_DATA_DIR')
+        from backend.desktop_smoke import run as desktop_smoke
+        raise SystemExit(desktop_smoke(APP_HOME, args.desktop_smoke_result))
     if remaining or args.script_log:
         parser.error('Unsupported application arguments')
-    raise SystemExit(run(args.smoke_result))
+    raise SystemExit(run(args.smoke_result, args.autostart))

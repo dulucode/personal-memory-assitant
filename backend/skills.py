@@ -29,6 +29,10 @@ def _rename(source, destination):
 
 
 def root():
+    from . import server_mode
+    if server_mode.enabled():
+        from .runtime_paths import DATA_DIR
+        return DATA_DIR.resolve() / 'skills'
     override = os.environ.get('PM_SKILLS_DIR')
     if override:
         return Path(override).absolute()

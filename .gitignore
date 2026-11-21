@@ -70,3 +70,23 @@ resume-app/.env*
 tools/
 .PsnMory/
 backend/pptgen/assets/node_modules/
+
+# Local handoff notes and generated evaluation evidence (may contain host details).
+/HANDOFF.md
+/docs/evaluation/*
+!/docs/evaluation/README.md
+*.sqlite
+*.sqlite3
+*.sqlite3-*
+*.db
+*.db-*
+*.pfx
+*.p12
+*.crt
+*.cer
+*.jks
+*.keystore
+*.bak
+*.dump
+*.har
+/frontend/promo/*.wav

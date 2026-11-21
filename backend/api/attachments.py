@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import logging
+import json
 import mimetypes
 import os
 import re
@@ -15,6 +16,7 @@ from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, UploadFile
 from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field
 
 from ..events.bus import bus
 from ..memory.schema import Attachment, MAX_ATTACHMENTS
@@ -56,7 +58,8 @@ def save_upload(filename: str, content_type: str, data: bytes) -> dict:
     if not data:
         raise HTTPException(400, "空文件")
     file_id, target, display_name = _upload_target(filename)
-    target.write_bytes(data)
+    from ..persistence.core_store import atomic_bytes
+    atomic_bytes(target, data)
     return _upload_metadata(file_id, target, display_name, content_type, len(data))
 
 
@@ -73,6 +76,12 @@ def _upload_target(filename: str) -> tuple[str, Path, str]:
 
 def _upload_metadata(file_id: str, target: Path, display_name: str,
                      content_type: str | None, size: int) -> dict:
+    # Keep the original display name separately from the sanitized disk filename.
+    names = ATTACH_DIR / '.names'
+    names.mkdir(parents=True, exist_ok=True)
+    temp = names / (file_id + '.tmp')
+    temp.write_text(json.dumps({'filename': display_name}, ensure_ascii=False), encoding='utf-8')
+    temp.replace(names / (file_id + '.json'))
     rel_path = target.relative_to(DATA_DIR).as_posix()
     mime = content_type or mimetypes.guess_type(display_name)[0] or "application/octet-stream"
     return {
@@ -88,7 +97,7 @@ async def save_upload_stream(file: UploadFile) -> dict:
     """分块写入原件，不设应用层文件大小上限，也不把整份文件读入内存。"""
     try:
         file_id, target, display_name = _upload_target(file.filename or "file")
-        partial = target.with_name(target.name + ".part")
+        partial = target.with_name(".pm-upload-" + uuid.uuid4().hex + ".part")
         size = 0
         try:
             with partial.open("wb") as handle:
@@ -146,6 +155,31 @@ async def upload_attachment(file: UploadFile):
     return meta
 
 
+def download_name(file_id: str, path: Path) -> str:
+    try:
+        name = json.loads((ATTACH_DIR / '.names' / (file_id + '.json')).read_text(encoding='utf-8'))['filename']
+        if isinstance(name, str) and name.strip():
+            return Path(name.replace('\\', '/')).name
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    return path.name.split('_', 1)[1]
+
+
+class AttachmentResolution(BaseModel):
+    file_ids: list[str] = Field(max_length=100)
+
+
+@router.post('/attachments/resolve')
+def resolve_attachments(req: AttachmentResolution):
+    """Resolve only files visible in the authenticated account's attachment store."""
+    files = {}
+    for file_id in set(req.file_ids):
+        path = find_file(file_id)
+        if path is not None:
+            files[file_id] = {'filename': download_name(file_id, path)}
+    return {'files':files}
+
+
 @router.get("/attachments/{file_id}")
 async def download_attachment(file_id: str, inline: bool = False):
     """按 file_id 取回附件（网页内预览 / 下载）。"""
@@ -154,7 +188,7 @@ async def download_attachment(file_id: str, inline: bool = False):
         raise HTTPException(404, "attachment not found")
     mime = mimetypes.guess_type(p.name)[0] or "application/octet-stream"
     previewable = mime in {"application/pdf", "text/plain"} or (mime.startswith("image/") and mime != "image/svg+xml")
-    response = FileResponse(str(p), media_type=mime, filename=p.name.split("_", 1)[1])
+    response = FileResponse(str(p), media_type=mime, filename=download_name(file_id,p))
     if inline and previewable:
         disposition = response.headers.get("content-disposition", "")
         if disposition.startswith("attachment;"):
@@ -176,4 +210,5 @@ async def delete_attachment(file_id: str):
     if any(a.file_id == file_id for item in await semantic_memory.list_all() for a in item.attachments):
         raise HTTPException(409, "附件仍被记忆块引用，请先从记忆块移除")
     p.unlink()
+    (ATTACH_DIR / '.names' / (file_id + '.json')).unlink(missing_ok=True)
     return {"deleted": True}

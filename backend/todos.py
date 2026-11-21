@@ -32,19 +32,27 @@ def clean_due(value: str | None) -> str | None:
     if value is None or not str(value).strip():
         return None
     raw = str(value).strip()
-    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2})?", raw):
-        raise ValueError("截止时间须为 YYYY-MM-DD 或 YYYY-MM-DDTHH:MM")
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,6})?)?(?:Z|[+-]\d{2}:\d{2})?)?", raw):
+        raise ValueError("截止时间须为有效ISO日期或时间，如 YYYY-MM-DDTHH:MM，可带秒和时区")
     try:
-        datetime.fromisoformat(raw)
-    except ValueError as exc:
+        offset=re.search(r'[+-]\d{2}:(\d{2})$',raw)
+        if offset and int(offset[1])>=60:
+            raise ValueError('时区分钟无效')
+        parsed = datetime.fromisoformat(raw.replace('Z','+00:00'))
+        if parsed.tzinfo is not None:
+            parsed = parsed.astimezone(LOCAL_TZ)
+    except (ValueError, OverflowError) as exc:
         raise ValueError("截止时间无效") from exc
-    return raw
+    if 'T' not in raw:
+        return raw
+    # The UI and reminder store use minute precision in China standard time.
+    return parsed.replace(tzinfo=None).isoformat(timespec='minutes')
 
 
 class TodoInput(BaseModel):
     title: str = Field(min_length=1, max_length=180)
     notes: str = Field(default="", max_length=2000)
-    due_at: str | None = None
+    due_at: str | None = Field(default=None,description='明确截止日期或活动时间；ISO日期/时间，可含秒和时区，程序统一转为北京时间分钟精度；未说明则null')
     priority: Priority = "normal"
     repeat: Repeat = "none"
     attachments: list[Attachment] = Field(default_factory=list, max_length=MAX_ATTACHMENTS)
@@ -153,25 +161,21 @@ class TodoStore:
             self.path = DATA_DIR / "todos.json"
         self.lock = threading.RLock()
 
+    @property
+    def database(self):
+        from .persistence.core_store import CoreStore
+        if self.path == DATA_DIR / "todos.json":
+            return CoreStore(self.path.parent)
+        return CoreStore(self.path.parent, todo_path=self.path)
+
     def _read(self) -> list[TodoItem]:
-        if not self.path.exists():
-            return []
-        raw = json.loads(self.path.read_text(encoding="utf-8"))
-        if not isinstance(raw, list):
-            raise ValueError("待办数据格式错误")
-        return [TodoItem.model_validate(row) for row in raw]
+        return [TodoItem.model_validate(row) for row in self.database.read('todos')]
 
     def _write(self, items: list[TodoItem]) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.path.with_suffix(".json.tmp")
-        with open(tmp, "w", encoding="utf-8") as handle:
-            json.dump([it.model_dump() for it in items], handle, ensure_ascii=False, indent=2)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.replace(tmp, self.path)
+        self.database.replace('todos', [item.model_dump(mode='json') for item in items])
 
     def list(self, status: str = "pending", q: str = "") -> list[TodoItem]:
-        with self.lock:
+        with self.lock, self.database.transaction():
             items = self._read()
         if status != "all":
             items = [it for it in items if it.status == status]
@@ -189,11 +193,11 @@ class TodoStore:
         return items
 
     def get(self, item_id: str) -> TodoItem | None:
-        with self.lock:
+        with self.lock, self.database.transaction():
             return next((it for it in self._read() if it.id == item_id), None)
 
     def create(self, data: TodoInput, *, source: str = "manual", source_id: str | None = None) -> TodoItem:
-        with self.lock:
+        with self.lock, self.database.transaction():
             items = self._read()
             if source_id:
                 existing = next((it for it in items if it.source_id == source_id), None)
@@ -206,15 +210,20 @@ class TodoStore:
             self._write(items)
             return item
 
-    def create_many(self, data: list[TodoInput], *, source: str = 'manual', source_id: str) -> list[TodoItem]:
+    def create_many(self, data: list[TodoInput], *, source: str = 'manual', source_id: str,
+                    item_source_ids: list[str] | None = None) -> list[TodoItem]:
         """Validate the whole batch, commit once, and reuse ids on approval retries."""
         batch = TodoBatch(items=data)
-        with self.lock:
+        if item_source_ids is not None and (len(item_source_ids) != len(batch.items)
+                or any(not isinstance(key,str) or not key for key in item_source_ids)
+                or len(set(item_source_ids)) != len(item_source_ids)):
+            raise ValueError('待办幂等标识须逐项对应且不能重复')
+        with self.lock, self.database.transaction():
             items = self._read()
             results = []
             changed = False
             for index, value in enumerate(batch.items):
-                key = f'{source_id}:{index}'
+                key = item_source_ids[index] if item_source_ids is not None else f'{source_id}:{index}'
                 item = next((it for it in items if it.source_id == key), None)
                 if item is None:
                     item = TodoItem(**value.model_dump(), source=source, source_id=key)
@@ -228,7 +237,7 @@ class TodoStore:
             return results
 
     def update(self, item_id: str, patch: TodoPatch) -> TodoItem | None:
-        with self.lock:
+        with self.lock, self.database.transaction():
             items = self._read()
             for index, item in enumerate(items):
                 if item.id != item_id:
@@ -250,7 +259,7 @@ class TodoStore:
 
     def link_memory(self, item_id: str, memory_id: str) -> TodoItem | None:
         """记录与聊天创建的档案条目的关联，不开放给普通 PATCH。"""
-        with self.lock:
+        with self.lock, self.database.transaction():
             items = self._read()
             for item in items:
                 if item.id == item_id:
@@ -261,7 +270,7 @@ class TodoStore:
         return None
 
     def complete(self, item_id: str) -> tuple[TodoItem, TodoItem | None] | None:
-        with self.lock:
+        with self.lock, self.database.transaction():
             items = self._read()
             item = next((it for it in items if it.id == item_id), None)
             if not item:
@@ -287,7 +296,7 @@ class TodoStore:
             return item, following
 
     def delete(self, item_id: str) -> bool:
-        with self.lock:
+        with self.lock, self.database.transaction():
             items = self._read()
             kept = [it for it in items if it.id != item_id]
             if len(kept) == len(items):

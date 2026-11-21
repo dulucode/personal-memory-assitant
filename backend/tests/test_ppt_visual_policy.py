@@ -141,7 +141,7 @@ class VisualPolicyTests(unittest.TestCase):
             async def image(pdir,index,prompt,title):
                 assets=pdir/'assets';assets.mkdir(exist_ok=True)
                 (assets/'concept.png').write_bytes(b'fixture');return 'concept.png'
-            with patch.object(pipeline,'_digest_source',new=AsyncMock(return_value={})),patch.object(pipeline,'_fill_content',new=AsyncMock(return_value=[])),patch('backend.pptgen.illustrations.generate_illustration',new=image),patch.object(pipeline,'_run_node_renderer') as render,patch.object(pipeline,'detect_tools',return_value={}),patch.object(pipeline,'_render_previews',return_value=None),patch.object(pipeline,'_run_qa',return_value=({'issues':[]},[])):
+            with patch.object(pipeline,'_digest_source',new=AsyncMock(return_value={})),patch.object(pipeline,'_fill_content',new=AsyncMock(return_value=[])),patch('backend.pptgen.illustrations.generate_illustration',new=image),patch.object(pipeline,'_run_node_renderer',side_effect=lambda spec,pdir: (pdir/'deck.pptx').write_bytes(b'synthetic-rendered-deck')) as render,patch.object(pipeline,'detect_tools',return_value={}),patch.object(pipeline,'_render_previews',return_value=None),patch.object(pipeline,'_run_qa',return_value=({'issues':[]},[])):
                 asyncio.run(pipeline.run_generation(pid,o,[('paper.txt','source evidence '*100)],memories_text='（无）'))
             meta=json.loads((root/'meta.json').read_text(encoding='utf-8'))
             self.assertEqual(meta['status'],'done',meta)
