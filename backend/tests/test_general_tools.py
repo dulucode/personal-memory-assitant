@@ -24,7 +24,7 @@ from backend.tool_registry import ToolRegistry, ToolSpec, EmptyInput
 class GeneralToolsTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
-        self.root = Path(self.temp.name)
+        self.root = Path(self.temp.name).resolve()
         self.project = self.root / 'project'; self.project.mkdir()
         self.patches = [patch('backend.runtime_paths.ROOT_DATA_DIR', self.root / 'private'),
                         patch.object(tools, 'PROJECT_ROOT', self.project)]

@@ -26,7 +26,7 @@ REAL_AUTH_ATTEMPT = server_mode.auth_attempt
 class TeamTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        self.root = Path(self.tmp.name)
+        self.root = Path(self.tmp.name).resolve()
         self.patches = [patch.dict(os.environ, {'PM_SERVER_MODE':'1', 'PM_SERVER_ORIGINS':'https://team.test'}),
                         patch('backend.runtime_paths.ROOT_DATA_DIR', self.root),
                         patch('backend.accounts.ROOT_DATA_DIR', self.root),

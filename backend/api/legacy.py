@@ -66,7 +66,7 @@ def _claim(path):
 
 
 def _regular(path, root):
-    if not path.resolve().is_relative_to(root):
+    if not path.resolve().is_relative_to(root.resolve()):
         raise HTTPException(400, '旧数据目录包含指向外部的链接，请改用原始目录')
     for item in (path, *path.parents):
         if item == root.parent:

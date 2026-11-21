@@ -18,6 +18,18 @@ from backend.runtime_paths import account_scope, DATA_DIR
 
 
 class LegacyMigrationTests(unittest.TestCase):
+    def test_equivalent_root_paths_keep_containment_checks(self):
+        from backend.api.legacy import _regular
+        from fastapi import HTTPException
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            (root/'child').mkdir()
+            inside = root/'sample.txt'; inside.write_text('synthetic')
+            alias = root/'child'/'..'
+            self.assertTrue(_regular(inside, alias))
+            with self.assertRaises(HTTPException):
+                _regular(inside, root/'child')
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.root = Path(self.temp.name)/'data'
