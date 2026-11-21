@@ -3,6 +3,7 @@ import argparse,base64,io,json,os,shutil,socket,subprocess,sys,tempfile,time,url
 from pathlib import Path
 from PIL import Image
 from visual_metrics import difference
+from browser_navigation import navigate
 
 ROOT=Path(__file__).resolve().parents[1]
 BASELINES=ROOT/'qa/visual-baselines'
@@ -18,6 +19,7 @@ if not Path(binary).exists() or not Path(chrome).exists():raise SystemExit('Inst
 session='pm-visual-'+uuid.uuid4().hex[:10]
 prefix=[binary,'--session',session,'--executable-path',chrome,'--json']
 checks=[]
+navigation_checks=[]
 def run(*cmd):
     with (OUT/'cli-out.json').open('w',encoding='utf-8') as out,(OUT/'cli-err.txt').open('w',encoding='utf-8') as err:
         subprocess.run([*prefix,*cmd],stdout=out,stderr=err,timeout=45)
@@ -25,6 +27,10 @@ def run(*cmd):
     if not data['success']:raise RuntimeError(data.get('error'))
     return data['data']
 def js(code):return run('eval',code).get('result')
+
+def open_app():
+    navigation_checks.append(navigate(run,host))
+    (OUT/'navigation.json').write_text(json.dumps(navigation_checks,indent=2),encoding='utf-8')
 def check(name,value):
     checks.append({'name':name,'passed':bool(value)})
     (OUT/'results.json').write_text(json.dumps(checks,indent=2),encoding='utf-8')
@@ -50,7 +56,7 @@ try:
             for width,height in ((1440,960),(390,844)):
                 name=f'{module}-{state}-{width}'
                 run('set','viewport',str(width),str(height))
-                run('open',host+'/')
+                open_app()
                 run('wait','--fn','!!window.pmAccount && !document.body.classList.contains("account-locked")')
                 run('click',f'[data-view="{module}"]')
                 # Disable animation and hide time/SSE noise; preserve actual page styles/layout.
@@ -84,7 +90,7 @@ try:
     if args.update:
         (BASELINES/'environment.json').write_text(json.dumps({'platform':sys.platform,'browser':js('navigator.userAgent'),'viewports':[[1440,960],[390,844]],'states':['empty','long','loading','error'],'max_pixel_difference_ratio':.025,'pixel_threshold':35,'edge_tolerance_pixels':2,'review_required':True},indent=2),encoding='utf-8')
     urllib.request.urlopen(urllib.request.Request(host+'/qa/state',data=b'{"state":"empty"}',headers={'Content-Type':'application/json'})).close()
-    run('set','viewport','1440','960');run('open',host+'/')
+    run('set','viewport','1440','960');open_app()
     run('wait','--fn','!!window.pmAccount && !document.body.classList.contains("account-locked")')
     run('click','[data-view="settings"]');run('click','[data-sblock="api"]')
     run('wait','--fn','document.querySelector("[name=ai_max_requests]").value==="80"')
