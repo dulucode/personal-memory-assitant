@@ -1,5 +1,5 @@
 """Real pages, synthetic API fixtures, reviewed PNG baselines and layout invariants."""
-import argparse,base64,io,json,os,shutil,socket,subprocess,sys,tempfile,time,urllib.request,uuid,zipfile
+import argparse,base64,io,json,os,re,shutil,socket,subprocess,sys,tempfile,time,urllib.request,uuid,zipfile
 from pathlib import Path
 from PIL import Image
 from visual_metrics import difference
@@ -124,7 +124,7 @@ try:
     (OUT/'diagnostics.zip').write_bytes(data)
     run('screenshot',str(OUT/'diagnostics-ui.png'))
     urllib.request.urlopen(urllib.request.Request(host+'/qa/state',data=b'{"state":"recoverable"}',headers={'Content-Type':'application/json'})).close()
-    run('open',host+'/')
+    open_app()
     run('wait','--fn','!!window.pmAccount && !document.body.classList.contains("account-locked")')
     run('click','[data-view="ppt"]')
     run('wait','--fn','!!document.querySelector("[data-action=resume]")')
@@ -135,6 +135,8 @@ try:
     check('PPT retry displays existing artifact',js('!!document.querySelector("a[href*=synthetic-resume][download]")'))
     check('PPT retry kept one presentation',js('(async()=>{const r=await fetch("/api/ppt/list");const d=await r.json();return d.items.length===1&&d.items[0].id==="synthetic-resume"&&d.items[0].status==="done"})()'))
     run('screenshot',str(OUT/'recovery-after.png'))
+    stream_counts=[int(n) for n in re.findall(r'SSE subscriber (?:added|removed), total=(\d+)',(OUT/'server.log').read_text(encoding='utf-8',errors='replace'))]
+    check('SSE subscriptions stay bounded across repeated page navigation',bool(stream_counts) and max(stream_counts)<=2)
 finally:
     try:run('close')
     finally:

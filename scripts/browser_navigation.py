@@ -11,7 +11,8 @@ def navigate(run, host):
     try:
         run('open',url)
     except RuntimeError as exc:
-        if 'timed out' not in str(exc).lower():raise
+        message=str(exc).lower()
+        if 'timed out' not in message and 'os error 10060' not in message:raise
         recovered=True
     condition='''location.href===%s && document.readyState!=='loading' &&
         !!window.pmAccount && !document.body.classList.contains('account-locked') &&

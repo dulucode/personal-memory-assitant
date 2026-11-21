@@ -2,7 +2,7 @@
 // 顶栏视图：对话、记忆库、待办、统计、AI 热点与设置。
 
 import { initStatusBar, initClock } from './components/status-bar.js';
-import { initEventStream } from './components/event-stream.js';
+import { initEventStream } from './components/event-stream.js?v=lifecycle1';
 import { initChat } from './components/chat.js?v=font1';
 import { initLibrary, refreshLibrary, refreshStats } from './components/memory-browser.js?v=font1';
 import { initEntryForm } from './components/memory-form.js?v=categories1';

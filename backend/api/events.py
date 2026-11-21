@@ -21,11 +21,11 @@ router = APIRouter()
 @router.get("/events")
 async def events(request: Request):
     """SSE 长连接：前端 new EventSource('/api/events') 订阅。"""
-    queue = bus.subscribe()
     from .. import server_mode, accounts
     token = request.cookies.get(accounts.COOKIE)
 
     async def event_generator():
+        queue = bus.subscribe()
         # 连接建立立刻发 hello（时间戳交给 bus 自动填）
         hello = {
             "type": "system.info",
@@ -34,10 +34,10 @@ async def events(request: Request):
             "summary": "SSE connected",
             "data": {},
         }
-        await bus.publish(hello)
-        first = await queue.get()
-        yield f"data: {json.dumps(first, ensure_ascii=False)}\n\n"
         try:
+            await bus.publish(hello)
+            first = await queue.get()
+            yield f"data: {json.dumps(first, ensure_ascii=False)}\n\n"
             while True:
                 # 等下一条事件
                 try:
@@ -53,7 +53,6 @@ async def events(request: Request):
                 if event.get("type") == "account.revoked":
                     break
         except asyncio.CancelledError:
-            bus.unsubscribe(queue)
             log.info("SSE client disconnected")
             raise
         finally:

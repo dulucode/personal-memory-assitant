@@ -18,7 +18,7 @@ class NavigationTests(unittest.TestCase):
         self.assertEqual(len(calls),2)
 
     def test_readiness_failure_and_non_timeout_error_still_fail(self):
-        for first_error in (None,RuntimeError('Operation timed out')):
+        for first_error in (None,RuntimeError('Operation timed out'),RuntimeError('Failed to read (os error 10060)')):
             def run(*args):
                 if args[0]=='open' and first_error:raise first_error
                 if args[0]=='wait':raise RuntimeError('Fresh page did not become ready')
