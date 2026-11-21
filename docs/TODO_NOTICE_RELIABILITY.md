@@ -144,7 +144,7 @@ if choice.get('finish_reason') == 'length':
 在项目根目录运行以下PowerShell。使用临时数据与技能目录，避免测试触及真实账号。
 
 ```powershell
-Set-Location 'D:\codex work\personal-memory-assitant'
+Set-Location 'C:\path\to\personal-memory-assitant'
 @'
 import logging, os, tempfile, unittest
 from pathlib import Path
@@ -181,7 +181,7 @@ suite = unittest.defaultTestLoader.discover('backend/tests', top_level_dir='.')
 使用未占用端口启动源码服务，不替换正在使用的旧安装版进程：
 
 ```powershell
-Set-Location 'D:\codex work\personal-memory-assitant'
+Set-Location 'C:\path\to\personal-memory-assitant'
 & .\backend\.venv\Scripts\python.exe -m uvicorn backend.main:app --host 127.0.0.1 --port 8790
 ```
 
