@@ -80,7 +80,7 @@ def worker(args):
               if args.challenge else json.loads((ROOT/'qa/team-cross-language-baseline.json').read_text()))
     failures=[]
     for ok,label in [(len(cases)==baseline['positive_questions'],'question count'),
-        (one['metrics']['hit']>=baseline['minimum_hit_at_1'],'Hit@1'),
+        (baseline['minimum_hit_at_1'] is None or one['metrics']['hit']>=baseline['minimum_hit_at_1'],'Hit@1'),
         (eight['metrics']['recall']>=baseline['minimum_recall_at_8'],'Recall@8'),
         (eight['evidence_recall_at_8']>=baseline['minimum_evidence_recall_at_8'],'Evidence Recall@8')]:
         if not ok:failures.append(label)

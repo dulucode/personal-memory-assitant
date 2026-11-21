@@ -1,5 +1,6 @@
 """Synthetic-only visual test host; never imported by the production application."""
 import argparse,asyncio,json,os,sys
+from datetime import datetime,timedelta,timezone
 from pathlib import Path
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -11,9 +12,15 @@ from backend.main import app
 from backend import accounts
 from backend.runtime_paths import account_scope
 from backend.daily_reminders import daily_reminders
+from backend import daily_reminders as reminder_module
 from backend.memory.schema import MemoryItem
 from fastapi.responses import JSONResponse, HTMLResponse
 
+QA_TIME_MS=1795161600000
+# The browser already uses this synthetic time. Keep the isolated reminder host
+# on the same date so a real midnight cannot resurrect a modal mid-screenshot.
+# This module is never imported by production; reminder confirmation is unchanged.
+reminder_module.local_now=lambda:datetime.fromtimestamp(QA_TIME_MS/1000,timezone(timedelta(hours=8)))
 account=accounts.register('视觉验收账号','synthetic-qa-password')
 asyncio.run(accounts.activate(account))
 with account_scope(account['id']):
@@ -56,7 +63,7 @@ async def fixtures(request,call_next):
     path=request.url.path
     if path=='/':
         html=(ROOT/'frontend/index.html').read_text(encoding='utf-8')
-        freeze='<script>const NativeDate=Date;globalThis.Date=class extends NativeDate{constructor(...a){super(...(a.length?a:[1795161600000]))}static now(){return 1795161600000}};</script>'
+        freeze='<script>const NativeDate=Date;globalThis.Date=class extends NativeDate{constructor(...a){super(...(a.length?a:[1795161600000]))}static now(){return 1795161600000}};</script>'.replace('1795161600000',str(QA_TIME_MS))
         # Disable entrance transforms before the first render/scrollIntoView, rather than mid-animation.
         stable='<style>*,*::before,*::after{animation:none!important;transition:none!important;caret-color:transparent!important}</style>'
         return HTMLResponse(html.replace('<head>','<head>'+freeze+stable))
