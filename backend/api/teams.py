@@ -193,4 +193,5 @@ def download(identity: str):
 
 @router.get('/spaces/{space}/search')
 def search(space: str, q: str = Query(min_length=1, max_length=400), k: int = Query(default=5, ge=1, le=20)):
-    return {'results': store.search(space, q, k), 'strategy': 'fts5-bm25-chinese-bigrams'}
+    from ..team_retrieval import POLICY
+    return {'results': store.search(space, q, k), 'strategy': POLICY}

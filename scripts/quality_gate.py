@@ -35,6 +35,7 @@ def main():
     env={**os.environ,'PM_DATA_DIR':str(home/'data'),'PM_SKILLS_DIR':str(home/'skills'),'PM_APP_HOME':str(home),'LOCALAPPDATA':str(home/'local')}
     steps=[('backend',[sys.executable,'-m','unittest','discover','-s','backend/tests']),
            ('ai-evaluation',[sys.executable,'scripts/evaluate_ai_controls.py']),
+           ('team-rag',[sys.executable,'scripts/evaluate_team_rag.py','--output','build/quality/team-rag','--check']),
            ('markdown',[node,'--test','frontend/tests/markdown.test.mjs']),
            ('resume-output',[npm,'--prefix','resume-app','run','test:resume-output']),
            ('ai-worker',[npm,'--prefix','resume-app','run','test:ai-worker']),

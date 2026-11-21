@@ -1,0 +1,26 @@
+{
+  "version": "team-rag-gate-v1",
+  "expected_counts": {"questions": 88, "positive": 76, "negative": 12},
+  "dataset_sha256": "f55733133ddf77a8ab734cf994ce0282d0a8cdc08b38b218cb60a6d659f5cfd0",
+  "legacy_sha256": "54ccaed7293a435c8f385eb5cf33063f84cd8c597e5fa24b32a63dad0a644fc8",
+  "required_scales": [
+    100,
+    1000
+  ],
+  "required_noise": [
+    "low",
+    "high"
+  ],
+  "k": 8,
+  "minimum": {
+    "precision": 0.15,
+    "recall": 0.9,
+    "hit": 0.9,
+    "mrr_at_k": 0.55,
+    "ndcg": 0.65,
+    "evidence_recall": 0.9,
+    "context_answerability": 0.9
+  },
+  "max_unanswerable_nonempty_rate": 0,
+  "regression_tolerance": 0.01
+}

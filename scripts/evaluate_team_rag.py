@@ -1,0 +1,204 @@
+"""Compare actual authorized team retrieval, using synthetic data and no model calls."""
+import argparse
+import csv
+from collections import defaultdict
+from contextlib import contextmanager
+from datetime import datetime,timezone
+import hashlib
+import json
+import math
+import os
+import platform
+from pathlib import Path
+import statistics
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import time
+from unittest.mock import patch
+from uuid import UUID
+
+ROOT=Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(ROOT))
+
+
+def percentile(values,p):
+    values=sorted(values)
+    return values[max(0,math.ceil(len(values)*p)-1)] if values else None
+
+
+def summarize(rows):
+    groups=defaultdict(list)
+    for row in rows:
+        gold_count=row['metrics']['gold_count'] if row['metrics'] else 0
+        for dimension,value in (('overall','all'),('kind',row['kind']),('partition',row['partition']),('gold_count',str(gold_count))):
+            groups[(row['strategy'],row['scale'],row['noise'],row['k'],dimension,value)].append(row)
+    result=[]
+    for key,part in sorted(groups.items()):
+        positive=[r for r in part if r['metrics'] is not None];negative=[r for r in part if r['metrics'] is None]
+        metrics={f:statistics.fmean(r['metrics'][f] for r in positive) if positive else None
+                 for f in ('precision','recall','hit','mrr_at_k','ndcg','precision_ceiling_attainment')}
+        metrics.update(evidence_recall=statistics.fmean(r['evidence_recall'] for r in positive) if positive else None,
+                       context_answerability=statistics.fmean(r['context_answerability'] for r in positive) if positive else None,
+                       unanswerable_nonempty_rate=statistics.fmean(bool(r['retrieved']) for r in negative) if negative else None)
+        result.append(dict(zip(('strategy','scale','noise','k','dimension','value'),key))|
+                      {'questions':len(part),'positive':len(positive),'negative':len(negative),'metrics':metrics,
+                       'p50_ms':percentile([r['duration_ms'] for r in part],.5),'p95_ms':percentile([r['duration_ms'] for r in part],.95)})
+    return result
+
+
+def acceptance(report, baseline):
+    """Frozen small/medium-corpus CI checks; large-scale limits remain visible."""
+    failures=[]
+    for field in ('dataset_sha256','legacy_sha256'):
+        if report.get(field)!=baseline[field]:failures.append(field+' changed')
+    for scale in baseline['required_scales']:
+        for noise in baseline['required_noise']:
+            part=[s for s in report['summary'] if s['scale']==scale and s['noise']==noise and
+                  s['k']==baseline['k'] and s['dimension']=='overall']
+            current=next((s for s in part if s['strategy']=='current'),None)
+            old=next((s for s in part if s['strategy']=='round5'),None)
+            label=f'{scale}/{noise}'
+            if not current or not old:failures.append(label+' missing comparison');continue
+            for summary in (current,old):
+                for field,expected in baseline['expected_counts'].items():
+                    if summary.get(field)!=expected:failures.append(label+'/'+field+' incomplete question set')
+            for field,minimum in baseline['minimum'].items():
+                value=current['metrics'].get(field)
+                if value is None or value<minimum:failures.append(label+'/'+field+' below frozen minimum')
+                previous=old['metrics'].get(field)
+                if value is not None and previous is not None and value+baseline['regression_tolerance']<previous:
+                    failures.append(label+'/'+field+' regressed')
+            rate=current['metrics'].get('unanswerable_nonempty_rate')
+            if rate is None or rate>baseline['max_unanswerable_nonempty_rate']:failures.append(label+' no-answer regression')
+    return {'passed':not failures,'failures':failures,'baseline_version':baseline['version']}
+
+
+def write_report(report,out):
+    from backend.evaluation.team_report import dashboard
+    (out/'report.json').write_text(json.dumps({k:v for k,v in report.items() if k!='traces'},ensure_ascii=False,indent=2),encoding='utf-8')
+    (out/'dashboard.html').write_text(dashboard(report),encoding='utf-8')
+    with (out/'traces.jsonl').open('w',encoding='utf-8') as stream:
+        for trace in report.get('traces',[]):stream.write(json.dumps(trace,ensure_ascii=False)+'\n')
+    flat=[]
+    for s in report['summary']:
+        flat.append({**{k:v for k,v in s.items() if k!='metrics'},**s['metrics']})
+    with (out/'summary.csv').open('w',encoding='utf-8-sig',newline='') as stream:
+        writer=csv.DictWriter(stream,fieldnames=list(flat[0]));writer.writeheader();writer.writerows(flat)
+    with (out/'questions.csv').open('w',encoding='utf-8-sig',newline='') as stream:
+        rows=[{**{k:v for k,v in r.items() if k not in ('metrics','retrieved')},
+               'retrieved':' | '.join(r['retrieved']),**(r['metrics'] or {})} for r in report['rows']]
+        fields=list(dict.fromkeys(k for row in rows for k in row))
+        writer=csv.DictWriter(stream,fieldnames=fields);writer.writeheader();writer.writerows(rows)
+
+
+def worker(args):
+    from backend import accounts,collaboration as teams
+    from backend.runtime_paths import ROOT_DATA_DIR,account_scope
+    from backend.evaluation.team_dataset import corpus,fingerprint,KS,VERSION
+    from backend.evaluation.ranking_metrics import score,bootstrap
+    from backend.team_retrieval import POLICY,CANDIDATES,CONTEXT_BUDGET
+    from backend.evaluation.team_legacy import search as legacy
+    if not ROOT_DATA_DIR.resolve().is_relative_to(ROOT/'build'):
+        raise RuntimeError('Evaluation data must be inside disposable build directory')
+    account=accounts.register('Synthetic RAG Owner','synthetic-evaluation-only')
+    rows=[];traces=[];loaded=0
+    with account_scope(account['id']):
+        for noise in args.noise.split(','):
+            # FTS5 BM25 uses table-wide statistics: isolate noise corpora.
+            with patch('backend.runtime_paths.ROOT_DATA_DIR', ROOT_DATA_DIR/noise):
+                org=teams.create_org('Synthetic RAG '+noise);space=org['space_id'];mapping={};reverse={}
+                docs,cases=corpus(max(args.scales),noise);loaded=0
+                for scale in sorted(args.scales):
+                    # Fixture ingestion is batched; search below uses normal production
+                    # transactions. We do not measure or claim ingestion throughput.
+                    for start in range(loaded,scale,100):
+                        with teams.transaction() as db:
+                            @contextmanager
+                            def fixture_transaction():
+                                yield db
+                            with patch.object(teams,'transaction',fixture_transaction):
+                                for doc in docs[start:min(scale,start+100)]:
+                                    identity=UUID(hashlib.sha256((noise+':'+doc['id']).encode()).hexdigest()[:32])
+                                    with patch.object(teams,'uuid4',return_value=identity):
+                                        saved=teams.save_document(space,doc['title'],doc['body'])
+                                    mapping[doc['id']]=saved['id'];reverse[saved['id']]=doc['id']
+                        if len(reverse)%1000==0:print(f'loaded synthetic {noise} / {len(reverse)}',flush=True)
+                    loaded=scale
+                    for index,case in enumerate(cases):
+                        strategies=[('round5',legacy)] if args.baseline_only else [('round5',legacy),('current',teams.search)]
+                        if index%2:strategies.reverse()
+                        for name,search in strategies:
+                            started=time.perf_counter();results=search(space,case['query'],max(KS));elapsed=(time.perf_counter()-started)*1000
+                            ids=[reverse[r['id']] for r in results]
+                            traces.append({'strategy':name,'scale':scale,'noise':noise,'id':case['id'],'query':case['query'],
+                                           'grades':case['grades'],'required_facts':case['facts'],
+                                           'results':[{'logical_id':reverse[r['id']],**r} for r in results]})
+                            for k in KS:
+                                context='\n'.join(r['text'] for r in results[:k]);facts=case['facts']
+                                covered=sum(fact in context for fact in facts)
+                                rows.append({'strategy':name,'scale':scale,'noise':noise,'k':k,'id':case['id'],'cluster':case['cluster'],
+                                             'kind':case['kind'],'partition':case['partition'],'query':case['query'],'retrieved':ids[:k],
+                                             'metrics':score(ids,case['grades'],k),'duration_ms':round(elapsed,3),
+                                             'evidence_recall':covered/len(facts) if facts else None,
+                                             'context_answerability':float(covered==len(facts)) if facts else None})
+                    print(f'completed synthetic {noise} / {scale}',flush=True)
+    legacy_hash=hashlib.sha256((ROOT/'backend/evaluation/team_legacy.py').read_bytes().replace(b'\r\n',b'\n')).hexdigest()
+    report={'version':VERSION,'generated_at':datetime.now(timezone.utc).isoformat(),'dataset_sha256':fingerprint(),'legacy_sha256':legacy_hash,
+            'baseline_commit':'52032a2','scales':args.scales,'noise':args.noise.split(','),'ks':list(KS),
+            'retrieval_policy':POLICY,'candidate_limit':CANDIDATES,'context_budget':CONTEXT_BUDGET,
+            'retrieval_source_sha256':hashlib.sha256((ROOT/'backend/team_retrieval.py').read_bytes().replace(b'\r\n',b'\n')).hexdigest(),
+            'source_files_sha256':{path:hashlib.sha256((ROOT/path).read_bytes().replace(b'\r\n',b'\n')).hexdigest() for path in
+                ('backend/collaboration.py','backend/team_retrieval.py','backend/ai_quality.py','scripts/evaluate_team_rag.py',
+                 'backend/evaluation/team_dataset.py','qa/team-rag-baseline.json')},
+            'environment':{'python':platform.python_version(),'sqlite':sqlite3.sqlite_version,'os':platform.system(),'release':platform.release(),'machine':platform.machine()},
+            'trace_file':'traces.jsonl',
+            'paid_model_calls':False,'offline_network_blocked':True,'real_user_data_used':False,'answer_faithfulness':'not_evaluated','rows':rows,'traces':traces,'summary':summarize(rows),
+            'limits':['Synthetic templates share structure across partitions; not independent real-user validation.',
+                      'Lexical retrieval only; no actual embeddings, reranker model or generated answers.',
+                      'Evidence recall is exact gold-fact text coverage in retrieved excerpts, not semantic faithfulness.',
+                      'Latency includes authorization, SQLite connection/search and audit writes; one local process, no load test.',
+                      'Synthetic ingestion batches 100 production save_document calls per transaction; ingestion throughput is not evaluated.',
+                      'No-answer nonempty retrieval is a diagnostic, not by itself proof of a hallucinated answer.',
+                      'K=8 matches the current team Agent retrieval tool; precision uses fixed K even with fewer results.']}
+    report['cluster_bootstrap_at_8']=[]
+    for s in report['summary']:
+        if s['dimension']=='overall' and s['k']==8:
+            sample=[{'cluster':r['cluster'],**r['metrics'],'evidence_recall':r['evidence_recall']} for r in rows
+                    if r['metrics'] and r['k']==8 and all(r[f]==s[f] for f in ('strategy','scale','noise'))]
+            report['cluster_bootstrap_at_8'].append({k:s[k] for k in ('strategy','scale','noise')}|
+                {'intervals':bootstrap(sample,('precision','recall','hit','mrr_at_k','ndcg','evidence_recall'))})
+    if args.check:
+        baseline=json.loads((ROOT/'qa/team-rag-baseline.json').read_text(encoding='utf-8'))
+        report['acceptance']=acceptance(report,baseline)
+    out=Path(args.output);write_report(report,out)
+    if args.check and not report['acceptance']['passed']:raise RuntimeError('Team RAG quality regression: '+str(report['acceptance']['failures']))
+    return report
+
+
+def main():
+    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--output',default='build/team-rag')
+    parser.add_argument('--scales',default='100,1000');parser.add_argument('--noise',choices=('low','high','low,high'),default='low,high')
+    parser.add_argument('--baseline-only',action='store_true');parser.add_argument('--worker',action='store_true',help=argparse.SUPPRESS)
+    parser.add_argument('--check',action='store_true',help='Enforce frozen qa/team-rag-baseline.json')
+    args=parser.parse_args();args.scales=[int(n) for n in args.scales.split(',')]
+    if not args.scales or any(n<100 or n>10000 for n in args.scales):parser.error('scales must be between 100 and 10000')
+    out=Path(args.output).resolve()
+    if not out.is_relative_to(ROOT/'build'):parser.error('output must be inside build/')
+    out.mkdir(parents=True,exist_ok=True);args.output=str(out)
+    if args.worker:
+        def deny_network(event,arguments):
+            if event in ('socket.connect','socket.sendto'):raise RuntimeError('Offline evaluation blocks network access')
+        sys.addaudithook(deny_network)
+        worker(args);return
+    with tempfile.TemporaryDirectory(prefix='team-rag-',dir=ROOT/'build') as temporary:
+        env={**os.environ,'PM_DATA_DIR':str(Path(temporary)/'data'),'PM_SERVER_MODE':'1','PM_APP_HOME':temporary,'PM_SKILLS_DIR':str(Path(temporary)/'skills')}
+        command=[sys.executable,str(Path(__file__).resolve()),'--worker','--output',str(out),'--scales',','.join(map(str,args.scales)),'--noise',args.noise]
+        if args.baseline_only:command.append('--baseline-only')
+        if args.check:command.append('--check')
+        subprocess.run(command,cwd=ROOT,env=env,check=True,timeout=1800)
+    print(json.dumps({'report':str(out/'report.json'),'paid_model_calls':False}))
+
+
+if __name__=='__main__':main()
