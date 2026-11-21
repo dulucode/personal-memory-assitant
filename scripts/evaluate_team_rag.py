@@ -5,6 +5,7 @@ from collections import defaultdict
 from contextlib import contextmanager
 from datetime import datetime,timezone
 import hashlib
+import importlib.metadata
 import json
 import math
 import os
@@ -44,11 +45,13 @@ def summarize(rows):
                        unanswerable_nonempty_rate=statistics.fmean(bool(r['retrieved']) for r in negative) if negative else None)
         available=[r['candidate_recall'] for r in positive if r.get('candidate_recall') is not None]
         metrics['candidate_recall']=statistics.fmean(available) if available else None
+        repeated=[r['repeat_k8_ms'] for r in part if r.get('repeat_k8_ms') is not None]
         result.append(dict(zip(('strategy','scale','noise','k','dimension','value'),key))|
                       {'questions':len(part),'positive':len(positive),'negative':len(negative),'metrics':metrics,
                        'p50_ms':percentile([r['duration_ms'] for r in part],.5),'p95_ms':percentile([r['duration_ms'] for r in part],.95),
                        'p50_k8_ms':percentile([r['k8_duration_ms'] for r in part],.5),
                        'p95_k8_ms':percentile([r['k8_duration_ms'] for r in part],.95),
+                       'p95_repeat_k8_ms':percentile(repeated,.95),
                        'mean_payload_chars':statistics.fmean(r['payload_chars'] for r in part)})
     return result
 
@@ -58,6 +61,13 @@ def acceptance(report, baseline):
     failures=[];historical_tradeoffs=[]
     for field in ('dataset_sha256','legacy_sha256'):
         if report.get(field)!=baseline[field]:failures.append(field+' changed')
+    if report.get('local_semantic',{}).get('enabled') and 'minimum_semantic_recall_at_8' in baseline:
+        for scale in baseline['required_scales']:
+            for noise in baseline['required_noise']:
+                value=next((s['metrics']['recall'] for s in report['summary'] if s['strategy']=='current' and
+                    s['scale']==scale and s['noise']==noise and s['k']==8 and s['dimension']=='kind' and s['value']=='semantic_gap'),None)
+                if value is None or value<baseline['minimum_semantic_recall_at_8']:
+                    failures.append(f'{scale}/{noise}/semantic_gap below required recall')
     if 'previous_sha256' in baseline and report.get('previous_sha256')!=baseline['previous_sha256']:
         failures.append('previous_sha256 changed')
     for scale in baseline['required_scales']:
@@ -132,8 +142,13 @@ def worker(args):
     from backend.evaluation.team_dataset import corpus,fingerprint,KS,VERSION
     from backend.evaluation.ranking_metrics import score,bootstrap
     from backend.team_retrieval import POLICY,CANDIDATES,CONTEXT_BUDGET
+    from backend import team_semantic
+    if args.semantic_model:
+        if not team_semantic.available():raise RuntimeError('Requested local semantic runtime/model is unavailable')
+        team_semantic.verify_files(team_semantic.model_dir())
     from backend.evaluation.team_legacy import search as legacy
     from backend.evaluation.team_round6 import search as round6
+    from backend.evaluation.team_passage_v3 import search as passage_v3
     if not ROOT_DATA_DIR.resolve().is_relative_to(ROOT/'build'):
         raise RuntimeError('Evaluation data must be inside disposable build directory')
     account=accounts.register('Synthetic RAG Owner','synthetic-evaluation-only')
@@ -167,14 +182,19 @@ def worker(args):
                         except sqlite3.OperationalError:storage['table_bytes']=None
                     ingestion.append({'noise':noise,'scale':scale,'incremental_seconds':time.perf_counter()-ingestion_start,**storage})
                     for index,case in enumerate(cases):
-                        strategies=[('round5',legacy)] if args.baseline_only else [('round5',legacy),('round6',round6),('current',teams.search)]
+                        strategies=[('round5',legacy)] if args.baseline_only else [('round5',legacy),('round6',round6),('passage_v3',passage_v3),('current',teams.search)]
                         if index%2:strategies.reverse()
                         for name,search in strategies:
-                            started=time.perf_counter();production=search(space,case['query'],8);production_ms=(time.perf_counter()-started)*1000
+                            production_detail={}
+                            started=time.perf_counter();production=search(space,case['query'],8,diagnostics=production_detail) if name in ('current','passage_v3') else search(space,case['query'],8);production_ms=(time.perf_counter()-started)*1000
                             diagnostics={}
                             started=time.perf_counter()
                             results=search(space,case['query'],max(KS),diagnostics=diagnostics) if name=='current' else search(space,case['query'],max(KS))
                             elapsed=(time.perf_counter()-started)*1000
+                            repeat_ms=None
+                            if name=='current':
+                                started=time.perf_counter();repeated=search(space,case['query'],8);repeat_ms=(time.perf_counter()-started)*1000
+                                if [r['id'] for r in repeated]!=[r['id'] for r in production]:raise RuntimeError('Repeated query returned different sources')
                             if [r['id'] for r in production]!=[r['id'] for r in results[:8]]:raise RuntimeError('K prefix consistency failed')
                             ids=[reverse[r['id']] for r in results]
                             candidate_ids=[reverse[identity] for identity in diagnostics.get('candidate_ids',[])]
@@ -182,7 +202,7 @@ def worker(args):
                             candidate_recall=len(relevant&set(candidate_ids))/len(relevant) if relevant and name=='current' else None
                             traces.append({'strategy':name,'scale':scale,'noise':noise,'id':case['id'],'query':case['query'],
                                            'grades':case['grades'],'required_facts':case['facts'],
-                                           'diagnostics':diagnostics,'candidate_logical_ids':candidate_ids,
+                                           'diagnostics':diagnostics,'production_k8_diagnostics':production_detail,'candidate_logical_ids':candidate_ids,
                                            'results':[{'logical_id':reverse[r['id']],**r} for r in results]})
                             for k in KS:
                                 context='\n'.join(r['text'] for r in results[:k]);facts=case['facts']
@@ -190,7 +210,8 @@ def worker(args):
                                 rows.append({'strategy':name,'scale':scale,'noise':noise,'k':k,'id':case['id'],'cluster':case['cluster'],
                                              'kind':case['kind'],'partition':case['partition'],'query':case['query'],'retrieved':ids[:k],
                                              'metrics':score(ids,case['grades'],k),'duration_ms':round(elapsed,3),
-                                             'k8_duration_ms':round(production_ms,3),'candidate_recall':candidate_recall,
+                                             'k8_duration_ms':round(production_ms,3),'k8_cache_hit':production_detail.get('cache_hit'),'candidate_recall':candidate_recall,
+                                             'repeat_k8_ms':round(repeat_ms,3) if repeat_ms is not None else None,
                                              'payload_chars':len(json.dumps(production,ensure_ascii=False)) if k==8 else len(json.dumps(results[:k],ensure_ascii=False)),
                                              'evidence_recall':covered/len(facts) if facts else None,
                                              'context_answerability':float(covered==len(facts)) if facts else None})
@@ -199,22 +220,25 @@ def worker(args):
     report={'version':VERSION,'generated_at':datetime.now(timezone.utc).isoformat(),'dataset_sha256':fingerprint(),'legacy_sha256':legacy_hash,
             'baseline_commit':'52032a2','scales':args.scales,'noise':args.noise.split(','),'ks':list(KS),
             'previous_sha256':{path:hashlib.sha256((ROOT/path).read_bytes().replace(b'\r\n',b'\n')).hexdigest() for path in
-                ('backend/evaluation/team_round6.py','backend/evaluation/team_round6_retrieval.py')},
+                ('backend/evaluation/team_round6.py','backend/evaluation/team_round6_retrieval.py','backend/evaluation/team_passage_v3.py','backend/evaluation/team_passage_v3_retrieval.py')},
             'retrieval_policy':POLICY,'candidate_limit':CANDIDATES,'context_budget':CONTEXT_BUDGET,
             'retrieval_source_sha256':hashlib.sha256((ROOT/'backend/team_retrieval.py').read_bytes().replace(b'\r\n',b'\n')).hexdigest(),
             'source_files_sha256':{path:hashlib.sha256((ROOT/path).read_bytes().replace(b'\r\n',b'\n')).hexdigest() for path in
-                ('backend/collaboration.py','backend/team_retrieval.py','backend/team_index.py','backend/ai_quality.py','scripts/evaluate_team_rag.py',
+                ('backend/collaboration.py','backend/team_retrieval.py','backend/team_retrieval_cache.py','backend/team_semantic.py','backend/team_index.py','backend/ai_quality.py','scripts/evaluate_team_rag.py',
                  'backend/evaluation/team_dataset.py','backend/evaluation/team_round6.py','backend/evaluation/team_round6_retrieval.py',
-                 'backend/evaluation/team_report.py','backend/evaluation/team_evidence.py','qa/team-rag-baseline.json')},
-            'environment':{'python':platform.python_version(),'sqlite':sqlite3.sqlite_version,'os':platform.system(),'release':platform.release(),'machine':platform.machine()},
+                 'backend/evaluation/team_passage_v3.py','backend/evaluation/team_passage_v3_retrieval.py','backend/evaluation/team_report.py','backend/evaluation/team_evidence.py','qa/team-rag-baseline.json')},
+            'environment':{'python':platform.python_version(),'sqlite':sqlite3.sqlite_version,'os':platform.system(),'release':platform.release(),'machine':platform.machine(),
+                'onnxruntime':importlib.metadata.version('onnxruntime') if team_semantic.available() else None,
+                'tokenizers':importlib.metadata.version('tokenizers') if team_semantic.available() else None},
             'trace_file':'traces.jsonl',
             'ingestion':ingestion,'previous_commit':'d7ceab1',
+            'local_semantic':{'enabled':team_semantic.available(),'model':team_semantic.MODEL_ID,'revision':team_semantic.REVISION,'dimension':384},
             'paid_model_calls':False,'offline_network_blocked':True,'real_user_data_used':False,'answer_faithfulness':'not_evaluated','rows':rows,'traces':traces,'summary':summarize(rows),
             'limits':['Synthetic templates share structure across partitions; not independent real-user validation.',
-                      'Lexical retrieval only; no actual embeddings, reranker model or generated answers.',
+                      'Lexical retrieval with optional local E5 fallback for weak cross-script matches; no generated answers. Query coverage and similarity are not confidence probabilities.',
                       'Evidence recall is exact gold-fact text coverage in retrieved excerpts, not semantic faithfulness.',
                       'Latency includes authorization, SQLite connection/search and audit writes; one local process, no load test.',
-                      'K8 latency is measured on a separate actual k=8 call before the k=20 diagnostic call; neither is cold-start latency.',
+                      'K8 is a separate call before the K20 diagnostic call. K8 cache-hit state is recorded; K20 can reuse cached results. Model initialization is included if it occurs in the measured call.',
                       'Database bytes include all strategies audit writes; no historical disk-size or ingestion-speed comparison is claimed.',
                       'Synthetic ingestion batches 100 production save_document calls per transaction; ingestion throughput is not evaluated.',
                       'No-answer nonempty retrieval is a diagnostic, not by itself proof of a hallucinated answer.',
@@ -239,9 +263,13 @@ def worker(args):
 def main():
     parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--output',default='build/team-rag')
     parser.add_argument('--scales',default='100,1000,5000,10000');parser.add_argument('--noise',choices=('low','high','low,high'),default='low,high')
+    parser.add_argument('--semantic-model',type=Path,help='Enable pinned local embeddings from this directory; default benchmark isolates lexical speed')
     parser.add_argument('--baseline-only',action='store_true');parser.add_argument('--worker',action='store_true',help=argparse.SUPPRESS)
     parser.add_argument('--check',action='store_true',help='Enforce frozen qa/team-rag-baseline.json')
-    args=parser.parse_args();args.scales=[int(n) for n in args.scales.split(',')]
+    args=parser.parse_args()
+    os.environ['PM_TEAM_SEMANTIC']='auto' if args.semantic_model else 'off'
+    if args.semantic_model:os.environ['PM_TEAM_MODEL_DIR']=str(args.semantic_model.resolve())
+    args.scales=[int(n) for n in args.scales.split(',')]
     if not args.scales or any(n<100 or n>10000 for n in args.scales):parser.error('scales must be between 100 and 10000')
     out=Path(args.output).resolve()
     if not out.is_relative_to(ROOT/'build'):parser.error('output must be inside build/')
@@ -254,6 +282,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix='team-rag-',dir=ROOT/'build') as temporary:
         env={**os.environ,'PM_DATA_DIR':str(Path(temporary)/'data'),'PM_SERVER_MODE':'1','PM_APP_HOME':temporary,'PM_SKILLS_DIR':str(Path(temporary)/'skills')}
         command=[sys.executable,str(Path(__file__).resolve()),'--worker','--output',str(out),'--scales',','.join(map(str,args.scales)),'--noise',args.noise]
+        if args.semantic_model:command.extend(['--semantic-model',str(args.semantic_model.resolve())])
         if args.baseline_only:command.append('--baseline-only')
         if args.check:command.append('--check')
         subprocess.run(command,cwd=ROOT,env=env,check=True,timeout=1800)

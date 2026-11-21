@@ -40,3 +40,12 @@ class QualityGateTests(unittest.TestCase):
     def test_missing_report_cannot_bypass_gate(self):
         with patch('sys.argv',['gate','--verify-existing']):
             with self.assertRaises(FileNotFoundError):gate.main()
+
+    def test_changed_local_model_invalidates_passing_gate(self):
+        model=self.root/'models/team-e5';model.mkdir(parents=True)
+        (model/'model.onnx').write_bytes(b'synthetic initial model')
+        gate.OUT.mkdir()
+        gate.REPORT.write_text(json.dumps({'status':'passed','source_sha256':gate.fingerprint()}))
+        (model/'model.onnx').write_bytes(b'synthetic changed model')
+        with patch('sys.argv',['gate','--verify-existing']):
+            with self.assertRaises(SystemExit):gate.main()

@@ -33,7 +33,7 @@ jobs:
       - name: Install test dependencies
         shell: pwsh
         run: |
-          python -m pip install -r backend/requirements.txt -r packaging/requirements-build.txt
+          python -m pip install -r backend/requirements.txt -r backend/requirements-semantic.txt -r packaging/requirements-build.txt
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           npm ci --prefix qa
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -41,6 +41,12 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           npm ci --prefix backend/pptgen/assets
           exit $LASTEXITCODE
+      - uses: actions/cache@v4
+        with:
+          path: models/team-e5
+          key: local-e5-dd476dd0c2514e9b-0b44a9d7b51c3c62
+      - name: Prepare verified public local embedding model
+        run: python scripts/prepare_team_semantic.py
       - name: Backend, frontend and reviewed visual gate
         run: python scripts/quality_gate.py
       - name: Provision release tools

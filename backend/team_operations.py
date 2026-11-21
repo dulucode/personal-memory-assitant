@@ -170,7 +170,10 @@ def snapshot(org):
     durations=sorted(r['duration_ms'] for r in rows)
     percentile=lambda p:durations[max(0,math.ceil(len(durations)*p)-1)] if durations else None
     server_errors=sum(r['status']>=500 for r in rows)
+    from . import team_semantic
     return {'schema_version':1,'app_version':VERSION,'scope':'current_organization','organization_id':org,
+            'retrieval':{'local_cross_script_configured':team_semantic.available(),
+                         'local_model':team_semantic.MODEL_ID,'remote_model_requests':False},
             'generated_at':teams.now(),'counts':{'spaces':spaces,'documents':docs,'files':files[0],'file_bytes':files[1],'roles':roles},
             'integrity':{'index_missing':index_missing,'index_orphans':index_orphan,'file_size_mismatches':bad_files,
                          **passages,'healthy':not(index_missing or index_orphan or bad_files or any(passages.values())),'level':'metadata_only'},

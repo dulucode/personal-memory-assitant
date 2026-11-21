@@ -35,7 +35,7 @@ def transaction():
     try:
         db.execute('PRAGMA foreign_keys=ON')
         db.execute('PRAGMA synchronous=FULL')
-        if db.execute('PRAGMA user_version').fetchone()[0] > 3:
+        if db.execute('PRAGMA user_version').fetchone()[0] > 4:
             raise RuntimeError('团队数据库版本高于当前程序，请使用新版程序')
         db.executescript('''
             CREATE TABLE IF NOT EXISTS organizations(id TEXT PRIMARY KEY,name TEXT NOT NULL,created TEXT NOT NULL);
@@ -288,18 +288,60 @@ def download(identity):
 
 def search(space, query, k=5, *, diagnostics=None):
     from . import team_retrieval as retrieval
+    from . import team_retrieval_cache as cache,team_semantic as semantic
     k = max(1, min(20, int(k)))
     words = retrieval.query_terms(query)
     with transaction() as db:
         s = space_access(db, space)
         candidate_start = time.perf_counter()
-        rows = retrieval.candidates(db, space, query, words, diagnostics)
-        candidate_end = time.perf_counter()
-        rows = retrieval.rerank(rows, words, query, k)
+        identity=cache.key(db,space,query,retrieval.POLICY)
+        cached=cache.get(identity)
+        if cached is None:
+            detail={}
+            rows = retrieval.candidates(db, space, query, words, detail)
+            candidate_end = time.perf_counter()
+            rows = retrieval.rerank(rows, words, query, 20)
+            detail.update(candidate_ms=round((candidate_end-candidate_start)*1000,3),
+                          rerank_excerpt_ms=round((time.perf_counter()-candidate_end)*1000,3),cache_hit=False)
+            cache.put(identity,rows,detail)
+        else:
+            rows,detail=cached
+            detail.update(cache_hit=True,candidate_ms=0.,rerank_excerpt_ms=0.)
         if diagnostics is not None:
-            diagnostics.update(candidate_ms=round((candidate_end-candidate_start)*1000,3),
-                               rerank_excerpt_ms=round((time.perf_counter()-candidate_end)*1000,3))
-        audit(db, s['org'], 'document.search', space, results=len(rows))
+            diagnostics.update(detail)
+        strong=rows and max(row['query_coverage'] for row in rows)>=.75
+        lexical=rows
+        if strong or retrieval.literal_query(query) or not words or not semantic.available():
+            rows=rows[:k]
+            audit(db, s['org'], 'document.search', space, results=len(rows))
+            return rows
+        documents=[dict(r) for r in db.execute('SELECT id,space,title,body,version FROM documents WHERE space=?',(space,))]
+    # CPU inference must not hold BEGIN IMMEDIATE and block team writes.
+    start=time.perf_counter()
+    try:matches=semantic.search(documents,query,20,diagnostics)
+    except Exception:
+        # Optional model failure must not break normal lexical search. No text,
+        # query or filesystem exception details are written to operational logs.
+        matches=[]
+        if diagnostics is not None:diagnostics['semantic_status']='unavailable'
+    if diagnostics is not None:diagnostics['semantic_ms']=round((time.perf_counter()-start)*1000,3)
+    with transaction() as db:
+        s=space_access(db,space)  # Membership may have changed during inference.
+        rows=[]
+        for match in matches:
+            current=db.execute('SELECT id,space,title,body,version FROM documents WHERE space=? AND id=? AND version=?',
+                               (space,match['id'],match['version'])).fetchone()
+            if current:rows.append(semantic.evidence(dict(current),match))
+        # Weak lexical candidates remain useful if local inference is absent or
+        # fails. Revalidate their versions after releasing the original lock.
+        seen={r['id'] for r in rows}
+        for old in lexical:
+            if old['id'] in seen:continue
+            live=db.execute('SELECT 1 FROM documents WHERE space=? AND id=? AND version=?',
+                            (space,old['id'],old['version'])).fetchone()
+            if live:rows.append(old);seen.add(old['id'])
+        rows=rows[:k]
+        audit(db,s['org'],'document.search',space,results=len(rows))
         return rows
 
 

@@ -5,8 +5,9 @@ does not resolve synonyms or infer whether a document answers a question.
 """
 import hashlib
 import re
+import time
 
-POLICY = 'team-lexical-passages-v3'
+POLICY = 'team-lexical-titles-v4'
 CANDIDATES = 256
 CONTEXT_BUDGET = 2400
 STOP = set('请帮 帮我 查询 一下 当前 团队 已有 资料 里面 已经 记录 具体 要求 然后 再帮 核对 信息 详细 基于 请先 有关 是什 什么 哪里 对应 分别 多少 的是 的活 的报 的考 的负 的具 的信 以及'.split())
@@ -34,6 +35,11 @@ def identifiers(query):
     return list(dict.fromkeys(m.group().casefold() for m in IDENTIFIER.finditer(query) if any(c.isdigit() for c in m.group())))
 
 
+def literal_query(query):
+    """Preserve exact keyword/code lookup; expand descriptive queries only."""
+    return bool(identifiers(query)) or len(query_terms(query))<=1
+
+
 def clause_terms(query):
     core=query.rsplit('：',1)[-1] if '：' in query else query
     parts=re.split(r'[、,，;；]|以及|并且',core)
@@ -55,17 +61,22 @@ def candidates(db,space,query,words,diagnostics=None):
     raw=tokenize(query)[:32]
     lanes=[('raw','document_search',raw,'',.5,128),
            ('normalized','document_search',words,'',.5,128),
-           ('title','document_passages',words,'title',1.,64),
+           ('title','document_titles',words,'title',1.,64),
            ('passage','document_passages',words,'body',1.,128)]
     lanes.extend((f'clause-{i}','document_passages',part,'body',.7,64)
                  for i,part in enumerate(clause_terms(query)))
-    fusion={};document_fusion={};seen_expressions=set();lane_counts={}
+    # Remove only absent single FTS tokens. Underscore-containing phrases are
+    # retained: unicode61 tokenizes them differently from our query tokenizer.
+    simple={w for w in raw+words if re.fullmatch(r'[a-z0-9]+|[\u3400-\u9fff]+',w)}
+    present={r[0] for r in db.execute('SELECT term FROM document_search_terms WHERE term IN ('+
+        ','.join('?' for _ in simple)+')',tuple(simple))} if simple else set()
+    fusion={};document_fusion={};seen_expressions=set();lane_counts={};rank_cache={};lane_ms={};cache_hits=0
     for name,table,terms,field,weight,limit in lanes:
         if not terms:continue
         expression=' OR '.join('"'+w+'"' for w in terms)
         condition=''
         if field=='title':
-            expression='title: ('+expression+')';condition=' AND start=0 AND end=0'
+            expression='title: ('+expression+')'
         elif field=='body':condition=' AND (start!=0 OR end!=0)'
         # Anchors supplement the unrestricted document lanes: a rare word in
         # a contact/title must not exclude a relevant project overview.
@@ -75,11 +86,23 @@ def candidates(db,space,query,words,diagnostics=None):
         key=(table,expression,condition)
         if key in seen_expressions:continue
         seen_expressions.add(key)
+        if table=='document_search':
+            terms=[w for w in terms if w not in simple or w in present]
+            expression=' OR '.join('"'+w+'"' for w in terms)
+        cache_key=(table,expression,condition,limit)
+        started=time.perf_counter()
         # Table names are internal constants, never user-controlled SQL.
-        rank_function = 'bm25(document_search,0,0,4,1)' if table=='document_search' else 'bm25(document_passages,0,0,0,0,4,1)'
-        ranks=db.execute(f'''SELECT id,{rank_function} AS score FROM {table}
-            WHERE {table} MATCH ? AND space=?{condition} ORDER BY score,id LIMIT ?''',
-            (expression,space,limit)).fetchall()
+        rank_function={'document_search':'bm25(document_search,0,0,4,1)',
+                       'document_titles':'bm25(document_titles,0,0,4)',
+                       'document_passages':'bm25(document_passages,0,0,0,0,4,1)'}[table]
+        if cache_key in rank_cache:
+            ranks=rank_cache[cache_key];cache_hits+=1
+        else:
+            ranks=db.execute(f'''SELECT id,{rank_function} AS score FROM {table}
+                WHERE {table} MATCH ? AND space=?{condition} ORDER BY score,id LIMIT ?''',
+                (expression,space,limit)).fetchall() if expression else []
+            rank_cache[cache_key]=ranks
+        lane_ms[name]=round((time.perf_counter()-started)*1000,3)
         ids=list(dict.fromkeys(row['id'] for row in ranks))
         lane_counts[name]=len(ids)
         for position,identity in enumerate(ids):
@@ -88,7 +111,8 @@ def candidates(db,space,query,words,diagnostics=None):
             if table=='document_search':document_fusion[identity]=document_fusion.get(identity,0)+contribution
     selected=sorted(fusion,key=lambda identity:(-fusion[identity],identity))[:CANDIDATES]
     if diagnostics is not None:
-        diagnostics.update(candidate_ids=selected,pretrim_count=len(fusion),lane_counts=lane_counts,anchor_terms=anchors)
+        diagnostics.update(candidate_ids=selected,pretrim_count=len(fusion),lane_counts=lane_counts,anchor_terms=anchors,
+                           lane_ms=lane_ms,rank_cache_hits=cache_hits)
     if not selected:return []
     placeholders=','.join('?' for _ in selected)
     rows=[dict(r) for r in db.execute(f'''SELECT d.id,d.space,d.title,d.body,d.version,
@@ -169,6 +193,7 @@ def rerank(rows, words, query, k):
         # perturbing the document-lane tie bonus of already recalled sources.
         position=row.pop('_document_position',index)
         row['lexical_score']=round(coverage+title_coverage+.08/(position+1),6)
+        row['query_coverage']=round(coverage,6)
         ranked.append((row,terms))
     # Diversify near-duplicate results rather than allowing repeated index pages
     # to occupy every context slot. Preserve numbers and dates in token sets.

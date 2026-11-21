@@ -73,6 +73,7 @@ backend/pptgen/assets/node_modules/
 
 # Local handoff notes and generated evaluation evidence (may contain host details).
 /HANDOFF.md
+/models/
 /docs/evaluation/*
 !/docs/evaluation/README.md
 *.sqlite

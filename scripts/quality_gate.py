@@ -3,6 +3,7 @@ import argparse,hashlib,json,os,shutil,subprocess,sys,tempfile,time
 from pathlib import Path
 
 ROOT=Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(ROOT))
 OUT=ROOT/'build/quality'
 REPORT=OUT/'gate.json'
 def fingerprint():
@@ -15,6 +16,11 @@ def fingerprint():
             if p.is_file() and p.suffix in {'.py','.js','.mjs','.cjs','.ts','.vue','.css','.html','.json','.png','.svg','.woff2','.txt','.ps1','.iss','.yml','.yaml'}:paths.append(p)
     h=hashlib.sha256()
     for p in sorted(paths):h.update(p.relative_to(ROOT).as_posix().encode());h.update(p.read_bytes())
+    model=Path(os.environ.get('PM_TEAM_MODEL_DIR') or ROOT/'models/team-e5')
+    for name in ('model.onnx','tokenizer.json'):
+        p=model/name;h.update(name.encode())
+        if p.is_file():
+            with p.open('rb') as stream:h.update(hashlib.file_digest(stream,'sha256').digest())
     return h.hexdigest()
 
 def main():
@@ -35,13 +41,17 @@ def main():
     env={**os.environ,'PM_DATA_DIR':str(home/'data'),'PM_SKILLS_DIR':str(home/'skills'),'PM_APP_HOME':str(home),'LOCALAPPDATA':str(home/'local')}
     steps=[('backend',[sys.executable,'-m','unittest','discover','-s','backend/tests']),
            ('ai-evaluation',[sys.executable,'scripts/evaluate_ai_controls.py']),
-           ('team-rag',[sys.executable,'scripts/evaluate_team_rag.py','--output','build/quality/team-rag','--check']),
+           ('team-rag',[sys.executable,'scripts/evaluate_team_rag.py','--output','build/quality/team-rag','--check',
+                        '--semantic-model',str(Path(os.environ.get('PM_TEAM_MODEL_DIR') or ROOT/'models/team-e5'))]),
+           ('team-cross-language',[sys.executable,'scripts/evaluate_team_cross_language.py','--output','build/quality/team-cross-language','--check']),
            ('markdown',[node,'--test','frontend/tests/markdown.test.mjs','frontend/tests/event-stream.test.mjs']),
            ('resume-output',[npm,'--prefix','resume-app','run','test:resume-output']),
            ('ai-worker',[npm,'--prefix','resume-app','run','test:ai-worker']),
            ('resume-build',[npm,'--prefix','resume-app','run','build']),
            ('visual',[sys.executable,'scripts/visual_regression.py'])]
     try:
+        from backend.team_semantic import available
+        if not available():raise RuntimeError('Install backend/requirements-semantic.txt and run scripts/prepare_team_semantic.py before the full quality gate')
         for name,command in steps:
             start=time.monotonic()
             print('Checking '+name,flush=True)

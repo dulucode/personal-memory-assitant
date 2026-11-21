@@ -15,8 +15,42 @@ class PassageIndexTests(unittest.TestCase):
     tearDown=fixtures.TeamTests.tearDown
     join=fixtures.TeamTests.join
 
+    def test_v3_title_upgrade_is_atomic_and_readonly_health_still_works(self):
+        with account_scope(self.ids[0]):
+            doc=teams.save_document(self.space,'离线检索标题','原始资料保持不变')
+            with closing(sqlite3.connect(self.root/'teams.sqlite3')) as db:
+                db.execute('DROP TABLE document_titles')
+                db.execute('DROP TABLE space_revisions')
+                for action in ('insert','update','delete'):db.execute('DROP TRIGGER documents_revision_'+action)
+                db.execute('DROP TABLE document_search_terms')
+                db.execute('PRAGMA user_version=3');db.commit()
+                self.assertFalse(any(team_index.health(db).values()))
+            with patch.object(team_index,'_backfill_titles',side_effect=RuntimeError('synthetic failure')):
+                with self.assertRaises(RuntimeError):
+                    with teams.transaction():pass
+            with closing(sqlite3.connect(self.root/'teams.sqlite3')) as db:
+                self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0],3)
+                self.assertIsNone(db.execute("SELECT name FROM sqlite_master WHERE name='document_titles'").fetchone())
+            self.assertEqual(teams.search(self.space,'离线检索标题')[0]['id'],doc['id'])
+            with teams.transaction() as db:
+                self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0],4)
+                self.assertFalse(any(team_index.health(db).values()))
+
+    def test_title_health_and_phrase_query_are_not_hidden_by_lane_cache(self):
+        with account_scope(self.ids[0]):
+            doc=teams.save_document(self.space,'alpha_beta 项目','alpha_beta 的最终地点是青谷港')
+            self.assertEqual(teams.search(self.space,'alpha_beta')[0]['id'],doc['id'])
+            self.assertEqual(teams.search(self.space,'完全不存在词'),[])
+            with teams.transaction() as db:
+                db.execute('DELETE FROM document_titles WHERE id=?',(doc['id'],))
+                self.assertEqual(team_index.health(db)['missing_or_stale_titles'],1)
+
     def legacy_database(self):
         with closing(sqlite3.connect(self.root/'teams.sqlite3')) as db:
+            db.execute('DROP TABLE document_titles')
+            db.execute('DROP TABLE space_revisions')
+            for action in ('insert','update','delete'):db.execute('DROP TRIGGER documents_revision_'+action)
+            db.execute('DROP TABLE document_search_terms')
             db.execute('DROP TABLE document_passages')
             db.execute('DROP TABLE space_title_terms')
             db.execute('DROP TABLE document_retrieval')
@@ -30,7 +64,7 @@ class PassageIndexTests(unittest.TestCase):
             self.assertEqual(found['id'],doc['id'])
             self.assertEqual(teams.read_document(doc['id'])['body'],doc['body'])
             with teams.transaction() as db:
-                self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0],3)
+                self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0],4)
                 self.assertFalse(any(team_index.health(db).values()))
             for span in found['evidence_spans']:
                 self.assertNotIn('text',span)

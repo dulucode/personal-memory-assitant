@@ -117,6 +117,7 @@ class ExcerptTests(unittest.TestCase):
             report['summary'].append({'strategy':strategy,'scale':100,'noise':'high','k':8,'dimension':'kind','value':'long',
                 'metrics':{'recall':recall}})
         self.assertFalse(acceptance(report,baseline)['passed'])
+
         baseline['subgroup_comparisons']=['round6']
         report['summary'][-3]['metrics']['recall']=1.0
         report['summary'][-1]['metrics']['recall']=.9
@@ -125,6 +126,20 @@ class ExcerptTests(unittest.TestCase):
         self.assertTrue(result['historical_tradeoffs'])
         report['summary'][-1]['metrics']['recall']=.8
         self.assertFalse(acceptance(report,baseline)['passed'])
+
+    def test_enabled_local_semantic_gate_cannot_pass_with_unrecovered_seed_cases(self):
+        baseline={'version':'fixture','dataset_sha256':'gold','legacy_sha256':'old','required_scales':[100],
+            'required_noise':['high'],'k':8,'minimum':{'recall':.8},'minimum_semantic_recall_at_8':1.,
+            'expected_counts':{'questions':2,'positive':1,'negative':1},'max_unanswerable_nonempty_rate':0,'regression_tolerance':.01}
+        report={'dataset_sha256':'gold','legacy_sha256':'old','local_semantic':{'enabled':True},'summary':[]}
+        for strategy in ('round5','current'):
+            report['summary'].append({'strategy':strategy,'scale':100,'noise':'high','k':8,'dimension':'overall',
+                'questions':2,'positive':1,'negative':1,'metrics':{'recall':.95,'unanswerable_nonempty_rate':0}})
+        semantic={'strategy':'current','scale':100,'noise':'high','k':8,'dimension':'kind','value':'semantic_gap','metrics':{'recall':0.}}
+        report['summary'].append(semantic)
+        self.assertFalse(acceptance(report,baseline)['passed'])
+        semantic['metrics']['recall']=1.
+        self.assertTrue(acceptance(report,baseline)['passed'])
 
 
 class SearchTests(unittest.TestCase):
