@@ -17,10 +17,13 @@ REVISION='614241f622f53c4eeff9890bdc4f31cfecc418b3'
 FILES={
     'model.onnx':('onnx/model_qint8_avx512_vnni.onnx','dd476dd0c2514e9b9be83aeb3853fac0763e0bdf4a71645407587d77c48a2d88'),
     'tokenizer.json':('tokenizer.json','0b44a9d7b51c3c62626640cda0e2c2f70fdacdc25bbbd68038369d14ebdf4c39'),  # gitleaks:allow -- public artifact SHA256, not a credential
+    'model-portable.onnx':(None,'572f37235c3c4169d8a27dbf7e9dfb669faecad3dc1eca653144cb6b15a00965'),
 }
-POLICY='team-local-e5-independent-v2'
+INFERENCE_FILE='model-portable.onnx'
+POLICY='team-local-e5-portable-v3'
 ENCODING_PROFILE={'batch_size':1,'padding':'per-passage','deterministic_compute':True,
-                  'x64_quant_precision':'1','intra_op_threads':2,'inter_op_threads':1,
+                  'matrix_precision':'fp32-from-source-quantized-weights','graph_optimization':'extended',
+                  'intra_op_threads':2,'inter_op_threads':1,
                   'similarity':'float64-reduction-rounded-6','tie_break':'source-content-sha256-then-id'}
 CACHE_BYTES=32*1024*1024
 _models={}
@@ -65,10 +68,8 @@ class Encoder:
         ort.disable_telemetry_events()
         options=ort.SessionOptions();options.intra_op_num_threads=2;options.inter_op_num_threads=1
         options.use_deterministic_compute=True
-        # Avoid U8S8 saturation on x64 CPUs without VNNI. This is independent
-        # of the batch-cohort defect addressed by singleton inference below.
-        options.add_session_config_entry('session.x64quantprecision','1')
-        self.session=ort.InferenceSession(str(directory/'model.onnx'),sess_options=options,providers=['CPUExecutionProvider'])
+        options.graph_optimization_level=ort.GraphOptimizationLevel.ORT_ENABLE_EXTENDED
+        self.session=ort.InferenceSession(str(directory/INFERENCE_FILE),sess_options=options,providers=['CPUExecutionProvider'])
         self.tokenizer=Tokenizer.from_file(str(directory/'tokenizer.json'))
         pad=self.tokenizer.token_to_id('<pad>')
         if pad is None:pad=self.tokenizer.token_to_id('[PAD]')
@@ -79,10 +80,9 @@ class Encoder:
     def encode(self,texts):
         """A passage must not change when other passages enter/leave the cache.
 
-        Dynamic INT8 quantization uses activation ranges across the input tensor.
-        Mixed-length batches therefore change both padding and quantization of
-        otherwise identical passages. Keep inference and padding per passage;
-        serializing batches alone does not make their vectors independent.
+        The portable graph removes dynamic activation quantization. Singleton
+        inference additionally keeps padding and reduction shapes independent
+        of cache hits, peer passages and document processing order.
         """
         np=self.np
         with self.lock:

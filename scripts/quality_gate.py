@@ -17,7 +17,7 @@ def fingerprint():
     h=hashlib.sha256()
     for p in sorted(paths):h.update(p.relative_to(ROOT).as_posix().encode());h.update(p.read_bytes())
     model=Path(os.environ.get('PM_TEAM_MODEL_DIR') or ROOT/'models/team-e5')
-    for name in ('model.onnx','tokenizer.json'):
+    for name in ('model.onnx','tokenizer.json','model-portable.onnx'):
         p=model/name;h.update(name.encode())
         if p.is_file():
             with p.open('rb') as stream:h.update(hashlib.file_digest(stream,'sha256').digest())

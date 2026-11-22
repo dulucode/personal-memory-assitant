@@ -20,6 +20,10 @@ def prepare(directory):
             with destination.open('rb') as file:
                 if hashlib.file_digest(file,'sha256').hexdigest()==expected:
                     print(name+': verified',flush=True);continue
+        if remote is None:
+            from backend.team_semantic_model import prepare_portable
+            prepare_portable(directory/'model.onnx',destination)
+            print(name+': prepared and verified offline',flush=True);continue
         temporary=directory/(name+'.part');started=time.monotonic();digest=hashlib.sha256();size=0
         url=f'https://huggingface.co/{MODEL_ID}/resolve/{REVISION}/{remote}'
         with httpx.stream('GET',url,follow_redirects=True,timeout=45) as response:

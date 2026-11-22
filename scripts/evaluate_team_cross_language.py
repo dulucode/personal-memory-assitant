@@ -84,7 +84,8 @@ def worker(args):
         (eight['metrics']['recall']>=baseline['minimum_recall_at_8'],'Recall@8'),
         (eight['evidence_recall_at_8']>=baseline['minimum_evidence_recall_at_8'],'Evidence Recall@8')]:
         if not ok:failures.append(label)
-    report={'profile':'challenge-development-regression' if args.challenge else 'frozen-original','model':semantic.MODEL_ID,'revision':semantic.REVISION,'model_sha256':semantic.FILES['model.onnx'][1],
+    report={'profile':'challenge-development-regression' if args.challenge else 'frozen-original','model':semantic.MODEL_ID,'revision':semantic.REVISION,'model_sha256':semantic.FILES[semantic.INFERENCE_FILE][1],
+        'source_model_sha256':semantic.FILES['model.onnx'][1],
         'source_sha256':{f:hashlib.sha256((ROOT/f).read_bytes().replace(b'\r\n',b'\n')).hexdigest() for f in ('backend/collaboration.py','backend/team_retrieval.py','backend/team_semantic.py','backend/evaluation/team_cross_language.py','backend/evaluation/team_language_challenge.py','scripts/evaluate_team_cross_language.py','qa/team-cross-language-baseline.json','qa/team-language-challenge-baseline.json')},
         'runtime':{'onnxruntime':importlib.metadata.version('onnxruntime'),'tokenizers':importlib.metadata.version('tokenizers'),
                    'encoding_profile':semantic.ENCODING_PROFILE,'semantic_policy':semantic.POLICY},

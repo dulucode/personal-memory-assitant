@@ -49,3 +49,12 @@ class QualityGateTests(unittest.TestCase):
         (model/'model.onnx').write_bytes(b'synthetic changed model')
         with patch('sys.argv',['gate','--verify-existing']):
             with self.assertRaises(SystemExit):gate.main()
+
+    def test_changed_portable_graph_invalidates_passing_gate(self):
+        model=self.root/'models/team-e5';model.mkdir(parents=True)
+        derived=model/'model-portable.onnx';derived.write_bytes(b'synthetic prepared graph')
+        gate.OUT.mkdir()
+        gate.REPORT.write_text(json.dumps({'status':'passed','source_sha256':gate.fingerprint()}))
+        derived.write_bytes(b'changed graph')
+        with patch('sys.argv',['gate','--verify-existing']):
+            with self.assertRaises(SystemExit):gate.main()

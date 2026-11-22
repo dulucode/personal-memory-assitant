@@ -36,7 +36,7 @@ def evaluate(output,check):
     from backend.evaluation.team_language_challenge import dataset as challenge
     if not semantic.available():raise RuntimeError('Verified local model and optional runtime are required')
     sources={p:hashlib.sha256((ROOT/p).read_bytes().replace(b'\r\n',b'\n')).hexdigest() for p in (
-        'backend/team_semantic.py','backend/evaluation/team_cross_language.py',
+        'backend/team_semantic.py','backend/team_semantic_model.py','backend/evaluation/team_cross_language.py',
         'backend/evaluation/team_language_challenge.py','scripts/evaluate_team_rank_stability.py')}
     scenarios=('cold-original','cold-reverse','cold-shuffle','partial-cache','evicted-cache','restart-one-thread')
     trials=[];fingerprints={};failures=[]
@@ -47,8 +47,8 @@ def evaluate(output,check):
         if scenario=='restart-one-thread':
             opts=ort.SessionOptions();opts.intra_op_num_threads=1;opts.inter_op_num_threads=1
             opts.use_deterministic_compute=True
-            opts.add_session_config_entry('session.x64quantprecision','1')
-            model.session=ort.InferenceSession(str(semantic.model_dir()/'model.onnx'),sess_options=opts,providers=['CPUExecutionProvider'])
+            opts.graph_optimization_level=ort.GraphOptimizationLevel.ORT_ENABLE_EXTENDED
+            model.session=ort.InferenceSession(str(semantic.model_dir()/semantic.INFERENCE_FILE),sess_options=opts,providers=['CPUExecutionProvider'])
         for label,fixture in (('original',original),('challenge',challenge)):
             documents,cases,_=fixture();dataset_hash=digest((documents,cases))
             rng=random.Random('rank-replay-'+scenario+'-'+label)
@@ -91,10 +91,12 @@ def evaluate(output,check):
                 expected=baseline['dataset_sha256'][label]
                 if any(t['dataset_sha256']!=expected for t in trials if t['dataset']==label):failures.append(label+': dataset changed')
     report={'policy':semantic.POLICY,'encoding_profile':semantic.ENCODING_PROFILE,
-            'source_sha256':sources,'model_sha256':semantic.FILES['model.onnx'][1],
+            'source_sha256':sources,'model_sha256':semantic.FILES[semantic.INFERENCE_FILE][1],
+            'source_model_sha256':semantic.FILES['model.onnx'][1],
             'runtime':{'python':platform.python_version(),'platform':sys.platform,'machine':platform.machine(),
                        'processor':platform.processor(),'onnxruntime':importlib.metadata.version('onnxruntime'),
-                       'tokenizers':importlib.metadata.version('tokenizers'),'ort_build':ort.get_build_info()},
+                       'tokenizers':importlib.metadata.version('tokenizers'),'numpy':importlib.metadata.version('numpy'),
+                       'ort_build':ort.get_build_info()},
             'rank_sha256':fingerprints,'trials':trials,'offline_network_blocked':True,'paid_model_calls':False,
             'acceptance':{'passed':not failures,'frozen_cross_environment_check':check,'failures':failures},
             'limits':['Synthetic development regression, not blinded relevance validation.',

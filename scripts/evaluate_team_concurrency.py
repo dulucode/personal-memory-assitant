@@ -125,7 +125,8 @@ def worker(args):
     if source_hashes()!=initial_sources:raise RuntimeError('Sources changed during benchmark; rerun')
     report={'label':args.label,'source_sha256':initial_sources,
         'runtime':{'python':sys.version.split()[0],'cpu_count':os.cpu_count()},'scales':args.scales,'workers':args.workers,
-        'actual_local_semantic':args.semantic,'model_sha256':semantic.FILES['model.onnx'][1] if args.semantic else None,
+        'actual_local_semantic':args.semantic,'model_sha256':semantic.FILES[semantic.INFERENCE_FILE][1] if args.semantic else None,
+        'semantic_policy':semantic.POLICY if args.semantic else None,
         'summary':summaries,'traces':traces,'warmups':cold,'offline_network_blocked':True,'paid_model_calls':False,
         'limits':['Threaded service entry points with live accounts and SQLite, not TCP/HTTPS or separate computers.',
                   'One process on this computer; short closed-loop batches, not sustained production capacity.',

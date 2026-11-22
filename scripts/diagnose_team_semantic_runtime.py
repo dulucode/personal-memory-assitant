@@ -48,7 +48,7 @@ def main():
         del model
     report={'runtime':{'python':platform.python_version(),'processor':platform.processor(),
                        **{name:importlib.metadata.version(name) for name in ('numpy','onnxruntime','tokenizers')}},
-            'model_sha256':semantic.FILES['model.onnx'][1],'profiles':profiles,
+            'model_sha256':semantic.FILES[semantic.INFERENCE_FILE][1],'inference_file':semantic.INFERENCE_FILE,'profiles':profiles,
             'paid_model_calls':False,'offline_network_blocked':True,'data':'Synthetic fixed bilingual seed passages and questions only'}
     output.mkdir(parents=True,exist_ok=True)
     (output/'report.json').write_text(json.dumps(report,indent=2),encoding='utf8')
