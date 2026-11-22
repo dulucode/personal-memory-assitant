@@ -1,0 +1,30 @@
+name: Offline semantic CPU diagnostic
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  vectors:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Install local CPU dependencies
+        run: python -m pip install -r backend/requirements-semantic.txt numpy
+      - uses: actions/cache@v4
+        with:
+          path: models/team-e5
+          key: local-e5-dd476dd0c2514e9b-0b44a9d7b51c3c62
+      - name: Verify public model files
+        run: python scripts/prepare_team_semantic.py
+      - name: Compare graph execution profiles offline
+        run: python scripts/diagnose_team_semantic_runtime.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: semantic-runtime-vectors
+          path: build/team-runtime-probe/
+          retention-days: 7
