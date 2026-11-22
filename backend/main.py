@@ -7,6 +7,8 @@
 from __future__ import annotations
 
 import logging
+import asyncio
+from contextlib import asynccontextmanager
 import os
 from pathlib import Path
 
@@ -46,7 +48,17 @@ logging.basicConfig(
 log = logging.getLogger("personal-memory")
 
 
+@asynccontextmanager
+async def app_lifespan(app):
+    from . import runtime_paths,team_semantic_warmup
+    root=runtime_paths.ROOT_DATA_DIR
+    if server_mode.enabled():team_semantic_warmup.start(root)
+    try:yield
+    finally:await asyncio.to_thread(team_semantic_warmup.stop,root)
+
+
 app = FastAPI(
+    lifespan=app_lifespan,
     title="个人记忆助手 · Personal Memory",
     version=VERSION,
     description="个人记忆系统 · DeepSeek + 本地向量检索 · FastAPI + 原生前端（含 AI 简历、学术PPT 子应用）",

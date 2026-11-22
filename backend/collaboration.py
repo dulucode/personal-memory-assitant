@@ -314,7 +314,10 @@ def save_document(space, title, body, identity=None, version=None, file=None):
             fid = uuid4().hex
             db.execute('INSERT INTO files VALUES (?,?,?,?,?,?)', (fid, identity, name, len(content), hashlib.sha256(content).hexdigest(), content))
         audit(db, s['org'], 'document.update' if version is not None else 'document.publish', identity)
-        return document(db, identity)
+        result=document(db, identity)
+    from . import team_semantic_warmup
+    team_semantic_warmup.enqueue(runtime_paths.ROOT_DATA_DIR,result,runtime_paths.account_id.get())
+    return result
 
 
 def list_documents(space):
@@ -385,7 +388,8 @@ def search(space, query, k=5, *, diagnostics=None):
         strong=rows and (max(row['query_coverage'] for row in rows)>=.75 or anchored)
         lexical=rows
         expand=not (strong or retrieval.literal_query(query) or not words or not semantic.available())
-        documents=[dict(r) for r in db.execute('SELECT id,space,title,body,version FROM documents WHERE space=?',(space,))] if expand else []
+        cache_root=str(runtime_paths.ROOT_DATA_DIR.resolve()) if expand else ''
+        documents=[dict(r,_vector_cache_root=cache_root) for r in db.execute('SELECT id,space,title,body,version FROM documents WHERE space=?',(space,))] if expand else []
     # Both expensive lexical reads and CPU inference stay outside the writer.
     matches=[]
     if expand:
@@ -394,6 +398,13 @@ def search(space, query, k=5, *, diagnostics=None):
         except Exception:
             if diagnostics is not None:diagnostics['semantic_status']='unavailable'
         if diagnostics is not None:diagnostics['semantic_ms']=round((time.perf_counter()-start)*1000,3)
+        if matches:
+            from . import team_reranker
+            rerank_start=time.perf_counter()
+            try:matches=team_reranker.rerank(documents,query,matches,diagnostics)
+            except Exception:
+                if diagnostics is not None:diagnostics['rerank_status']='unavailable'
+            if diagnostics is not None:diagnostics['rerank_ms']=round((time.perf_counter()-rerank_start)*1000,3)
     with transaction() as db:
         s=space_access(db,space)  # Membership may have changed during inference.
         rows=[]

@@ -21,6 +21,11 @@ def fingerprint():
         p=model/name;h.update(name.encode())
         if p.is_file():
             with p.open('rb') as stream:h.update(hashlib.file_digest(stream,'sha256').digest())
+    reranker=Path(os.environ.get('PM_TEAM_RERANK_MODEL_DIR') or ROOT/'models/team-reranker')
+    for name in ('model.onnx','tokenizer.json'):
+        p=reranker/name;h.update(('reranker/'+name).encode())
+        if p.is_file():
+            with p.open('rb') as stream:h.update(hashlib.file_digest(stream,'sha256').digest())
     return h.hexdigest()
 
 def main():
@@ -38,7 +43,7 @@ def main():
     if not npm or not node:raise SystemExit('Node and npm are required')
     temporary=tempfile.TemporaryDirectory(prefix='gate-',dir=ROOT/'build')
     home=Path(temporary.name).resolve();assert home.is_relative_to((ROOT/'build').resolve())
-    env={**os.environ,'PM_DATA_DIR':str(home/'data'),'PM_SKILLS_DIR':str(home/'skills'),'PM_APP_HOME':str(home),'LOCALAPPDATA':str(home/'local')}
+    env={**os.environ,'PM_DATA_DIR':str(home/'data'),'PM_SKILLS_DIR':str(home/'skills'),'PM_APP_HOME':str(home),'LOCALAPPDATA':str(home/'local'),'PM_TEAM_PREWARM':'off'}
     steps=[('backend',[sys.executable,'-m','unittest','discover','-s','backend/tests']),
            ('ai-evaluation',[sys.executable,'scripts/evaluate_ai_controls.py']),
            ('team-rag',[sys.executable,'scripts/evaluate_team_rag.py','--output','build/quality/team-rag','--check',
@@ -48,6 +53,8 @@ def main():
                                        '--output','build/quality/team-language-challenge','--check']),
            ('team-rank-stability',[sys.executable,'scripts/evaluate_team_rank_stability.py',
                                   '--output','build/quality/team-rank-stability','--check']),
+           ('team-vector-cache',[sys.executable,'scripts/evaluate_team_vector_cache.py','--output','build/quality/team-vector-cache']),
+           ('team-reranker',[sys.executable,'scripts/evaluate_team_reranker.py','--check','--output','build/quality/team-reranker']),
            ('team-concurrency',[sys.executable,'scripts/evaluate_team_concurrency.py','--scales','1000','--workers','1,4,8,16',
                                 '--output','build/quality/team-concurrency','--check']),
            ('markdown',[node,'--test','frontend/tests/markdown.test.mjs','frontend/tests/event-stream.test.mjs']),
@@ -58,6 +65,8 @@ def main():
     try:
         from backend.team_semantic import available
         if not available():raise RuntimeError('Install backend/requirements-semantic.txt and run scripts/prepare_team_semantic.py before the full quality gate')
+        from backend.team_reranker import available as reranker_available
+        if not reranker_available():raise RuntimeError('Prepare the pinned public local reranker before the full quality gate')
         for name,command in steps:
             start=time.monotonic()
             print('Checking '+name,flush=True)

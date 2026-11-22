@@ -4,6 +4,7 @@ Lexical results retain priority. Numeric embeddings are cached by space, documen
 version and source hash; cached entries never grant access to a document.
 """
 from collections import OrderedDict
+from contextlib import closing
 import hashlib
 import importlib.util
 import os
@@ -75,7 +76,7 @@ class Encoder:
         if pad is None:pad=self.tokenizer.token_to_id('[PAD]')
         self.tokenizer.enable_padding(pad_id=pad if pad is not None else 0)
         self.tokenizer.enable_truncation(max_length=512)
-        self.lock=RLock();self.cache=OrderedDict();self.cache_bytes=0;self.np=np
+        self.lock=RLock();self.cache=OrderedDict();self.cache_bytes=0;self.np=np;self.query_cache=OrderedDict()
 
     def encode(self,texts):
         """A passage must not change when other passages enter/leave the cache.
@@ -86,6 +87,9 @@ class Encoder:
         """
         np=self.np
         with self.lock:
+            query_key=hashlib.sha256(texts[0].encode()).hexdigest() if len(texts)==1 and texts[0].startswith('query: ') else None
+            if query_key in self.query_cache:
+                self.query_cache.move_to_end(query_key);return self.query_cache[query_key].copy()
             vectors=[]
             for text in texts:
                 encoding=self.tokenizer.encode(text)
@@ -96,7 +100,11 @@ class Encoder:
                 mask=values['attention_mask'][...,None]
                 pooled=(output*mask).sum(axis=1,dtype=np.float64)/np.maximum(mask.sum(axis=1),1)
                 vectors.append((pooled/np.maximum(np.linalg.norm(pooled,axis=1,keepdims=True),1e-12)).astype(np.float32))
-            return np.concatenate(vectors) if vectors else np.empty((0,384),dtype=np.float32)
+            result=np.concatenate(vectors) if vectors else np.empty((0,384),dtype=np.float32)
+            if query_key:
+                self.query_cache[query_key]=result.copy()
+                while len(self.query_cache)>256:self.query_cache.popitem(last=False)
+            return result
 
     def _prepare(self,doc):
         self.tokenizer.enable_truncation(max_length=64)
@@ -120,31 +128,45 @@ class Encoder:
             _,(_,old)=self.cache.popitem(last=False);self.cache_bytes-=old.nbytes+len(old)*16
         self.cache[key]=item;self.cache_bytes+=cost
 
-    def _batch(self,pending):
+    def _batch(self,pending,stores):
         texts=[text for _,_,_,pieces in pending for text in pieces]
         vectors=self.np.concatenate([self.encode(texts[i:i+32]) for i in range(0,len(texts),32)])
         offset=0
         for doc,key,ranges,pieces in pending:
             item=(ranges,vectors[offset:offset+len(pieces)].copy());offset+=len(pieces)
             self._store(key,item)
+            root=doc.get('_vector_cache_root')
+            if root:stores[root].put(key,hashlib.sha256((doc['space']+'\n'+doc['id']).encode()).hexdigest(),item)
             yield doc,item,False
 
     def documents(self,documents):
+        from .team_vector_cache import Store
         with self.lock:
-            pending=[];count=0
-            for doc in documents:
-                key=(POLICY,doc['space'],doc['id'],doc['version'],hashlib.sha256((doc['title']+'\n'+doc['body']).encode()).hexdigest())
-                if key in self.cache:
-                    self.cache.move_to_end(key)
-                    yield doc,self.cache[key],True
-                    continue
-                ranges,texts=self._prepare(doc);pending.append((doc,key,ranges,texts));count+=len(texts)
-                if count>=32:
-                    yield from self._batch(pending);pending=[];count=0
-            if pending:yield from self._batch(pending)
+            pending=[];count=0;stores={}
+            try:
+                for doc in documents:
+                    root=doc.get('_vector_cache_root','')
+                    key=(root,POLICY,FILES[INFERENCE_FILE][1],FILES['tokenizer.json'][1],
+                         doc['space'],doc['id'],doc['version'],hashlib.sha256((doc['title']+'\n'+doc['body']).encode()).hexdigest())
+                    if key in self.cache:
+                        self.cache.move_to_end(key)
+                        yield doc,self.cache[key],True
+                        continue
+                    if root:
+                        if root not in stores:stores[root]=Store(root)
+                        item=stores[root].get(key,len(doc['body']),self.np)
+                        if item is not None:
+                            self._store(key,item);yield doc,item,True
+                            continue
+                    ranges,texts=self._prepare(doc);pending.append((doc,key,ranges,texts));count+=len(texts)
+                    if count>=32:
+                        yield from self._batch(pending,stores);pending=[];count=0
+                if pending:yield from self._batch(pending,stores)
+            finally:
+                for store in stores.values():store.close()
 
     def document(self,doc):
-        _,item,cached=next(self.documents([doc]))
+        with closing(self.documents([doc])) as rows:_,item,cached=next(rows)
         return item,cached
 
 
@@ -159,11 +181,11 @@ def search(documents,query,k,diagnostics=None):
     """Called outside the team transaction; caller must recheck live access."""
     documents=[d for d in documents if d['body'].strip() and opposite_script(query,d['title']+'\n'+d['body'])]
     if not documents or not available():return []
-    model=encoder();q=model.encode(['query: '+query])[0]
+    model=encoder();q=model.encode(['query: '+query])[0].astype(model.np.float64)
     ranked=[];hits=0
     for doc,(ranges,vectors),cached in model.documents(documents):
         hits+=cached
-        scores=(vectors.astype(model.np.float64)*q.astype(model.np.float64)).sum(axis=1)
+        scores=(vectors.astype(model.np.float64)*q).sum(axis=1)
         best=int(model.np.argmax(scores));similarity=float(scores[best])
         # E5 similarity is a ranking signal. An arbitrary absolute threshold
         # cannot establish that the source actually answers the question.

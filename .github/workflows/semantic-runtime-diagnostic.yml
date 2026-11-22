@@ -5,6 +5,8 @@ on:
       - scripts/diagnose_team_semantic_runtime.py
       - backend/team_semantic.py
       - backend/team_semantic_model.py
+      - backend/team_reranker.py
+      - qa/team-reranker-baseline.json
       - qa/team-rank-stability-baseline.json
       - .github/workflows/semantic-runtime-diagnostic.yml
   workflow_dispatch:
@@ -36,10 +38,18 @@ jobs:
           restore-keys: local-e5-dd476dd0c2514e9b-0b44a9d7b51c3c62
       - name: Verify public model files
         run: python scripts/prepare_team_semantic.py
+      - uses: actions/cache@v4
+        with:
+          path: models/team-reranker
+          key: team-reranker-fp32-3e9a03ed1e966f7c-62c24cdc13d4c995
+      - name: Verify public pair model files
+        run: python scripts/prepare_team_reranker.py
       - name: Compare graph execution profiles offline
         run: python scripts/diagnose_team_semantic_runtime.py
       - name: Verify frozen complete rankings offline
         run: python scripts/evaluate_team_rank_stability.py --check --output build/team-runtime-probe/rank-replay
+      - name: Verify selective reranking offline
+        run: python scripts/evaluate_team_reranker.py --check --output build/team-runtime-probe/rerank-replay
       - uses: actions/upload-artifact@v4
         if: always()
         with:

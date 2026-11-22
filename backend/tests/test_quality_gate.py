@@ -58,3 +58,12 @@ class QualityGateTests(unittest.TestCase):
         derived.write_bytes(b'changed graph')
         with patch('sys.argv',['gate','--verify-existing']):
             with self.assertRaises(SystemExit):gate.main()
+
+    def test_changed_reranker_model_invalidates_passing_gate(self):
+        model=self.root/'models/team-reranker';model.mkdir(parents=True)
+        weight=model/'model.onnx';weight.write_bytes(b'synthetic pair model')
+        gate.OUT.mkdir()
+        gate.REPORT.write_text(json.dumps({'status':'passed','source_sha256':gate.fingerprint()}))
+        weight.write_bytes(b'changed pair model')
+        with patch('sys.argv',['gate','--verify-existing']):
+            with self.assertRaises(SystemExit):gate.main()

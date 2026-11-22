@@ -76,6 +76,8 @@ npm ci --prefix qa
 
 跨环境第一名波动的后续修复见 [排序稳定性说明](docs/RAG_RANK_STABILITY.md)：逐片段独立编码、离线转换的浮点矩阵计算、内容同分排序，以及 40 题 × 六种顺序/缓存/线程场景的完整前八名指纹门禁；干扰集仍有三题第一名错误，稳定性和正确率分别记录。
 
+后续 [向量持久化与选择性重排](docs/RAG_CACHE_SELECTIVE_RERANK.md) 增加重启复用、保存后后台预热及少量候选比较；记录提速、准确率增益、直接重排失败和剩余方位混淆，保留原基础排序门禁。
+
 - [第一轮：自动检查与诊断](docs/QUALITY_ROUND1.md)
 - [第二轮：事务与任务恢复](docs/RELIABILITY_ROUND2.md)
 - [第三轮：AI 质量、成本与安全](docs/AI_CONTROLS_ROUND3.md)
