@@ -18,7 +18,10 @@ FILES={
     'model.onnx':('onnx/model_qint8_avx512_vnni.onnx','dd476dd0c2514e9b9be83aeb3853fac0763e0bdf4a71645407587d77c48a2d88'),
     'tokenizer.json':('tokenizer.json','0b44a9d7b51c3c62626640cda0e2c2f70fdacdc25bbbd68038369d14ebdf4c39'),  # gitleaks:allow -- public artifact SHA256, not a credential
 }
-POLICY='team-local-e5-cross-script-v1'
+POLICY='team-local-e5-independent-v2'
+ENCODING_PROFILE={'batch_size':1,'padding':'per-passage','deterministic_compute':True,
+                  'x64_quant_precision':'1','intra_op_threads':2,'inter_op_threads':1,
+                  'similarity':'float64-reduction-rounded-6','tie_break':'source-content-sha256-then-id'}
 CACHE_BYTES=32*1024*1024
 _models={}
 _model_lock=RLock()
@@ -61,6 +64,10 @@ class Encoder:
         from tokenizers import Tokenizer
         ort.disable_telemetry_events()
         options=ort.SessionOptions();options.intra_op_num_threads=2;options.inter_op_num_threads=1
+        options.use_deterministic_compute=True
+        # Avoid U8S8 saturation on x64 CPUs without VNNI. This is independent
+        # of the batch-cohort defect addressed by singleton inference below.
+        options.add_session_config_entry('session.x64quantprecision','1')
         self.session=ort.InferenceSession(str(directory/'model.onnx'),sess_options=options,providers=['CPUExecutionProvider'])
         self.tokenizer=Tokenizer.from_file(str(directory/'tokenizer.json'))
         pad=self.tokenizer.token_to_id('<pad>')
@@ -70,16 +77,26 @@ class Encoder:
         self.lock=RLock();self.cache=OrderedDict();self.cache_bytes=0;self.np=np
 
     def encode(self,texts):
+        """A passage must not change when other passages enter/leave the cache.
+
+        Dynamic INT8 quantization uses activation ranges across the input tensor.
+        Mixed-length batches therefore change both padding and quantization of
+        otherwise identical passages. Keep inference and padding per passage;
+        serializing batches alone does not make their vectors independent.
+        """
         np=self.np
         with self.lock:
-            encodings=self.tokenizer.encode_batch(texts)
-            values={'input_ids':np.asarray([e.ids for e in encodings],dtype=np.int64),
-                    'attention_mask':np.asarray([e.attention_mask for e in encodings],dtype=np.int64),
-                    'token_type_ids':np.asarray([e.type_ids for e in encodings],dtype=np.int64)}
-            output=self.session.run(None,{v.name:values[v.name] for v in self.session.get_inputs()})[0]
-            mask=values['attention_mask'][...,None]
-            vectors=(output*mask).sum(axis=1)/np.maximum(mask.sum(axis=1),1)
-            return (vectors/np.maximum(np.linalg.norm(vectors,axis=1,keepdims=True),1e-12)).astype(np.float32)
+            vectors=[]
+            for text in texts:
+                encoding=self.tokenizer.encode(text)
+                values={'input_ids':np.asarray([encoding.ids],dtype=np.int64),
+                        'attention_mask':np.asarray([encoding.attention_mask],dtype=np.int64),
+                        'token_type_ids':np.asarray([encoding.type_ids],dtype=np.int64)}
+                output=self.session.run(None,{v.name:values[v.name] for v in self.session.get_inputs()})[0]
+                mask=values['attention_mask'][...,None]
+                pooled=(output*mask).sum(axis=1,dtype=np.float64)/np.maximum(mask.sum(axis=1),1)
+                vectors.append((pooled/np.maximum(np.linalg.norm(pooled,axis=1,keepdims=True),1e-12)).astype(np.float32))
+            return np.concatenate(vectors) if vectors else np.empty((0,384),dtype=np.float32)
 
     def _prepare(self,doc):
         self.tokenizer.enable_truncation(max_length=64)
@@ -116,7 +133,7 @@ class Encoder:
         with self.lock:
             pending=[];count=0
             for doc in documents:
-                key=(doc['space'],doc['id'],doc['version'],hashlib.sha256((doc['title']+'\n'+doc['body']).encode()).hexdigest())
+                key=(POLICY,doc['space'],doc['id'],doc['version'],hashlib.sha256((doc['title']+'\n'+doc['body']).encode()).hexdigest())
                 if key in self.cache:
                     self.cache.move_to_end(key)
                     yield doc,self.cache[key],True
@@ -146,18 +163,22 @@ def search(documents,query,k,diagnostics=None):
     ranked=[];hits=0
     for doc,(ranges,vectors),cached in model.documents(documents):
         hits+=cached
-        scores=vectors@q
+        scores=(vectors.astype(model.np.float64)*q.astype(model.np.float64)).sum(axis=1)
         best=int(model.np.argmax(scores));similarity=float(scores[best])
         # E5 similarity is a ranking signal. An arbitrary absolute threshold
         # cannot establish that the source actually answers the question.
-        ranked.append({'id':doc['id'],'version':doc['version'],'semantic_score':round(similarity,6),
-                       'span':ranges[best]})
-    ranked.sort(key=lambda r:(-r['semantic_score'],r['id']))
+        content_key=hashlib.sha256((doc['title']+'\n'+doc['body']).encode()).hexdigest()
+        ranked.append((content_key,{'id':doc['id'],'version':doc['version'],'semantic_score':round(similarity,6),
+                                   'span':ranges[best]}))
+    # Random database IDs must not choose between distinct equal-score sources.
+    # IDs only distinguish byte-identical sources after the content tie-break.
+    ranked.sort(key=lambda pair:(-pair[1]['semantic_score'],pair[0],pair[1]['id']))
     if diagnostics is not None:
         candidates=list(dict.fromkeys(diagnostics.get('candidate_ids',[])+[d['id'] for d in documents]))
         diagnostics.update(semantic_documents=len(documents),semantic_cache_hits=hits,semantic_policy=POLICY,
+                           semantic_encoding_profile=dict(ENCODING_PROFILE),
                            candidate_ids=candidates,pretrim_count=len(candidates))
-    return ranked[:k]
+    return [row for _,row in ranked[:k]]
 
 
 def evidence(row,match):

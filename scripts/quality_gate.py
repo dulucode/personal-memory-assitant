@@ -46,6 +46,8 @@ def main():
            ('team-cross-language',[sys.executable,'scripts/evaluate_team_cross_language.py','--output','build/quality/team-cross-language','--check']),
            ('team-language-challenge',[sys.executable,'scripts/evaluate_team_cross_language.py','--challenge',
                                        '--output','build/quality/team-language-challenge','--check']),
+           ('team-rank-stability',[sys.executable,'scripts/evaluate_team_rank_stability.py',
+                                  '--output','build/quality/team-rank-stability','--check']),
            ('team-concurrency',[sys.executable,'scripts/evaluate_team_concurrency.py','--scales','1000','--workers','1,4,8,16',
                                 '--output','build/quality/team-concurrency','--check']),
            ('markdown',[node,'--test','frontend/tests/markdown.test.mjs','frontend/tests/event-stream.test.mjs']),
