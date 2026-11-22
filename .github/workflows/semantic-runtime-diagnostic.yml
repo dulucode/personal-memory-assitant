@@ -1,5 +1,9 @@
 name: Offline semantic CPU diagnostic
 on:
+  push:
+    paths:
+      - scripts/diagnose_team_semantic_runtime.py
+      - .github/workflows/semantic-runtime-diagnostic.yml
   workflow_dispatch:
 permissions:
   contents: read
