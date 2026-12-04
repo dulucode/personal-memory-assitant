@@ -93,8 +93,30 @@ class DeploymentTests(unittest.TestCase):
             with self.assertRaises(ssl.SSLError):deployment_checks.certificate_check(cert,key,'192.168.44.13')
             with self.assertRaises((ssl.SSLError,OSError)):deployment_checks.certificate_check(cert,cert,'192.168.44.12')
             expired=Path(tmp)/'expired.crt'
-            subprocess.run([shutil.which('openssl'),'x509','-in',str(cert),'-signkey',str(key),'-days','-1','-out',str(expired)],check=True,capture_output=True)
-            with self.assertRaises(ssl.SSLError):deployment_checks.certificate_check(expired,key,'192.168.44.12')
+            # Negative -days is rejected by newer OpenSSL versions. Use the
+            # long-supported CA date options instead, without changing clocks,
+            # trusting a bad certificate, or adding a certificate dependency.
+            ca=Path(tmp)/'test-ca';ca.mkdir()
+            (ca/'index.txt').write_text('',encoding='ascii')
+            (ca/'serial.txt').write_text('01\n',encoding='ascii')
+            config=ca/'openssl.cnf'
+            config.write_text('[ca]\ndefault_ca=test\n[test]\n'
+                'database=index.txt\nnew_certs_dir=.\nserial=serial.txt\n'
+                'default_md=sha256\npolicy=policy\nx509_extensions=server\n'
+                '[policy]\ncommonName=supplied\n[server]\n'
+                'basicConstraints=critical,CA:TRUE\n'
+                'keyUsage=critical,digitalSignature,keyEncipherment,keyCertSign,cRLSign\n'
+                'extendedKeyUsage=serverAuth\nsubjectKeyIdentifier=hash\n'
+                'authorityKeyIdentifier=keyid:always\n'
+                'subjectAltName=IP:192.168.44.12\n',encoding='ascii')
+            subprocess.run([shutil.which('openssl'),'ca','-batch','-notext',
+                '-config',str(config),'-cert',str(cert),'-keyfile',str(key),
+                '-ss_cert',str(cert),'-startdate','20000101000000Z',
+                '-enddate','20000102000000Z','-out',str(expired)],
+                cwd=ca,check=True,capture_output=True,timeout=30)
+            with self.assertRaises(ssl.SSLCertVerificationError) as error:
+                deployment_checks.certificate_check(expired,key,'192.168.44.12')
+            self.assertEqual(error.exception.verify_code,10) # certificate expired
             root=Path(tmp)/'data';root.mkdir()
             before={p.relative_to(tmp).as_posix():p.read_bytes() for p in Path(tmp).rglob('*') if p.is_file()}
             with patch.dict(os.environ,{'SSLKEYLOGFILE':str(Path(tmp)/'must-not-create.log')}),patch.object(sys,'argv',['team_server','--lan-ip','192.168.44.12','--data-dir',str(root),'--cert',str(cert),'--key',str(key),'--check']),patch('builtins.print') as output:
