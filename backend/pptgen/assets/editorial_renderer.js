@@ -2,7 +2,7 @@
 // Academic editorial composition; evidence stays editable and traceable.
 const fs = require('fs');
 const path = require('path');
-const imageSize = require('image-size');
+const { imageSize } = require('image-size');
 const PALETTES = {
   ivory: { bg: 'FAF9F6', ink: '152D3D', body: '3C4F5A', muted: '788187', accent: '943D46', line: 'DADDDC', soft: 'F5ECEC', surface: 'FFFFFF' },
   'deep-blue': { bg: 'F8FAFC', ink: '153451', body: '344A5F', muted: '667A8A', accent: '256A91', line: 'D9E2E8', soft: 'EAF1F6', surface: 'FFFFFF' },

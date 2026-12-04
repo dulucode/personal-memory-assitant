@@ -193,6 +193,11 @@ body[data-view] .career-title p { font-size:12px; }
   body[data-view] .draft-list { overflow:visible; }
   body[data-view] :is(.import-body,.todo-form,.todo-list) { overflow:visible; }
   body[data-view] .todo-editor,body[data-view] .todo-board { height:auto; }
+  /* The stacked editor must contribute its full content height to the outer
+     scroller; a shrinking flex form otherwise puts Save behind the next panel. */
+  body[data-view] .todo-layout { grid-auto-rows:max-content; }
+  body[data-view] .todo-form { flex:none; }
+  body[data-view] .todo-form-actions { position:static; }
   body[data-view] .todo-board { min-height:360px; }
   body[data-view] .todo-list { max-height:none; }
   body[data-view] .settings-side { height:auto; }

@@ -23,7 +23,7 @@ class TodoStoreTests(unittest.TestCase):
     def test_crud_status_sort_and_history(self):
         later = self.store.create(TodoInput(title="提交报告", due_at="2026-10-12", priority="high"))
         earlier = self.store.create(TodoInput(title="发送邮件", due_at="2026-10-05"))
-        self.assertEqual([it.id for it in self.store.list()], [earlier.id, later.id])
+        self.assertEqual([it.id for it in self.store.list()], [later.id, earlier.id])
         changed = self.store.update(later.id, TodoPatch(title="提交最终报告"))
         self.assertEqual(changed.title, "提交最终报告")
         completed, following = self.store.complete(earlier.id)

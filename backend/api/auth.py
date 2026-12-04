@@ -8,7 +8,32 @@ router = APIRouter(prefix='/auth')
 
 class Credentials(BaseModel):
     username: str
-    password: str = Field(repr=False)
+    password: str = Field(max_length=128,repr=False)
+
+
+def session_owner(request):
+    record=store.authenticated(request.cookies.get(store.COOKIE))
+    if not record:raise HTTPException(401,'请先登录')
+    expected=request.headers.get('x-pm-account')
+    if expected is not None and expected!=record['id']:raise HTTPException(409,'账号已经切换，请刷新页面后管理会话')
+    return record
+
+@router.get('/sessions')
+def sessions(request:Request):
+    record=session_owner(request)
+    if not server_mode.enabled():return {'sessions':[],'server_mode':False}
+    from .. import server_sessions
+    return {'sessions':server_sessions.list_for(record['id'],request.cookies.get(store.COOKIE)),'server_mode':True}
+
+@router.delete('/sessions/{identity}')
+def revoke_session(identity:str,request:Request,response:Response):
+    record=session_owner(request)
+    if not server_mode.enabled():raise HTTPException(409,'桌面版使用退出登录')
+    from .. import server_sessions
+    current=server_sessions.revoke_for(record['id'],identity,request.cookies.get(store.COOKIE))
+    if current is None:raise HTTPException(404,'会话不存在或已过期')
+    if current:response.delete_cookie(store.COOKIE,path='/')
+    return {'ok':True,'current_revoked':current}
 
 
 def set_cookie(response, token):

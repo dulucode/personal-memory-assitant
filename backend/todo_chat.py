@@ -36,7 +36,8 @@ def _display(item: TodoItem) -> str:
     bits = [f"**{item.title}**"]
     if item.due_at:
         bits.append("截止：`" + item.due_at.replace("T", " ") + "`")
-    if item.priority == "high":
+    if item.priority == 'critical':bits.append('最高重要级')
+    elif item.priority == "high":
         bits.append("高优先级")
     if item.repeat != "none":
         bits.append({"daily": "每天", "weekly": "每周", "monthly": "每月"}[item.repeat] + "重复")

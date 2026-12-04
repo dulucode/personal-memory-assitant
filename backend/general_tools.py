@@ -88,14 +88,16 @@ class TransferInput(PathInput):
 
 
 class DocumentInput(Input):
+    query: str = Field(default='',max_length=200,description='可选关键词；长通知优先按报名/截止/时间等定位，空格分隔匹配任一关键词；只返回命中附近片段，不代表全文已读')
+    resource_id: str = Field(default='',max_length=32,description='文件资料中的统一文件编号；与path、file_id三选一')
     path: str = Field(default='', max_length=1000)
     file_id: str = Field(default='', max_length=32, description='当前账号附件ID；与path二选一')
     offset: int = Field(default=0, ge=0)
 
     @model_validator(mode='after')
     def one_source(self):
-        if bool(self.path) == bool(self.file_id):
-            raise ValueError('path和file_id必须且只能填写一个')
+        if sum(bool(value) for value in (self.path,self.file_id,self.resource_id)) != 1:
+            raise ValueError('path、file_id和resource_id必须且只能填写一个')
         return self
 
 
@@ -610,7 +612,7 @@ async def run_code(task, tool, args):
     return result
 
 
-async def execute(task, tool, args):
+async def execute(task, tool, args, *, read_limit=8000):
     if tool in FILE_WRITES:
         result = await asyncio.to_thread(apply_change, task, tool, args)
         result['outputs'] = collect_outputs(task)
@@ -621,19 +623,43 @@ async def execute(task, tool, args):
         path = safe_path(args['path'], task)
         if path.suffix.lower() not in TEXT_EXTENSIONS and path.suffix:
             raise ValueError('请使用parse_document解析该格式')
-        return {'path': str(path), **page(await asyncio.to_thread(lambda: decode_text(read_bytes(path))), args['offset'])}
+        return await execute(task,'parse_document',DocumentInput(path=str(path),offset=args['offset']).model_dump())
     if tool == 'parse_document':
-        if args['file_id']:
+        from . import file_resources
+        resource = None
+        if args.get('resource_id'):
+            from . import file_resources
+            resource = file_resources.get(args['resource_id'])
+            if file_resources.status(resource) != 'available':
+                raise ValueError('文件已变化或不可用，请重新查找后读取')
+            path = file_resources.resolve(resource)
+        elif args['file_id']:
             from .api.attachments import find_file
             path = find_file(args['file_id'])
             if path is None:
                 raise ValueError('当前账号中没有这个附件')
         else:
             path = safe_path(args['path'], task)
-        text = await asyncio.to_thread(extract_document, path)
+        if resource is None:
+            resource = (file_resources.register_attachment(args['file_id'],path=path) if args['file_id']
+                        else file_resources.register_path(task,path))
+        from . import document_evidence
+        document = await asyncio.to_thread(document_evidence.extract,path)
+        if args.get('query'):
+            terms=[t.casefold() for t in re.split(r'[\s,，/|]+',args['query']) if t][:8]
+            found=next((s for s in document['segments'] if s['end']>args['offset'] and any(t in document['text'][s['start']:s['end']].casefold() for t in terms)),None)
+            if not found:raise ValueError('未找到关键词片段，请调整关键词或使用空query顺序读取')
+            args={**args,'offset':max(args['offset'],found['start'])}
+        text = document['text']
+        if resource and (file_resources.status(resource)!='available' or file_resources.get(resource['id'])['version']!=resource['version']):
+            raise ValueError('读取期间文件版本发生变化，请重新查找后读取')
         if not text.strip():
             raise ValueError('没有可抽取的文字；扫描PDF和图片暂不支持OCR')
-        return {'source': args['file_id'] or str(path), **page(text, args['offset'])}
+        return {'source': args.get('resource_id') or args['file_id'] or str(path),
+                **({'file_id':args['file_id']} if args['file_id'] else {}),
+                **({'resource_id':resource['id'],'version':resource['version']} if resource else {}),
+                **document_evidence.window(document,args['offset'],limit=read_limit),
+                **({'search_note':'仅返回首个关键词命中附近片段；可用next_offset继续，不代表全文已读'} if args.get('query') else {})}
     if tool == 'web_search':
         return await web_search(args)
     if tool == 'read_webpage':

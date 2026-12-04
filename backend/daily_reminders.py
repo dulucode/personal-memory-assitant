@@ -10,11 +10,11 @@ import json
 import os
 import threading
 from calendar import monthrange
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from .runtime_paths import DATA_DIR, ScopedProxy, account_id
-from .todos import local_now, todo_store
+from .todos import LOCAL_TZ, local_now, todo_store
 from .todo_windows import todo_window
 
 
@@ -45,11 +45,19 @@ def agenda(items, today: date):
         return result
     for item in items:
         if item.status!='pending':continue
+        window=todo_window(item)
+        if item.time_points:
+            from .todo_alarms import points_for
+            for label,at in points_for(item,datetime.combine(today,datetime.min.time(),LOCAL_TZ)):
+                if window and at in window:continue  # Existing range rows already describe both boundaries.
+                day=date.fromisoformat(at[:10])
+                key='due_today' if day==today else 'due_tomorrow' if day==tomorrow else 'overdue' if day<today and item.repeat=='none' else None
+                if key:groups[key].append({**record(item),'due_at':at,'time_label':label,'projected':at not in {p.at for p in item.time_points}})
         if not item.due_at:
-            groups['undated'].append(record(item));continue
+            if not item.time_points:groups['undated'].append(record(item))
+            continue
         base=date.fromisoformat(item.due_at[:10])
         if base<today:groups['overdue'].append(record(item))
-        window=todo_window(item)
         if window:
             start=date.fromisoformat(window[0][:10])
             if start<=today<=base:
@@ -60,8 +68,11 @@ def agenda(items, today: date):
             continue
         for target,key in ((today,'due_today'),(tomorrow,'due_tomorrow')):
             if occurs_on(item,target):groups[key].append(record(item,target))
-    priority={'high':0,'normal':1,'low':2}
-    for rows in groups.values():rows.sort(key=lambda r:(r['due_at'] or '',priority[r['priority']],r['id']))
+    priority={'critical':0,'high':1,'normal':2,'low':3}
+    for key,rows in groups.items():
+        unique={}
+        for row in rows:unique.setdefault((row['id'],row['due_at']),row)
+        groups[key]=sorted(unique.values(),key=lambda r:(r['due_at'] or '',priority[r['priority']],r['id']))
     return dict(date=today.isoformat(),tomorrow=tomorrow.isoformat(),timezone='Asia/Shanghai',
                 **groups,total=sum(map(len,groups.values())))
 

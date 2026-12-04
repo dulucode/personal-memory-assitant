@@ -18,6 +18,10 @@ def inspect(data_dir, url=None, cert=None):
     if not path.is_dir():
         add('data_directory',False,'数据目录不存在；未创建目录');result['healthy']=False;return result
     free=shutil.disk_usage(path).free
+    sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+    from backend.deployment_checks import readiness
+    result['storage_readiness']=readiness(path)
+    add('storage_readiness',result['storage_readiness']['ready'],'只读SQLite及磁盘检查，不验证可写性或模型接口')
     add('disk_space',free>=512*1024*1024,{'free_bytes':free,'warning_below_bytes':512*1024*1024})
     dbpath=path/'teams.sqlite3'
     if not dbpath.exists():add('team_database',True,'尚未创建团队数据库')
@@ -54,8 +58,11 @@ def inspect(data_dir, url=None, cert=None):
             try:
                 context=ssl.create_default_context(cafile=str(cert))
                 conn=http.client.HTTPSConnection(endpoint.hostname,endpoint.port or 443,context=context,timeout=5)
-                conn.request('GET','/health');response=conn.getresponse();response.read(4096)
-                add('https_health',response.status==200,{'status':response.status,'certificate_verified':True})
+                conn.request('GET','/health');response=conn.getresponse();raw=response.read(4097)
+                try:body=json.loads(raw) if len(raw)<=4096 else {}
+                except (ValueError,UnicodeError):body={}
+                contract=isinstance(body,dict) and body.get('status')=='ok' and isinstance(body.get('version'),str)
+                add('https_health',response.status==200 and contract,{'status':response.status,'certificate_verified':True,'application_contract_valid':contract})
             except (OSError,ssl.SSLError,http.client.HTTPException):add('https_health',False,'HTTPS 或证书验证未通过；未跳过证书验证')
             finally:
                 if conn:conn.close()

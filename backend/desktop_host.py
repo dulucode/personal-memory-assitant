@@ -41,6 +41,8 @@ class DesktopHost:
         self.minimized = False
         self.native_close_hook = False
         self.reminder_pending = False
+        self.alarm_pending = False
+        self.alarm_ids = set()
         self.stopped = threading.Event()
         self.daily_enabled = daily_enabled
         self.reminder_lock = threading.RLock()
@@ -72,7 +74,7 @@ class DesktopHost:
         native=getattr(self.window,'native',None)
         if native is None or not hasattr(native,'MinimizeBox'):return
         try:
-            def apply():native.MinimizeBox=not self.reminder_pending
+            def apply():native.MinimizeBox=not (self.reminder_pending or getattr(self,'alarm_pending',False))
             if native.InvokeRequired:
                 from System import Action
                 native.Invoke(Action(apply))
@@ -82,14 +84,42 @@ class DesktopHost:
 
     def watch_daily_reminders(self):
         while not self.stopped.is_set():
-            try:
-                if not self.quitting and not desktop.exiting:
-                    self.refresh_daily_reminders()
-            except Exception:
-                # An unreadable agenda must not silently count as acknowledged.
-                logging.exception('每日提醒检查失败')
-                self.set_reminder_pending(True)
-            self.stopped.wait(30)
+            if not self.quitting and not desktop.exiting:
+                if self.daily_enabled:
+                    try:self.refresh_daily_reminders()
+                    except Exception:
+                        # Failure to read an agenda must not count as acknowledgement.
+                        logging.exception('每日提醒检查失败');self.set_reminder_pending(True)
+                try:self.refresh_alarm_reminders()
+                except Exception:
+                    # Retain a known critical alarm, but never invent an unread daily agenda.
+                    logging.exception('关键时间闹钟检查失败，保留上次状态等待重试')
+            self.stopped.wait(10)
+
+    def refresh_alarm_reminders(self):
+        from .accounts import remembered
+        from .runtime_paths import account_scope
+        from .todo_alarms import todo_alarms
+        import os
+        record,_=remembered()
+        with self.reminder_lock:
+            if not record:
+                self.alarm_pending=False;self.alarm_ids=set();self.update_minimize_button();return
+            if getattr(self,'alarm_account','')!=record['id']:
+                self.alarm_ids=set();self.alarm_account=record['id']
+            with account_scope(record['id']):data=todo_alarms.poll(audible=os.name=='nt')
+            self.alarm_pending=data['critical_pending']
+            self.update_minimize_button()
+            ids={r['id'] for r in data['items']}
+            if ids and (ids!=self.alarm_ids or data['should_ring']) and self.loaded.is_set():
+                self.activate()
+                self.window.evaluate_js('setTimeout(()=>window.pmCheckTodoAlarms?.(),0); true')
+            if self.loaded.is_set():self.alarm_ids=ids
+            if data['should_ring'] and os.name=='nt':
+                try:
+                    import winsound
+                    winsound.MessageBeep(winsound.MB_ICONEXCLAMATION)
+                except Exception:logging.exception('闹钟系统提示音播放失败；窗口提醒保留')
 
     def create_window(self, hidden=False):
         try:required=self.reminder_required() if self.daily_enabled else False
@@ -113,7 +143,7 @@ class DesktopHost:
 
     def on_minimized(self):
         self.minimized = True
-        if self.reminder_pending and not self.quitting:
+        if (self.reminder_pending or getattr(self,'alarm_pending',False)) and not self.quitting:
             self.activate()
 
     def on_restored(self):
@@ -136,7 +166,7 @@ class DesktopHost:
     def on_close(self):
         if self.quitting:
             return True
-        if self.reminder_pending:
+        if self.reminder_pending or getattr(self,'alarm_pending',False):
             self.activate()
             return False
         self.window.hide()
@@ -153,9 +183,9 @@ class DesktopHost:
         return {'ok': True}
 
     def prepare_exit(self):
-        if self.reminder_pending:
+        if self.reminder_pending or getattr(self,'alarm_pending',False):
             self.activate()
-            return {'ok':False,'error':'请先查看每日待办提醒，并手动点击“我已查看”后再退出'}
+            return {'ok':False,'error':'请先查看每日待办提醒，并手动点击“我已查看”后再退出' if self.reminder_pending else '有最高重要级闹钟未确认，请先查看并手动确认已知晓'}
         if not self.exit_lock.acquire(blocking=False):
             return {'ok': False, 'error': '已有退出请求，请在软件窗口中处理'}
         reserved = False
@@ -246,7 +276,7 @@ class DesktopHost:
             except Exception:
                 logging.exception('自动启用每日提醒开机运行失败')
                 self.notify('开机自动运行未能开启，请在设置中重新开启，以便每天开机提醒。')
-            threading.Thread(target=self.watch_daily_reminders,daemon=True,name='personal-memory-daily-reminders').start()
+        threading.Thread(target=self.watch_daily_reminders,daemon=True,name='personal-memory-reminders').start()
         threading.Thread(target=tray.run, daemon=True, name='personal-memory-tray').start()
         try:
             self.webview.start(gui='edgechromium', private_mode=False,

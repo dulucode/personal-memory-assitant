@@ -19,13 +19,6 @@
   ],
   "max_pixel_difference_ratio": 0.025,
   "pixel_threshold": 35,
-  "review_required": true,
   "edge_tolerance_pixels": 2,
-  "capture": "entrance animations disabled before first render; deterministic scroll target",
-  "reviewed_change_2026_11_20": {
-    "baseline": "chat-long-390.png",
-    "reason": "prior screenshot captured scroll position during entrance animation",
-    "repeat_candidate_difference_ratio": 0.0,
-    "other_baselines_updated": false
-  }
+  "review_required": true
 }

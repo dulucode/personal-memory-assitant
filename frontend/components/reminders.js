@@ -6,7 +6,7 @@ export function initReminders() {
   let resize=null;
   window.pmDailyReminderPending=()=>pending;
   const groups=[['due_today','今日待办'],['due_tomorrow','明日待办'],['overdue','逾期未完成'],['undated','未设日期']];
-  const priority={high:'高优先级',normal:'普通',low:'低优先级'};
+  const priority={critical:'最高重要级',high:'高优先级',normal:'普通',low:'低优先级'};
   const repeat={daily:'每天重复',weekly:'每周重复',monthly:'每月重复'};
 
   function updateBadge(data) {
@@ -42,7 +42,7 @@ export function initReminders() {
   function row(item) {
     const end=item.due_at?item.due_at.replace('T',' '):'尚未设置日期';
     const date=item.starts_at?`${item.reminder_reason} · ${item.starts_at.replace('T',' ')} — ${end}`:end;
-    return `<li class="daily-reminder-item"><div class="daily-reminder-item-top"><strong>${esc(item.title)}</strong><span class="daily-reminder-priority ${item.priority==='high'?'is-high':''}">${esc(priority[item.priority]||'普通')}</span></div><p class="daily-reminder-meta">${esc(date)}${item.repeat!=='none'?` · ${esc(repeat[item.repeat]||'重复待办')}`:''}${item.projected?' · 本次日程预览':''}</p>${item.notes?`<p class="daily-reminder-notes">${esc(item.notes)}</p>`:''}${item.attachments?`<p class="daily-reminder-meta">附件 ${Number(item.attachments)} 个</p>`:''}</li>`;
+    return `<li class="daily-reminder-item"><div class="daily-reminder-item-top"><strong>${esc(item.title)}${item.time_label?` · ${esc(item.time_label)}`:''}</strong><span class="daily-reminder-priority ${['critical','high'].includes(item.priority)?'is-high':''}">${esc(priority[item.priority]||'普通')}</span></div><p class="daily-reminder-meta">${esc(date)}${item.repeat!=='none'?` · ${esc(repeat[item.repeat]||'重复待办')}`:''}${item.projected?' · 本次日程预览':''}</p>${item.notes?`<p class="daily-reminder-notes">${esc(item.notes)}</p>`:''}${item.attachments?`<p class="daily-reminder-meta">附件 ${Number(item.attachments)} 个</p>`:''}</li>`;
   }
 
   function show(data) {

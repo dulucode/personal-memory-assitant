@@ -58,6 +58,7 @@ class OpenAICompatClient:
         temperature: float = 0.3,
         max_tokens: int = 512,
         tools: list[dict] | None = None,
+        thinking: bool | None = None,
     ) -> str:
         """调用 /v1/chat/completions。"""
         s = self._llm_cfg()
@@ -78,6 +79,8 @@ class OpenAICompatClient:
             "temperature": temperature,
             "max_tokens": max_tokens,
         }
+        if thinking is not None:
+            body['thinking']={'type':'enabled' if thinking else 'disabled'}
         if tools is not None:
             body.update(tools=tools, tool_choice='required', parallel_tool_calls=False)
         r = await post_model_json(url, headers=headers, json=body, timeout=90)

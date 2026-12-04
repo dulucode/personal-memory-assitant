@@ -159,6 +159,41 @@ def _auto_backup() -> None:
     threading.Thread(target=_run, daemon=True).start()
 
 
+def _smoke_assistant_features(client) -> None:
+    """Exercise the shipped alarms, grounded suggestions and the new avatar asset, without a model."""
+    from datetime import datetime,timedelta,timezone
+    now=datetime.now(timezone(timedelta(hours=8)))
+    due=(now+timedelta(days=2)).replace(hour=18,minute=0).isoformat(timespec='minutes')
+    r=client.post('/api/todos',json={'title':'安装验证：考试报名','due_at':due});r.raise_for_status();exam=r.json()
+    r=client.post('/api/todos/alarms/poll',json={'audible':False});r.raise_for_status()
+    events=[e for e in r.json()['items'] if e['todo_id']==exam['id']]
+    if not events:raise RuntimeError('冻结程序未生成关键时间闹钟')
+    client.post('/api/todos/alarms/acknowledge',json={'event_ids':[e['id'] for e in events]}).raise_for_status()
+    if next(t for t in client.get('/api/todos').json() if t['id']==exam['id'])['status']!='pending':
+        raise RuntimeError('确认闹钟错误完成了待办')
+    r=client.post('/api/memory/entry',json={'category':'project','title':'安装验证RAG项目','text':'我正在开发个人记忆助手RAG项目，近期计划检查检索准确率。'});r.raise_for_status();memory=r.json()
+    before=len(client.get('/api/todos').json())
+    r=client.post('/api/suggestions/check');r.raise_for_status();cards=r.json()['items']
+    if not cards:raise RuntimeError('冻结程序未提供有依据的建议')
+    card=next(c for c in cards if any(s['record_id']==memory['id'] for s in c['evidence']))
+    r=client.get('/api/suggestions/'+card['id']+'/evidence');r.raise_for_status()
+    if not all(s['current'] for s in r.json()['sources']):raise RuntimeError('安装版建议来源无法核对')
+    if len(client.get('/api/todos').json())!=before:raise RuntimeError('建议检查未经同意创建了待办')
+    r=client.post('/api/suggestions/'+card['id']+'/accept',json=card['draft']);r.raise_for_status();accepted=r.json()
+    repeated=client.post('/api/suggestions/'+card['id']+'/accept',json=card['draft']);repeated.raise_for_status()
+    if repeated.json()['created'] or repeated.json()['todo']['id']!=accepted['todo']['id']:raise RuntimeError('安装版建议确认未保持幂等')
+    client.delete('/api/todos/'+accepted['todo']['id']).raise_for_status()
+    client.delete('/api/todos/'+exam['id']).raise_for_status()
+    client.delete('/api/memory/semantic/long/'+memory['id']).raise_for_status()
+    client.patch('/api/suggestions/settings',json={'suggestions_enabled':False,'encouragement_enabled':True}).raise_for_status()
+    if client.get('/api/suggestions/settings').json()!={'suggestions_enabled':False,'encouragement_enabled':True}:raise RuntimeError('安装版关怀开关失效')
+    client.patch('/api/suggestions/settings',json={'suggestions_enabled':True,'encouragement_enabled':True}).raise_for_status()
+    for asset in ('app-shell.css','chat-reference.css','todo-alarms.css','proactive.css','components/assistant-animation.js','assets/chat-reference/robot-speaking.gif'):
+        client.get('/static/'+asset).raise_for_status()
+    gif=client.get('/static/assets/chat-reference/robot-speaking.gif').content
+    if gif[:6] not in (b'GIF87a',b'GIF89a'):raise RuntimeError('安装版动画资源不是有效GIF')
+
+
 def _smoke_backup(port: int) -> None:
     """Validate the real packaged HTTP service using synthetic isolated accounts."""
     import io
@@ -177,6 +212,7 @@ def _smoke_backup(port: int) -> None:
         if client.get('/api/todos').headers.get('cache-control') != 'no-store':
             raise RuntimeError('个人数据响应缺少账号隔离缓存控制')
         client.post('/api/todos',json={'title':'Packaged isolated task'}).raise_for_status()
+        _smoke_assistant_features(client)
         capabilities = client.get('/api/conversation-agent/capabilities'); capabilities.raise_for_status()
         if capabilities.json().get('version', 0) < 3 or not {'query_ai_news','create_todos'}.issubset(capabilities.json()['tools']):
             raise RuntimeError('安装版缺少新版对话Agent能力')
@@ -390,6 +426,10 @@ def run(smoke_result: Path | None = None, autostart: bool = False) -> int:
                                                "ppt_toolchain_verified": True,
                                                "career_workspace_verified": True,
                                                "conversation_capabilities_verified": True,
+                                               "key_time_alarms_verified": True,
+                                               "grounded_suggestions_verified": True,
+                                               "suggestion_confirmation_verified": True,
+                                               "animated_avatar_asset_verified": True,
                                                "skill_persistence_verified": True,
                                                "skill_python_node_verified": True}), encoding="utf-8")
             return 0

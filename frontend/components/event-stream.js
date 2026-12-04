@@ -124,6 +124,7 @@ function syncTimeline(list) {
   const filter = list.dataset.filter;
   const visible = [...list.children].filter(li => filter === 'all' || li.dataset.mtype === filter).length;
   list.style.setProperty('--timeline-height', `${Math.max(0, visible - 1) * 67}px`);
+  list.style.setProperty('--timeline-count', visible);
 }
 
 /* ========== 事件详情面板（点击任意事件行查看完整内容） ========== */

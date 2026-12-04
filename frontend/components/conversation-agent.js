@@ -1,6 +1,12 @@
 import { esc, toast } from './ui.js';
+import { fileResults } from './file-results.js';
+import { completionLabel, deliveryAcceptance,taskChecklist,executionHint } from './delivery-acceptance.js';
+import { citationSources, initCitationSources } from './citation-sources.js';
+import {feedbackButton,initFeedback} from './agent-feedback.js';
 import { roleReview, roleSelection } from './resume-role-review.js';
+import {parseTimePoints,formatTimePoints} from './todo-alarms.js';
 import { mdToHtml, linkMaterialTables } from './markdown.js?v=table1';
+import {taskIsProducing,setAssistantActivity,outputPlaceholder} from './assistant-animation.js';
 
 const $=id=>document.getElementById(id);
 const states={running:'正在执行',waiting_approval:'等待确认',waiting_input:'需要补充',completed:'已完成',failed:'执行失败',paused:'已暂停',interrupted:'运行中断',cancelled:'已取消'};
@@ -9,6 +15,7 @@ Object.assign(labels,{update_memory:'修改记忆',delete_memory:'删除记忆',
 Object.assign(labels,{web_search:'搜索互联网',read_webpage:'读取网页',list_files:'查找文件',search_files:'检索文件内容',read_file:'读取文本',write_file:'写入文件',edit_file:'修改文件',copy_file:'复制文件',move_file:'移动文件',make_directory:'创建目录',parse_document:'解析文档',run_python:'执行 Python',run_powershell:'执行 PowerShell',date_calculate:'计算日期'});
 Object.assign(labels,{search_knowledge:'查找知识',create_document:'生成文档'});
 const phases={planning:'规划下一步',acting:'执行工具',observing:'观察结果',waiting_approval:'等待确认',waiting_input:'等待补充',completed:'已完成'};
+labels.plan_task='整理任务清单';
 labels.remember_fact='自主保存长期记忆';
 let selected=null,timer=null,ready=false,skill='',skills=[],sequence=0,busy=false,renderedStatus='';
 let canEditTodos=false,pendingTodo=null;
@@ -34,7 +41,7 @@ function links(result){
 
 function todoPreview(args,editable=false){
  const items=Array.isArray(args.items)?args.items:[args];
- return items.map((item,index)=>`<article class="agent-point agent-todo-draft" data-todo-index="${index}">${editable?`<label>待办标题<input data-todo-field="title" maxlength="180" value="${esc(item.title)}"></label><label>详细要求<textarea data-todo-field="notes" rows="4" maxlength="2000">${esc(item.notes||'')}</textarea></label><label>截止日期（可留空）<input data-todo-field="due_at" value="${esc(item.due_at||'')}" placeholder="YYYY-MM-DD 或 YYYY-MM-DDTHH:MM"></label><label>优先级<select data-todo-field="priority">${[['normal','普通'],['high','高'],['low','低']].map(([v,t])=>`<option value="${v}" ${item.priority===v?'selected':''}>${t}</option>`).join('')}</select></label><label>重复<select data-todo-field="repeat">${[['none','不重复'],['daily','每天'],['weekly','每周'],['monthly','每月']].map(([v,t])=>`<option value="${v}" ${item.repeat===v?'selected':''}>${t}</option>`).join('')}</select></label>`:`<strong>${esc(item.title)}</strong><p style="white-space:pre-wrap">${esc(item.notes||'')}</p><small>${item.due_at?'截止：'+esc(item.due_at):'未设具体截止日期'} · ${item.repeat&&item.repeat!=='none'?'周期重复':'不重复'}</small>`}</article>`).join('');
+ return items.map((item,index)=>`<article class="agent-point agent-todo-draft" data-todo-index="${index}">${editable?`<label>待办标题<input data-todo-field="title" maxlength="180" value="${esc(item.title)}"></label><label>详细要求<textarea data-todo-field="notes" rows="4" maxlength="2000">${esc(item.notes||'')}</textarea></label><label>截止日期（可留空）<input data-todo-field="due_at" value="${esc(item.due_at||'')}" placeholder="YYYY-MM-DD 或 YYYY-MM-DDTHH:MM"></label><label>关键时间点（每行：名称 | 日期或时间）<textarea data-todo-field="time_points" rows="3">${esc(formatTimePoints(item.time_points))}</textarea></label><label>优先级<select data-todo-field="priority">${[['critical','最高'],['normal','普通'],['high','高'],['low','低']].map(([v,t])=>`<option value="${v}" ${item.priority===v?'selected':''}>${t}</option>`).join('')}</select></label><label>重复<select data-todo-field="repeat">${[['none','不重复'],['daily','每天'],['weekly','每周'],['monthly','每月']].map(([v,t])=>`<option value="${v}" ${item.repeat===v?'selected':''}>${t}</option>`).join('')}</select></label>`:`<strong>${esc(item.title)}</strong><p style="white-space:pre-wrap">${esc(item.notes||'')}</p><small>${item.due_at?'截止：'+esc(item.due_at):'未设具体截止日期'} · ${item.repeat&&item.repeat!=='none'?'周期重复':'不重复'}</small>`}</article>`).join('');
 }
 
 function newsPreview(result){
@@ -99,7 +106,7 @@ function processHTML(task){
 }
 
 function compactProgress(task){
- const status=task.status==='running'?(phases[task.phase]||'正在执行'):states[task.status]||task.status;
+ const status=task.status==='running'?(phases[task.phase]||'正在执行'):completionLabel(task,states[task.status]||task.status);
  return `${status} · 已执行 ${Number(task.safety?.steps||task.calls||0)} 步`;
 }
 
@@ -111,6 +118,9 @@ function resultActions(task){
 
 function showUpdateError(error){
  const box=$('chat-agent-task');
+ setAssistantActivity(box,false);
+ const pendingOutput=box.querySelector('.agent-output-pending');
+ if(pendingOutput)pendingOutput.textContent='进度更新暂时中断，请重试查看。';
  let notice=$('chat-agent-update-error');
  if(!notice){
   notice=document.createElement('div');notice.id='chat-agent-update-error';notice.className='agent-notice agent-update-error';
@@ -135,13 +145,20 @@ function render(task){
  rememberProcessDetails();
  renderedTask=task;
  box.hidden=false;
- box.innerHTML=`<div class="agent-section-heading agent-process-heading"><strong>智能助手 · ${esc(states[task.status]||task.status)}</strong><div class="agent-actions">${['running','waiting_approval','waiting_input'].includes(task.status)?'<button type="button" class="sb-btn" data-agent-action="cancel">停止执行</button>':''}<button type="button" class="sb-btn" data-agent-process="${esc(task.id)}" aria-expanded="${processExpanded}" aria-controls="chat-agent-process">${processExpanded?'收起过程':'展开过程'}</button></div></div>
+ setAssistantActivity(box,taskIsProducing(task));
+ box.innerHTML=`<div class="agent-section-heading agent-process-heading"><strong>智能助手 · ${esc(completionLabel(task,states[task.status]||task.status))}</strong><div class="agent-actions">${['running','waiting_approval','waiting_input'].includes(task.status)?'<button type="button" class="sb-btn" data-agent-action="cancel">停止执行</button>':''}${feedbackButton(task)}<button type="button" class="sb-btn" data-agent-process="${esc(task.id)}" aria-expanded="${processExpanded}" aria-controls="chat-agent-process">${processExpanded?'收起过程':'展开过程'}</button></div></div>
  <p class="agent-caption agent-compact-progress" role="status">${esc(compactProgress(task))}</p>
  <div id="chat-agent-process" role="region" aria-label="详细执行过程" ${processExpanded?'':'hidden'}>${processExpanded?processHTML(task):''}</div>
  ${task.error?`<p class="agent-notice" role="alert">${esc(task.error)}</p>`:''}
- ${task.reply&&!replies.has(task.id)?`<div class="agent-reply">${mdToHtml(task.reply)}</div>`:''}
+ ${task.reply&&!replies.has(task.id)?`<div class="agent-reply">${mdToHtml(task.reply)}</div>`:!replies.has(task.id)?`<div class="agent-reply agent-output-pending" role="status">${esc(outputPlaceholder(task))}</div>`:''}
  ${Object.values(task.web_sources||{}).length?`<section class="agent-sources"><strong>网络来源</strong><ul>${Object.values(task.web_sources).filter(s=>/^https?:\/\//i.test(s.url)).map(s=>`<li><a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(s.title)}</a> <small>${s.page_fetched?'已读取正文':'搜索摘要'}</small></li>`).join('')}</ul></section>`:''}
  ${task.observations.filter(o=>o.tool==='search_knowledge'&&o.result?.items?.length).map(o=>`<details class="agent-sources"><summary>个人知识来源 · ${o.result.items.length} 项</summary>${o.result.items.map(s=>`<p>${esc(s.source_label)}：${esc(s.title||s.text?.slice(0,80)||s.id)}</p>`).join('')}</details>`).join('')}
+ ${deliveryAcceptance(task)}
+ ${executionHint(task)}
+ ${taskChecklist(task)}
+ ${(task.evidence_conflicts||[]).length?`<section class="agent-notice"><strong>资料存在不同说法，请核对适用版本</strong>${task.evidence_conflicts.map(c=>`<p>${esc(c.entity)} · ${esc(c.field)}</p><ul>${c.sources.map(s=>`<li>${esc(s.filename)}：${esc(s.value)}</li>`).join('')}</ul>`).join('')}</section>`:''}
+ ${citationSources(task)}
+ ${fileResults(task)}
  <div class="agent-actions agent-result-actions">${resultActions(task)}</div>
  ${task.observations.filter(o=>o.tool==='query_ai_news'&&o.result?.items).map(o=>newsPreview(o.result)).join('')}
  ${task.observations.filter(o=>o.tool==='remember_fact'&&o.result?.memory_id&&!o.result.deduplicated).map(o=>`<section class="agent-notice"><strong>已记住：${esc(o.result.title)}</strong><p>${o.result.merged?'已补充到同主题记忆':'已写入长期记忆'} · ${Math.round(o.result.confidence*100)}% 来源支持度${o.result.conflict_pending?' · 有不同说法待核对':''}</p><button class="sb-btn" data-memory-graph="${esc(o.result.memory_id)}">查看记忆与来源</button></section>`).join('')}
@@ -205,7 +222,7 @@ async function action(name,payload={}){
     const entries=Array.isArray(args.items)?args.items:[args];
     $('chat-agent-task').querySelectorAll('.agent-answer [data-todo-index]').forEach(row=>{
      const item=entries[Number(row.dataset.todoIndex)];
-     row.querySelectorAll('[data-todo-field]').forEach(input=>{item[input.dataset.todoField]=input.dataset.todoField==='due_at'?(input.value.trim()||null):input.value;});
+     row.querySelectorAll('[data-todo-field]').forEach(input=>{if(input.dataset.todoField==='priority'&&input.value!==item.priority)item.priority_mode='manual';item[input.dataset.todoField]=input.dataset.todoField==='time_points'?parseTimePoints(input.value,Array.isArray(item.time_points)?item.time_points:[]):input.dataset.todoField==='due_at'?(input.value.trim()||null):input.value;});
     });
     payload.arguments=args;
    }
@@ -245,6 +262,8 @@ function picker(input){
 
 export function initConversationAgent({input,button,appendMsg}){
  appendReply=appendMsg;
+ initCitationSources($('chat-agent-task'));
+ initFeedback($('chat-agent-task'));
  const toggle=$('chat-agent-mode');
  const hint=()=>{$('chat-mode-hint').textContent=ready?'自动执行 · 联网搜索 · 查找知识 · 文档处理':'正在检查智能助手能力';};
  toggle.addEventListener('change',hint);

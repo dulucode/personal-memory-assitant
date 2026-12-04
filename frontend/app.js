@@ -24,6 +24,9 @@ import { initSkillManager, loadSkillManager } from './components/skill-manager.j
 import { initDesktop } from './components/desktop.js?v=daily1';
 import { initAccountGate, initBackupAccounts } from './components/accounts.js?v=pm42';
 import { initTeams, loadTeams } from './components/teams.js';
+import {initHelpCenter} from './components/help-center.js';
+import {initTodoAlarms} from './components/todo-alarms.js';
+import {initProactive} from './components/proactive.js';
 initDesktop();
 await initAccountGate();
 await initTeams().catch(error=>console.error('团队空间加载失败',error));
@@ -36,10 +39,12 @@ initEventStream();
 initDrawer();
 initSettings();
 initChat();
+initProactive();
 initEntryForm();
 initLibrary();
 initThreeBg();
 initReminders();
+initTodoAlarms();
 initAihot();
 initStats();
 initTodos();
@@ -49,6 +54,7 @@ initJobAgent();
 initInterviewAgent();
 initCareer();
 initSkillManager();
+initHelpCenter();
 
 // 跨组件刷新入口（录入表单 / 导入入库后调用）
 window.refreshLibrary = refreshLibrary;

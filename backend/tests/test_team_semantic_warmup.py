@@ -1,4 +1,5 @@
 import asyncio
+import os
 from contextlib import closing
 import sqlite3
 from threading import Event
@@ -30,7 +31,7 @@ class WorkerLifecycleTests(unittest.TestCase):
         from backend.main import app,app_lifespan
         async def exercise():
             async with app_lifespan(app):pass
-        with patch('backend.main.server_mode.enabled',return_value=True),patch.object(warmup,'start') as start,patch.object(warmup,'stop') as stop:
+        with patch.dict(os.environ,{'PM_SERVER_ORIGINS':'https://team.test'}),patch('backend.main.server_mode.enabled',return_value=True),patch.object(warmup,'start') as start,patch.object(warmup,'stop') as stop:
             asyncio.run(exercise());start.assert_called_once();stop.assert_called_once()
 
 

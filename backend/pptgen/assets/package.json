@@ -6,6 +6,11 @@
   "main": "deck_renderer.js",
   "dependencies": {
     "pptxgenjs": "4.0.1",
-    "image-size": "1.2.1"
+    "image-size": "2.1.0"
+  },
+  "overrides": {
+    "pptxgenjs": {
+      "image-size": "$image-size"
+    }
   }
 }

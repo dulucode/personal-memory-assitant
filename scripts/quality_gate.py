@@ -13,7 +13,7 @@ def fingerprint():
             rel=p.relative_to(ROOT)
             if any(s in {'node_modules','__pycache__','.venv','data'} for s in rel.parts):continue
             if rel.parts[:2] in {('frontend','resume'),('packaging','assets'),('resume-app','dist')}:continue
-            if p.is_file() and p.suffix in {'.py','.js','.mjs','.cjs','.ts','.vue','.css','.html','.json','.png','.svg','.woff2','.txt','.ps1','.iss','.yml','.yaml'}:paths.append(p)
+            if p.is_file() and p.suffix in {'.py','.js','.mjs','.cjs','.ts','.vue','.css','.html','.json','.png','.gif','.svg','.woff2','.txt','.ps1','.iss','.yml','.yaml'}:paths.append(p)
     h=hashlib.sha256()
     for p in sorted(paths):h.update(p.relative_to(ROOT).as_posix().encode());h.update(p.read_bytes())
     model=Path(os.environ.get('PM_TEAM_MODEL_DIR') or ROOT/'models/team-e5')
@@ -44,8 +44,12 @@ def main():
     temporary=tempfile.TemporaryDirectory(prefix='gate-',dir=ROOT/'build')
     home=Path(temporary.name).resolve();assert home.is_relative_to((ROOT/'build').resolve())
     env={**os.environ,'PM_DATA_DIR':str(home/'data'),'PM_SKILLS_DIR':str(home/'skills'),'PM_APP_HOME':str(home),'LOCALAPPDATA':str(home/'local'),'PM_TEAM_PREWARM':'off'}
+    run_stamp=str(time.time_ns())
     steps=[('backend',[sys.executable,'-m','unittest','discover','-s','backend/tests']),
+           ('todo-alarms',[sys.executable,'scripts/evaluate_todo_alarms.py','--output',str(OUT/'todo-alarms'/run_stamp),'--check']),
+           ('proactive-suggestions',[sys.executable,'scripts/evaluate_proactive.py','--output',str(OUT/'proactive-suggestions'/run_stamp),'--check']),
            ('ai-evaluation',[sys.executable,'scripts/evaluate_ai_controls.py']),
+           ('agent-reliability',[sys.executable,'scripts/evaluate_agent_reliability.py','--check','--output','build/quality/agent-reliability']),
            ('team-rag',[sys.executable,'scripts/evaluate_team_rag.py','--output','build/quality/team-rag','--check',
                         '--semantic-model',str(Path(os.environ.get('PM_TEAM_MODEL_DIR') or ROOT/'models/team-e5'))]),
            ('team-cross-language',[sys.executable,'scripts/evaluate_team_cross_language.py','--output','build/quality/team-cross-language','--check']),
@@ -57,11 +61,14 @@ def main():
            ('team-reranker',[sys.executable,'scripts/evaluate_team_reranker.py','--check','--output','build/quality/team-reranker']),
            ('team-concurrency',[sys.executable,'scripts/evaluate_team_concurrency.py','--scales','1000','--workers','1,4,8,16',
                                 '--output','build/quality/team-concurrency','--check']),
-           ('markdown',[node,'--test','frontend/tests/markdown.test.mjs','frontend/tests/event-stream.test.mjs']),
+           ('markdown',[node,'--test',*map(str,sorted((ROOT/'frontend/tests').glob('*.test.mjs')))]),
            ('resume-output',[npm,'--prefix','resume-app','run','test:resume-output']),
            ('ai-worker',[npm,'--prefix','resume-app','run','test:ai-worker']),
            ('resume-build',[npm,'--prefix','resume-app','run','build']),
-           ('visual',[sys.executable,'scripts/visual_regression.py'])]
+           ('visual',[sys.executable,'scripts/visual_regression.py']),
+           ('todo-alarm-ui',[sys.executable,'scripts/check_todo_alarms.py']),
+           ('proactive-ui',[sys.executable,'scripts/check_proactive.py']),
+           ('assistant-avatar-ui',[sys.executable,'scripts/check_assistant_avatar.py'])]
     try:
         from backend.team_semantic import available
         if not available():raise RuntimeError('Install backend/requirements-semantic.txt and run scripts/prepare_team_semantic.py before the full quality gate')

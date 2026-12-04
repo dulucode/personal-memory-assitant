@@ -24,6 +24,31 @@ class ApprovalInput(BaseModel):
     arguments: dict | None=None
 
 
+from ..agent_feedback import FeedbackInput,SampleInput
+
+@router.post('/tasks/{identity}/feedback',status_code=201)
+async def feedback_create(identity:str,payload:FeedbackInput):
+    get_task(identity)
+    from .. import agent_feedback
+    return await asyncio.to_thread(agent_feedback.create,identity,payload)
+
+@router.post('/tasks/{identity}/feedback/{fid}/sample')
+async def feedback_sample(identity:str,fid:str,payload:SampleInput):
+    get_task(identity)
+    from .. import agent_feedback
+    try:return await asyncio.to_thread(agent_feedback.review,fid,identity,payload)
+    except ValueError as exc:raise HTTPException(422,str(exc)) from None
+
+@router.get('/tasks/{identity}/feedback/{fid}/sample')
+async def feedback_export(identity:str,fid:str):
+    get_task(identity)
+    from .. import agent_feedback
+    try:row=await asyncio.to_thread(agent_feedback.get,fid,identity)
+    except ValueError:raise HTTPException(404,'反馈不存在') from None
+    if not row['sample']:raise HTTPException(409,'尚未保存经确认的测试样例')
+    return Response(json.dumps(row['sample'],ensure_ascii=False,indent=2),media_type='application/json',headers={'Content-Disposition':'attachment; filename="feedback-sample.json"','Cache-Control':'no-store'})
+
+
 def get_task(identity):
     store=jobs.TaskStore(); task=store.get(identity)
     if not task or task.get('kind')!='conversation':
@@ -41,7 +66,9 @@ def launch(store,task,approved=None):
 
 @router.get('/capabilities')
 async def capabilities():
-    return {'version':8,'strategy':'react','native_tools':True,'automatic':True,'role_selection':True,'skills':True,
+    return {'version':9,'strategy':'react','native_tools':True,'automatic':True,'role_selection':True,'skills':True,
+            'file_resources':True,'delivery_acceptance':True,'located_citations':True,
+            'task_checklist':True,'document_retry_receipts':True,'fact_consistency':True,
             'automatic_workflow':True,'web_search':True,'knowledge_search':True,'document_outputs':True,
             'todo_field_errors':True,'todo_repair_draft':True,'todo_idempotency':True,
             'directory':'' if server_mode.enabled() else str(skills.root()),
@@ -98,10 +125,24 @@ async def list_tasks():
 @router.get('/tasks/{identity}')
 async def detail(identity:str):
     task=get_task(identity)[1]
+    if (task['status']=='completed' or task.get('task_plan')) and (task.get('delivery_requirements') or task.get('delivery_errors') or task.get('task_plan')):
+        from .. import task_acceptance
+        task['acceptance']={**await asyncio.to_thread(task_acceptance.evaluate,task,answering=task['status']=='completed'),
+                            'outcome':(task.get('acceptance') or {}).get('outcome','answered')}
     if task.get('ppt_id') and task['status']=='running':
         from .ppt import status
         task['tool_progress']=await status(task['ppt_id'])
     return task
+
+
+@router.get('/tasks/{identity}/citations/{citation_id}')
+async def citation_detail(identity: str, citation_id: str):
+    task=get_task(identity)[1]
+    from .. import document_evidence
+    try:
+        return await asyncio.to_thread(document_evidence.detail,task,citation_id)
+    except (ValueError,OSError) as exc:
+        raise HTTPException(404,str(exc)) from None
 
 
 @router.post('/tasks/{identity}/approve',status_code=202)
@@ -126,6 +167,7 @@ async def approve(identity:str,payload:ApprovalInput):
         jobs.event(task,'approval','用户拒绝本次操作，未执行')
         task['observations'].append({'tool':task['pending']['tool'],'result':{'rejected':True}})
         agent.close_tool_call(task,{'rejected':True,'message':'用户拒绝，禁止执行本次操作'})
+        if task['pending'].get('recovery'):task.pop('active_operation',None)
         task.update(status='paused',pending=None,error='操作已拒绝，可补充要求后继续')
         store.save(task); return task
     pending=deepcopy(task['pending'])
@@ -203,6 +245,7 @@ async def continue_task(identity:str,payload:ContinueInput):
     # A failed approved operation is never silently replayed after restart.
     task['pending']=None
     agent.agent_safety.reset(task)
+    task.pop('retry_failures',None);task.pop('retry_pause',None)
     task.pop('ai_budget', None)  # Only this explicit human action renews model quota.
     launch(store,task)
     return task
@@ -270,3 +313,23 @@ async def skill_file(identity:str,path:str):
         raise HTTPException(404,'技能快照已删除')
     return FileResponse(file,filename=file.name,media_type='application/octet-stream',
                         headers={'X-Content-Type-Options':'nosniff'})
+
+
+@router.get('/tasks/{identity}/discovered-files/{token}')
+async def discovered_file(identity: str, token: str):
+    task = get_task(identity)[1]
+    server_mode.local_only()
+    entry = task.get('discovered_files', {}).get(token)
+    if not entry:
+        raise HTTPException(404, '文件未在此对话中找到，请重新查找')
+    try:
+        path = agent.general_tools.safe_path(entry['path'], task)
+        if str(path) != entry['path'] or not path.is_file():
+            raise ValueError('文件已删除或位置发生变化')
+        state = path.stat()
+        if state.st_size != entry['size'] or state.st_mtime_ns != entry['mtime_ns']:
+            raise HTTPException(409, '文件已变更，请重新查找后下载')
+    except (OSError, ValueError):
+        raise HTTPException(404, '文件不可用或目录授权已撤销，请重新查找') from None
+    return FileResponse(path, filename=path.name, media_type='application/octet-stream',
+                        headers={'X-Content-Type-Options': 'nosniff'})

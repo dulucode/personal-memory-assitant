@@ -43,6 +43,7 @@ export function initDesktop() {
     if (dialog) return false;
     try {
       if (window.pmDailyReminderPending?.()) throw new Error('请先查看每日待办提醒，并手动点击“我已查看”');
+      if (window.pmTodoAlarmPending?.()) throw new Error('有最高重要级闹钟待确认，请先查看并确认已知晓');
       if (window.pmPendingTasks?.().length) throw new Error('请等待任务完成或先取消：' + window.pmPendingTasks().join('、'));
       const frame = document.querySelector('iframe[src*="resume"]');
       await frame?.contentWindow?.pmFlushAccount?.();

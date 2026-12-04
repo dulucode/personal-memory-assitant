@@ -1,10 +1,14 @@
 """Low-cost built-ins: local knowledge lookup and safe new document outputs."""
 import asyncio
 import io
+import hashlib
+import json
+import os
+import sqlite3
+import tempfile
 from itertools import zip_longest
 import re
 from typing import Literal
-from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -49,13 +53,19 @@ async def search_knowledge(task, args):
                 'source_type': 'history', 'source_label': '历史对话', 'created_at': item.created_at,
                 'reference': f'历史对话:{item.id}', 'role': item.metadata.get('role', 'summary')})
     if scope in ('all', 'files'):
+        from . import file_resources
+        catalogue = await asyncio.to_thread(file_resources.listing,query,0,limit)
+        for entry in catalogue['items']:
+            if entry['status'] == 'available':
+                results.append({**entry,'title':entry['filename'],'source_type':'file','source_label':'文件资料',
+                                'reference':'文件:'+entry['id'], 'note':'文件名命中，正文需用专用文件工具读取后再引用'})
         for item in task['input'].get('attachments', []):
             results.append({'id': item['file_id'], 'title': item['filename'], 'source_type': 'attachment',
                 'source_label': '本轮附件', 'reference': f'附件:{item["file_id"]}',
                 'file_id': item['file_id'], 'download': f'/api/attachments/{item["file_id"]}',
                 'note': '此项仅为附件目录，请用parse_document读取正文后再引用'})
     # Round robin keeps the semantic store from consuming the entire result budget.
-    groups = [[r for r in results if r['source_type'] == kind] for kind in ('memory', 'history', 'attachment')]
+    groups = [[r for r in results if r['source_type'] == kind] for kind in ('memory', 'history', 'attachment','file')]
     results = [r for group in zip_longest(*groups) for r in group if r is not None]
     seen = set()
     unique = []
@@ -141,17 +151,60 @@ def document_bytes(args):
 
 async def create_document(task, args):
     from .general_tools import workspace, collect_outputs
-    # A random, exclusive new name: no paths from the model, no existing file overwrite.
-    stem = re.sub(r'[<>:"/\\|?*\x00-\x1f]', '_', args['title']).strip(' .')[:60] or '文档'
-    name = f'document-{uuid4().hex[:8]}-{stem}.{args["format"]}'
-    raw = await asyncio.to_thread(document_bytes, args)
-    base = workspace(task)
-    base.mkdir(parents=True, exist_ok=True)
-    with (base / name).open('xb') as stream:
-        stream.write(raw)
+    name,reused,key=await asyncio.to_thread(publish_document,task,args)
+    base=workspace(task)
     outputs = collect_outputs(task)
-    return {'name': name, 'bytes': len(raw), 'outputs': outputs,
-        'note': '已使用本地内置工具生成新文件；未安装依赖、未执行模型代码、未覆盖现有文件'}
+    return {'name':name,'bytes':(base/name).stat().st_size,'outputs':outputs,'reused':reused,'document_key':key,
+        'note':'相同任务、相同参数复用已核对原件；未覆盖已有文件，内容发生变化时需用户核对'}
+
+
+def publish_document(task,args):
+    """Durable staged bytes precede atomic no-overwrite publication.
+
+    Recovery works even if the process dies after publication but before the
+    Agent saves its result. A modified/missing published file is never silently
+    overwritten/recreated; only a never-published staged receipt can complete.
+    """
+    from .general_tools import workspace
+    base=workspace(task);base.mkdir(parents=True,exist_ok=True)
+    receipts=base.parent/'document-receipts';receipts.mkdir(exist_ok=True)
+    key=hashlib.sha256(json.dumps({'schema':1,**args},sort_keys=True,ensure_ascii=False,separators=(',',':')).encode()).hexdigest()
+    db=sqlite3.connect(receipts/'documents.sqlite3',timeout=30)
+    db.execute('PRAGMA synchronous=FULL')
+    db.execute('CREATE TABLE IF NOT EXISTS documents (key TEXT PRIMARY KEY,name TEXT NOT NULL,sha256 TEXT NOT NULL,body BLOB NOT NULL,published INTEGER NOT NULL DEFAULT 0)')
+    try:
+        with db:
+            db.execute('BEGIN IMMEDIATE')
+            row=db.execute('SELECT name,sha256,body,published FROM documents WHERE key=?',(key,)).fetchone()
+            if row is None:
+                if db.execute('SELECT COUNT(*) FROM documents').fetchone()[0]>=100:raise ValueError('本任务文档达到100份上限，请新建任务')
+                stem=re.sub(r'[<>:"/\\|?*\x00-\x1f]','_',args['title']).strip(' .')[:60] or '文档'
+                name=f'document-{key[:16]}-{stem}.{args["format"]}'
+                raw=document_bytes(args);digest=hashlib.sha256(raw).hexdigest()
+                db.execute('INSERT INTO documents (key,name,sha256,body) VALUES (?,?,?,?)',(key,name,digest,raw))
+                row=(name,digest,raw,0)
+        name,digest,raw,published=row;path=base/name
+        if path.is_symlink() or not path.resolve().is_relative_to(base.resolve()):raise ValueError('文档目标已变化，请用户核对')
+        existed=path.exists()
+        if existed:
+            if not path.is_file() or path.stat().st_size!=len(raw) or hashlib.sha256(path.read_bytes()).hexdigest()!=digest:
+                raise ValueError('已有文档内容已变化，禁止覆盖或把修改版冒充原交付；请用户核对')
+        elif published:
+            raise ValueError('已交付文档被移动或删除，禁止静默重新创建；请用户核对后提出新版本要求')
+        else:
+            temporary=None
+            try:
+                with tempfile.NamedTemporaryFile(dir=receipts,prefix='publish-',suffix='.tmp',delete=False) as stream:
+                    temporary=stream.name;stream.write(raw);stream.flush();os.fsync(stream.fileno())
+                try:os.link(temporary,path)
+                except FileExistsError:
+                    if path.is_symlink() or path.stat().st_size!=len(raw) or hashlib.sha256(path.read_bytes()).hexdigest()!=digest:raise ValueError('并发文档内容不一致，请用户核对') from None
+                    existed=True
+            finally:
+                if temporary is not None:os.unlink(temporary)
+        with db:db.execute('UPDATE documents SET published=1 WHERE key=?',(key,))
+        return name,existed,key
+    finally:db.close()
 
 
 def register(registry):

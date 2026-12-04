@@ -1,4 +1,5 @@
 import { toast, esc } from './ui.js';
+import {initSessions} from './account-sessions.js';
 
 export async function initAccountGate() {
   const nativeFetch = window.fetch.bind(window);
@@ -61,7 +62,8 @@ export async function initAccountGate() {
   const tools = document.createElement('div'); tools.className = 'account-tools';
   tools.innerHTML = `<span title="当前本地账号">👤 ${esc(session.account.username)}</span><button type="button" data-switch>切换账号</button><button type="button" data-logout>退出登录</button>`;
   document.querySelector('.status-float').append(tools);
-  tools.querySelectorAll('button').forEach(button => button.onclick = async () => {
+  if(session.server_mode){const b=document.createElement('button');b.type='button';b.dataset.accountSessions='true';b.textContent='登录会话';tools.append(b);initSessions(b);}
+  tools.querySelectorAll('[data-switch],[data-logout]').forEach(button => button.onclick = async () => {
     button.disabled = true;
     try {
       const frame = document.querySelector('iframe[src*="resume"]');

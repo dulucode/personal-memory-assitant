@@ -131,12 +131,15 @@ class AutomaticAgentTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('暂不可用', row['observations'][0]['result']['error'])
         self.assertNotIn('web_sources', row)
 
-    async def test_plaintext_and_word_outputs_are_unique_not_paths_or_code(self):
+    async def test_plaintext_retry_reuses_original_and_distinct_content_has_unique_name(self):
         row = task('automatic')
         args = {'title': '../../报告', 'content': 'print("data, never executed")', 'format': 'txt'}
         a = await documents.create_document(row, args)
         b = await documents.create_document(row, args)
-        self.assertNotEqual(a['name'], b['name'])
+        self.assertEqual(a['name'], b['name'])
+        self.assertTrue(b['reused'])
+        changed=await documents.create_document(row,{**args,'content':'a distinct new version'})
+        self.assertNotEqual(a['name'],changed['name'])
         self.assertEqual(Path(a['name']).name, a['name'])
         self.assertIn('print(', (general_tools.workspace(row) / a['name']).read_text())
 

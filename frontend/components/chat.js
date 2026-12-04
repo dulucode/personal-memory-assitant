@@ -13,6 +13,8 @@ import { esc, fmtHM, fmtSize, toast, fileIcon, CATEGORY_META } from './ui.js';
 import { mdToHtml, linkMaterialTables } from './markdown.js?v=table1';
 import { MAX_ATTACHED_FILES, chooseAttachmentReplacement, uploadAttachment, uploadProgressHTML } from './file-upload.js?v=pm13';
 import { initConversationAgent } from './conversation-agent.js?v=ai-controls1';
+import { initFileLibrary } from './file-library.js';
+import {setAssistantActivity} from './assistant-animation.js';
 
 const SUGGESTIONS = [
   '我获得过哪些荣誉？',
@@ -23,15 +25,26 @@ const SUGGESTIONS = [
 ];
 
 export function initChat() {
+  initFileLibrary();
   const form  = document.getElementById('chat-form');
   const input = document.getElementById('chat-input');
   const log   = document.getElementById('chat-log');
   const btn   = document.getElementById('chat-send');
   const fileInput = document.getElementById('chat-file');
+  fileInput?.closest('label')?.addEventListener('keydown', event => {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      if (!fileInput.disabled) fileInput.click();
+    }
+  });
   const fileList = document.getElementById('chat-attachment-list');
   if (!form || !log) return;
   input.disabled = btn.disabled = true;
   fetch('/api/chat/history').then(r => { if (!r.ok) throw new Error('历史记录加载失败'); return r.json(); }).then(items => {
+    if (items.length) {
+      clearEmpty(log);
+      document.getElementById('chat-suggest')?.setAttribute('hidden', '');
+    }
     for (const item of items) {
       const node = appendMsg(item.metadata?.role === 'assistant' ? 'assistant' : 'user', item.text, false, item.attachments || []);
       node.querySelector('.stamp').textContent = fmtHM(item.created_at);
@@ -174,7 +187,7 @@ export function initChat() {
       document.getElementById('chat-suggest')?.setAttribute('hidden', '');
       sending = true;
       try {
-        if (await conversationAgent.send(text,[...attachments])) { input.value=''; attachments=[]; window.pmMarkClean?.(form); }
+        if (await conversationAgent.send(text,[...attachments])) { input.value=''; attachments=[]; window.pmMarkClean?.(form); window.dispatchEvent(new Event('personal-message-saved')); }
       } finally { sending=false; renderAttachments(); input.focus(); }
       return;
     }
@@ -399,6 +412,7 @@ function appendThinking() {
   const log = document.getElementById('chat-log');
   const div = document.createElement('div');
   div.className = 'msg assistant';
+  setAssistantActivity(div,true);
   const steps = THINK_STAGES.map((s, i) => `
           <li class="t-step${i === 0 ? ' active' : ''}" data-i="${i}">
             <span class="t-ico">${s.ico}</span><span class="t-lb">${s.lb}</span>
@@ -420,7 +434,6 @@ function appendThinking() {
     </div>
   `;
   log.appendChild(div);
-  if (isMd) void linkMaterialTables(div);
   scrollChatToEnd(log);
   return div;
 }
@@ -486,6 +499,7 @@ function bindThinkingProgress(root) {
   window.addEventListener('memory-event', onEvent);
 
   const teardown = () => {
+    setAssistantActivity(root,false);
     done = true;
     clearTimeout(fb1);
     clearTimeout(fb2);

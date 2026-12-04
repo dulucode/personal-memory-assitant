@@ -11,6 +11,10 @@
   <link rel="stylesheet" href="/static/memory.css?v=font1">
   <link rel="stylesheet" href="/static/ppt-reference.css?v=font1">
   <link rel="stylesheet" href="/static/skill-reference.css?v=font1">
+  <link rel="stylesheet" href="/static/app-shell.css?v=20261203-1">
+  <link rel="stylesheet" href="/static/chat-reference.css?v=20261203-2">
+  <link rel="stylesheet" href="/static/todo-alarms.css?v=20261203-1">
+  <link rel="stylesheet" href="/static/proactive.css?v=20261204-1">
   <!-- ThreeUI 官方组件样式（CloudField 3D 背景） -->
   <link rel="stylesheet" href="/static/assets/vendor/threeui.css?v=1.2.0" media="print" onload="this.media='all'">
 </head>
@@ -113,6 +117,7 @@
             <div class="chat-actions">
               <span class="panel-sub" id="chat-mode-hint">说出的事会自动存入记忆库</span>
               <button type="button" id="chat-new" class="sb-btn" title="清空工作记忆，开始一段新对话（记忆库保留）"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/static/assets/ui-icons.svg#plus"></use></svg> 新对话</button>
+              <button type="button" id="chat-file-library" class="sb-btn">文件资料</button>
             </div>
           </header>
           <div class="chat-agent-toolbar">
@@ -131,6 +136,7 @@
           <p id="chat-agent-unavailable" class="agent-notice" hidden></p>
           <p id="chat-tools-upgrade" class="agent-notice" hidden>AI热点查询和通知待办的新工具需要重启后台后刷新；已有Agent工具仍可使用。</p>
           <div class="chat-main">
+            <details id="proactive-region" class="proactive-region" open hidden><summary>给你的建议与关怀</summary><div id="proactive-cards" aria-live="polite"></div></details>
             <div id="chat-log" class="chat-log"></div>
             <div id="chat-agent-task" class="chat-agent-task agent-card" aria-live="polite" hidden></div>
             <div class="chat-suggest" id="chat-suggest"></div>
@@ -139,7 +145,7 @@
             <div id="chat-skill-picker" class="chat-skill-picker" role="group" aria-label="选择项目Skill" hidden></div>
             <div id="chat-attachment-list" class="chat-attachment-list" aria-live="polite" hidden></div>
             <div class="chat-compose-row">
-              <label class="chat-attach-btn" title="添加 PDF、文档、表格、演示文稿或压缩包（最多 10 个，原件大小仅受本地空间限制）" aria-label="添加附件">
+              <label class="chat-attach-btn" role="button" tabindex="0" title="添加 PDF、文档、表格、演示文稿或压缩包（最多 10 个，原件大小仅受本地空间限制）" aria-label="添加附件">
                 <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/static/assets/ui-icons.svg#paperclip"></use></svg><input id="chat-file" type="file" multiple hidden>
               </label>
               <input id="chat-input" type="text" placeholder="描述任务，或拖入文件：查资料、存记忆、写文档；/ 选择 Skill" autocomplete="off">
@@ -231,15 +237,19 @@
             <label>补充说明 <textarea id="todo-notes" name="notes" rows="3" maxlength="2000" placeholder="可选"></textarea></label>
             <label>截止时间 <input id="todo-due" name="due_at" type="datetime-local"></label>
             <div class="todo-form-row">
-              <label>优先级 <select id="todo-priority" name="priority"><option value="normal">普通</option><option value="high">高</option><option value="low">低</option></select></label>
+              <label>重要程度 <select id="todo-priority" name="priority"><option value="auto">自动判断</option><option value="critical">最高 · 考试/毕业等关键事项</option><option value="high">高</option><option value="normal">普通</option><option value="low">低</option></select></label>
               <label>重复 <select id="todo-repeat" name="repeat"><option value="none">不重复</option><option value="daily">每天</option><option value="weekly">每周</option><option value="monthly">每月</option></select></label>
             </div>
+            <label>关键时间点<textarea id="todo-time-points" rows="3" placeholder="报名截止 | 2026-12-10T18:00&#10;考试开始 | 2026-12-15T09:00"></textarea></label>
+            <p class="todo-hint">每行一个“名称 | 日期或时间”，未说明钟点只写日期；日期提醒默认09:00，不代表截止时刻。自动判断结合后果和临近程度，手动选择后会锁定。</p>
+            <label class="todo-alarm-toggle"><input id="todo-alarm-enabled" type="checkbox" checked>启用关键时间闹钟</label>
             <div class="todo-attachments">
               <span class="todo-attachments-title">附件 <small>PDF、Word、TXT、Excel、PPT、压缩包等；最多 10 个，满额可选择替换</small></span>
               <div id="todo-attachment-list" class="todo-attachment-list" aria-live="polite"></div>
               <label class="todo-add-file">＋ 添加文件<input id="todo-file" type="file" multiple hidden></label>
             </div>
             <p class="todo-hint">重复待办需要设置截止时间；完成后会自动生成下一次。应用打开时会提醒到期事项。</p>
+            <div class="todo-alarm-tools"><button id="todo-alarm-sound" type="button" class="sb-btn">开启/测试声音</button><button id="todo-alarm-rebuild" type="button" class="sb-btn">本地整理已有待办</button><button id="todo-priority-forget" type="button" class="sb-btn">清除学习样例</button><small id="todo-alarm-status" role="status">正在检查闹钟…</small></div>
             <div class="todo-form-actions"><button type="submit" id="todo-save" class="sb-btn primary">保存待办</button><button type="button" id="todo-cancel" class="sb-btn" hidden>取消编辑</button></div>
           </form>
         </section>
@@ -261,6 +271,7 @@
             <button type="button" class="st-item active" data-sblock="api"><span class="st-ico"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/static/assets/ui-icons.svg#key"></use></svg></span>模型 API</button>
             <button type="button" class="st-item" data-sblock="backup"><span class="st-ico"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/static/assets/ui-icons.svg#archive"></use></svg></span>备份与恢复</button>
             <button type="button" class="st-item" data-sblock="diagnostics"><span class="st-ico">⚙</span>运行诊断</button>
+            <button type="button" class="st-item" data-sblock="proactive">主动建议与关怀</button>
           </nav>
           <div class="settings-side-foot">
             <div class="st-note">改动保存后<br>即时生效，无需重启</div>
@@ -268,6 +279,21 @@
         </aside>
 
         <div class="settings-body">
+          <section class="panel settings-block" data-block="proactive" hidden>
+            <header class="panel-head"><h2 class="panel-title">主动建议与关怀</h2></header>
+            <div class="settings-body-pad">
+              <form id="proactive-settings-form">
+                <label><input type="checkbox" name="suggestions_enabled" checked>结合近期事项主动提供建议</label>
+                <label><input type="checkbox" name="encouragement_enabled" checked>明确表达低落时给予鼓励</label>
+                <p>以近14天记录为主，参考相关过往经历；每条建议可以查看依据，资料不足时不推送。</p>
+                <p>每天最多3条；点击“不需要”后7天内避免相似建议；加入待办需要你确认。</p>
+                <p>软件页面运行期间自动检查；有配置模型时，每天最多3次模型筛选请求，计入现有AI用量；未配置或调用失败时使用有依据的本地建议。</p>
+                <button type="submit" class="sb-btn primary">保存关怀设置</button>
+              </form>
+              <button id="proactive-check" type="button" class="sb-btn">检查一次建议</button>
+              <p>检查按钮同样遵守15分钟冷却和每日限额，不会强制生成建议或绕过费用限制。</p>
+            </div>
+          </section>
           <section class="panel settings-block" data-block="diagnostics" hidden>
             <header class="panel-head"><h2 class="panel-title">运行诊断</h2></header>
             <div class="settings-body-pad">
@@ -646,39 +672,7 @@
             <h2 class="panel-title"><span class="title-glyph" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/static/assets/ui-icons.svg#help"></use></svg></span>使用帮助</h2>
             <div class="chat-actions"><span class="panel-sub">三分钟上手个人记忆助手</span></div>
           </header>
-          <div class="help-body">
-            <h3 class="help-h3">🚀 快速上手三步</h3>
-            <div class="help-steps">
-              <div class="help-step"><b>1</b><div><strong>喂存量资料</strong><span>在对话中上传或拖入简历、荣誉列表、项目文档，告诉助手“整理存入记忆库”；可保留原件供后续下载。</span></div></div>
-              <div class="help-step"><b>2</b><div><strong>聊天养记忆</strong><span>平时用「对话」说说近况，说过的荣誉、项目、经历会被自动记进记忆库；对话里还能建待办、调取文件原件。</span></div></div>
-              <div class="help-step"><b>3</b><div><strong>一键出成果</strong><span>「AI 简历」从记忆库一键生成简历初稿（支持 PDF / Word 导出）；「学术PPT」上传论文或勾选记忆，确认大纲后生成整套可编辑演示文稿。</span></div></div>
-            </div>
-
-            <h3 class="help-h3">🧭 功能速览</h3>
-            <div class="help-grid">
-              <div class="help-card"><b><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/static/assets/ui-icons.svg#chat"></use></svg> 对话</b><span>有记忆的聊天：自动抽取记忆、检索增强问答、附件聊天、聊天建待办。</span></div>
-              <div class="help-card"><b><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/static/assets/ui-icons.svg#folder"></use></svg> 记忆库</b><span>按类别浏览 / 搜索 / 手动录入 / 编辑记忆，支持挂附件原件。</span></div>
-              <div class="help-card"><b><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/static/assets/ui-icons.svg#check"></use></svg> 待办事项</b><span>独立待办清单：优先级、截止提醒、每天 / 每周 / 每月重复、每项可挂 10 个文件。</span></div>
-              <div class="help-card"><b><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/static/assets/ui-icons.svg#chart"></use></svg> 统计</b><span>记忆增长曲线、类别分布、访问热度一目了然。</span></div>
-              <div class="help-card"><b><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/static/assets/ui-icons.svg#flame"></use></svg> AI 热点</b><span>AIHOT 提供的 AI 资讯：过去 24 小时 / 近 7 天 / 最热 / 日报，匿名只读。</span></div>
-              <div class="help-card"><b><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/static/assets/ui-icons.svg#paperclip"></use></svg> 对话文件处理</b><span>上传文件后告诉助手需要解析、整理存入记忆或生成文档，普通操作自动完成。</span></div>
-              <div class="help-card"><b><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/static/assets/ui-icons.svg#document"></use></svg> AI 简历</b><span>多简历管理、记忆库一键初稿、模板市场、AI 润色 / 深挖 / 模拟面试、PDF / Word 导出。</span></div>
-              <div class="help-card"><b><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/static/assets/ui-icons.svg#cap"></use></svg> 学术PPT</b><span>论文 / 记忆 → 大纲确认 → 整套可编辑 PPTX，附渲染预览与质检报告。</span></div>
-              <div class="help-card"><b><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="/static/assets/ui-icons.svg#settings"></use></svg> 设置</b><span>模型 API 配置（DeepSeek / Embedding）与备份恢复（六类数据可勾选打包）。</span></div>
-            </div>
-
-            <h3 class="help-h3">❔ 常见问题</h3>
-            <div class="help-faq">
-              <details class="help-qa"><summary>我的数据存在哪里？会上传吗？</summary><p>全部存在本机：源码版在 <code>backend/data/</code>，Windows 安装版在 <code>%LOCALAPPDATA%\PersonalMemory\data</code>。只有在调用模型 API 时相关文本才会发给你自己配置的服务；AI 热点为匿名只读查询。</p></details>
-              <details class="help-qa"><summary>怎么备份数据？</summary><p>「设置 → 备份与恢复」可勾选六类数据（记忆 / 待办 / 简历 / 学术PPT / 模型密钥 / 嵌入配置）打包加密 ZIP，换机或重装用同一页面恢复；应用每天首次打开也会自动备份到 <code>data/backups/</code>。</p></details>
-              <details class="help-qa"><summary>模型 API 怎么配置？</summary><p>「设置 → 模型 API」填入 OpenAI 兼容服务的地址与密钥（如 DeepSeek）。密钥保存在本机、不出后端；Embedding 未配置时自动退化为关键词检索。</p></details>
-              <details class="help-qa"><summary>学术PPT 生成的预览图为什么没有？</summary><p>预览图依赖本机安装 LibreOffice 与 poppler；缺省时 PPTX 本身照常生成，只是跳过渲染预览。装好后重新生成即可看到全稿预览。</p></details>
-              <details class="help-qa"><summary>证书照片能被识别吗？</summary><p>当前模型是纯文本模型，图片只按文件名识别。建议在对话中补充奖项 / 证书的正式全称和年份，检索更准。</p></details>
-              <details class="help-qa"><summary>生成的记忆条目不对 / 有重复怎么办？</summary><p>记忆库支持逐条编辑、删除；对话存入的资料也可以随时修正。同一简历 / 条目重复时直接在记忆库删掉多余条目即可，不影响已生成的简历。</p></details>
-            </div>
-
-            <p class="help-foot">更多实现细节见项目内 <code>HANDOFF.md</code>（面向开发者）· 应用版本见左上角标题下方的说明或 <code>/health</code></p>
-          </div>
+          <div class="help-body" id="help-content"><p>正在加载使用指南…</p></div>
         </section>
       </div>
     </section>

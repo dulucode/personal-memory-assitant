@@ -124,6 +124,15 @@ class CoreStore:
         with self.transaction() as db:
             return [json.loads(r[0]) for r in db.execute('SELECT body FROM records WHERE collection=? ORDER BY position', (collection,))]
 
+    def read_ids(self, collection, identities):
+        """Read a bounded source set through the primary key, without loading an entire memory library."""
+        identities=list(set(identities))
+        if not identities:return []
+        if len(identities)>200:raise ValueError('一次最多读取200条指定记录')
+        placeholders=','.join('?' for _ in identities)
+        with self.transaction() as db:
+            return [json.loads(r[0]) for r in db.execute('SELECT body FROM records WHERE collection=? AND id IN ('+placeholders+') ORDER BY position',(collection,*identities))]
+
     @staticmethod
     def _replace(db, collection, rows):
         db.execute('INSERT OR IGNORE INTO collections VALUES (?)', (collection,)); db.execute('DELETE FROM records WHERE collection=?', (collection,))

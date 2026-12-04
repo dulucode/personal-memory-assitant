@@ -111,6 +111,46 @@ class GeneralToolsTests(unittest.IsolatedAsyncioTestCase):
         except OSError: self.skipTest('Windows未允许创建符号链接')
         with self.assertRaises(ValueError): tools.safe_path(str(link / 'secret.txt'), self.row)
 
+    async def test_find_files_publishes_downloads_even_when_model_only_replies_with_path(self):
+        name='雷达资料 #1.pdf'
+        original=self.project/name
+        original.write_bytes(b'%PDF synthetic original')
+        store=jobs.TaskStore(); store.save(self.row)
+        await agent.perform(store,self.row,'list_files',self.args('list_files',{'pattern':'*.pdf'}))
+        saved=store.get(self.row['id'])
+        result=saved['observations'][-1]['result']['items'][0]
+        self.assertEqual(result['filename'],name)
+        self.assertIn('/discovered-files/',result['download'])
+        self.assertEqual(saved['file_results'][result['download']]['filename'],name)
+        self.assertEqual(len(saved['discovered_files']),1)
+        await agent.perform(store,self.row,'list_files',self.args('list_files',{'pattern':'*.pdf'}))
+        self.assertEqual(len(self.row['discovered_files']),1)
+
+    async def test_delivery_ignores_directories_credentials_web_data_and_missing_files(self):
+        from backend.agent_file_delivery import enrich
+        (self.project/'folder').mkdir()
+        (self.project/'.env').write_text('synthetic-secret')
+        body={'items':[{'path':str(self.project/p)} for p in ('folder','.env','missing.pdf')]}
+        enrich(self.row,'list_files',{},body)
+        self.assertFalse(self.row['file_results'])
+        (self.project/'normal.txt').write_text('synthetic')
+        enrich(self.row,'read_webpage',{}, {'items':[{'path':str(self.project/'normal.txt')}]})
+        self.assertFalse(self.row['file_results'])
+
+    async def test_nested_attachment_download_uses_original_name_and_account_scope(self):
+        from backend.api.attachments import save_upload
+        from backend.agent_file_delivery import enrich
+        meta=save_upload('论文 #中文.pdf','application/pdf',b'%PDF synthetic')
+        result={'items':[{'title':'资料','attachments':[meta]}]}
+        enrich(self.row,'search_knowledge',{},result)
+        link=next(iter(self.row['file_results'].values()))
+        self.assertEqual(link['filename'],'论文 #中文.pdf')
+        self.assertEqual(link['download'],'/api/attachments/'+meta['file_id'])
+        with account_scope('other-'+uuid4().hex):
+            other=task()
+            enrich(other,'search_knowledge',{}, {'items':[{'file_id':meta['file_id']}]})
+            self.assertFalse(other['file_results'])
+
     async def test_write_edit_copy_move_and_conflicting_approval(self):
         path = self.project / 'notes.txt'
         with self.assertRaisesRegex(ValueError, '确认'):

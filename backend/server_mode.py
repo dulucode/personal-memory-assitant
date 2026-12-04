@@ -18,6 +18,17 @@ def origins():
 def hosts():
     return {urlsplit(v).netloc.lower() for v in origins()}
 
+def validate_configuration():
+    if not enabled():return
+    if not origins():raise ValueError('局域网模式必须配置 PM_SERVER_ORIGINS')
+    values=list(origins())+[v.strip() for v in os.getenv('PM_MODEL_ORIGINS','https://api.deepseek.com,https://api.siliconflow.cn,https://api.openai.com').split(',') if v.strip()]
+    for value in values:
+        try:
+            parsed=urlsplit(value);port=parsed.port
+        except ValueError:raise ValueError('服务或模型允许地址格式无效') from None
+        if parsed.scheme!='https' or not parsed.hostname or parsed.username or parsed.password or parsed.path not in ('','/') or parsed.query or parsed.fragment or '*' in value:
+            raise ValueError('服务和模型允许地址须为明确的HTTPS来源，不含凭据、路径、查询或通配符')
+
 
 SESSION_SECONDS = 86400
 _attempts = {}

@@ -11,6 +11,8 @@ import mimetypes
 import os
 import re
 import uuid
+import hashlib
+import sqlite3
 from datetime import datetime
 from pathlib import Path
 
@@ -60,7 +62,7 @@ def save_upload(filename: str, content_type: str, data: bytes) -> dict:
     file_id, target, display_name = _upload_target(filename)
     from ..persistence.core_store import atomic_bytes
     atomic_bytes(target, data)
-    return _upload_metadata(file_id, target, display_name, content_type, len(data))
+    return _upload_metadata(file_id, target, display_name, content_type, len(data), hashlib.sha256(data).hexdigest())
 
 
 def _upload_target(filename: str) -> tuple[str, Path, str]:
@@ -75,7 +77,7 @@ def _upload_target(filename: str) -> tuple[str, Path, str]:
 
 
 def _upload_metadata(file_id: str, target: Path, display_name: str,
-                     content_type: str | None, size: int) -> dict:
+                     content_type: str | None, size: int, sha256: str | None = None) -> dict:
     # Keep the original display name separately from the sanitized disk filename.
     names = ATTACH_DIR / '.names'
     names.mkdir(parents=True, exist_ok=True)
@@ -84,7 +86,18 @@ def _upload_metadata(file_id: str, target: Path, display_name: str,
     temp.replace(names / (file_id + '.json'))
     rel_path = target.relative_to(DATA_DIR).as_posix()
     mime = content_type or mimetypes.guess_type(display_name)[0] or "application/octet-stream"
+    from ..file_resources import register_attachment
+    resource_fields = {}
+    try:
+        resource = register_attachment(file_id, sha256=sha256, path=target)
+        resource_fields = {'resource_id':resource['id'],'version':resource['version']}
+    except (sqlite3.Error,OSError,ValueError):
+        # The catalogue is derived data. A failed index must not hide an
+        # already durable original or make users upload the file again.
+        log.warning('file resource catalogue unavailable; attachment retained')
+        resource_fields = {'resource_status':'pending'}
     return {
+        **resource_fields,
         "file_id": file_id,
         "filename": display_name,
         "path": rel_path,
@@ -99,10 +112,12 @@ async def save_upload_stream(file: UploadFile) -> dict:
         file_id, target, display_name = _upload_target(file.filename or "file")
         partial = target.with_name(".pm-upload-" + uuid.uuid4().hex + ".part")
         size = 0
+        digest = hashlib.sha256()
         try:
             with partial.open("wb") as handle:
                 while chunk := await file.read(UPLOAD_CHUNK_SIZE):
                     handle.write(chunk)
+                    digest.update(chunk)
                     size += len(chunk)
                 handle.flush()
                 os.fsync(handle.fileno())
@@ -111,7 +126,7 @@ async def save_upload_stream(file: UploadFile) -> dict:
             os.replace(partial, target)
         finally:
             partial.unlink(missing_ok=True)
-        return _upload_metadata(file_id, target, display_name, file.content_type, size)
+        return _upload_metadata(file_id, target, display_name, file.content_type, size, digest.hexdigest())
     except OSError as exc:
         raise HTTPException(507, "本地磁盘空间不足或无法写入文件") from exc
 

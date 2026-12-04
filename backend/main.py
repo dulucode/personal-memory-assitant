@@ -28,6 +28,7 @@ from .api.ppt import router as ppt_router
 from .api.resume import router as resume_router
 from .api.settings import router as settings_router
 from .api.todos import router as todos_router
+from .api.suggestions import router as suggestions_router
 from .api.job_agent import router as job_agent_router
 from .api.interview_agent import router as interview_agent_router
 from .api.conversation_agent import router as conversation_agent_router
@@ -52,7 +53,9 @@ log = logging.getLogger("personal-memory")
 async def app_lifespan(app):
     from . import runtime_paths,team_semantic_warmup
     root=runtime_paths.ROOT_DATA_DIR
-    if server_mode.enabled():team_semantic_warmup.start(root)
+    if server_mode.enabled():
+        server_mode.validate_configuration()
+        team_semantic_warmup.start(root)
     try:yield
     finally:await asyncio.to_thread(team_semantic_warmup.stop,root)
 
@@ -94,6 +97,10 @@ async def no_cache_static(request, call_next):
     导致改版后用户刷新也看不到新样式。no-cache = 可缓存但必须回源验证（未变走 304）。
     """
     response = await call_next(request)
+    response.headers['X-Content-Type-Options']='nosniff'
+    response.headers['X-Frame-Options']='SAMEORIGIN'
+    response.headers['Referrer-Policy']='same-origin'
+    response.headers['Content-Security-Policy']="frame-ancestors 'self'"
     p = request.url.path
     if p.startswith('/api/'):
         response.headers['Cache-Control'] = 'no-store'
@@ -127,11 +134,14 @@ app.include_router(chat_router, prefix="/api")
 app.include_router(memory_router, prefix="/api")
 app.include_router(knowledge_router,prefix='/api')
 app.include_router(attachments_router, prefix="/api")
+from .api.file_resources import router as file_resources_router
+app.include_router(file_resources_router, prefix="/api")
 app.include_router(backup_router, prefix="/api")
 app.include_router(aihot_router, prefix="/api")
 app.include_router(importer_router, prefix="/api")
 app.include_router(settings_router, prefix="/api")
 app.include_router(todos_router, prefix="/api")
+app.include_router(suggestions_router, prefix='/api')
 app.include_router(resume_router, prefix="/api")
 app.include_router(ppt_router, prefix="/api")
 app.include_router(job_agent_router, prefix="/api")

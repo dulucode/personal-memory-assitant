@@ -8,6 +8,16 @@ from pydantic import ValidationError
 
 def validation_feedback(exc: Exception, tool: str = '') -> dict:
     errors = []
+    from .task_plan import WorkflowError
+    if isinstance(exc,WorkflowError):
+        return {'code':exc.code,'tool':tool,'error':exc.hint,
+                'errors':[{'field':exc.field,'type':exc.code,'hint':exc.hint}],
+                'guidance':'查看task_checklist和真实工具结果，保留已完成项目，不要通过改写结束语或缩减清单跳过未完成项目'}
+    from .document_evidence import EvidenceError
+    if isinstance(exc,EvidenceError):
+        return {'code':exc.code,'tool':tool,'error':exc.hint,
+                'errors':[{'field':exc.field,'type':exc.code,'hint':exc.hint}],
+                'guidance':'保持已完成的工具结果，只修正finish引用参数；不要重复创建待办或文档'}
     if getattr(exc, 'code', '').startswith('MODEL_'):
         return {'code':exc.code,'tool':tool,'error':exc.hint,
                 'errors':[{'field':'$','type':exc.code,'hint':exc.hint}],
@@ -53,6 +63,8 @@ def editable_todo_arguments(tool: str, arguments: dict) -> dict | None:
         if any(not isinstance(value, str) and not (key == 'due_at' and value is None)
                for key, value in item.items()):
             return None
+        for key in ('priority_mode','priority_reason','time_points','alarm_enabled'):
+            if key in row:item[key]=deepcopy(row[key])
         items.append(item)
     result = {'items': items} if tool == 'create_todos' else items[0]
     if 'attach_current_files' in arguments:

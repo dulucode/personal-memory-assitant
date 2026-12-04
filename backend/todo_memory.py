@@ -18,6 +18,9 @@ def _todo_text(item: TodoItem) -> str:
         parts.append(item.notes)
     if item.due_at:
         parts.append("截止时间：" + item.due_at.replace("T", " "))
+    if item.time_points:
+        parts.append('关键时间：'+'；'.join(p.label+' '+p.at.replace('T',' ') for p in item.time_points))
+    parts.append('重要程度：'+{'critical':'最高','high':'高','normal':'普通','low':'低'}[item.priority])
     if item.repeat != "none":
         parts.append("重复周期：" + {"daily": "每天", "weekly": "每周", "monthly": "每月"}[item.repeat])
     parts.append("当前完成状态以待办事项模块为准。")

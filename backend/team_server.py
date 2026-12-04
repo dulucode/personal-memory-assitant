@@ -57,6 +57,7 @@ def main():
     parser.add_argument('--openssl')
     parser.add_argument('--cert', type=Path)
     parser.add_argument('--key', type=Path)
+    parser.add_argument('--check',action='store_true',help='只读检查既有配置和证书，不启动服务或生成文件')
     args = parser.parse_args()
     ip = ipaddress.ip_address(args.lan_ip)
     if ip.version != 4 or not ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_unspecified or ip.is_multicast:
@@ -74,13 +75,24 @@ def main():
     if bool(args.cert) != bool(args.key):
         parser.error('--cert 与 --key 必须一起提供')
     try:
-        cert, key = (args.cert.resolve(), args.key.resolve()) if args.cert else certificate(root.parent/'tls'/str(ip), ip, args.openssl)
+        cert, key = (args.cert.resolve(), args.key.resolve()) if args.cert else (
+            (root.parent/'tls'/str(ip)/'server.crt',root.parent/'tls'/str(ip)/'server.key') if args.check else certificate(root.parent/'tls'/str(ip), ip, args.openssl))
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         context.minimum_version = ssl.TLSVersion.TLSv1_2
         context.load_cert_chain(cert, key)
+        from .deployment_checks import certificate_check
+        checked=certificate_check(cert,key,str(ip))
+        from . import server_mode
+        server_mode.validate_configuration()
         fingerprint = hashlib.sha256(ssl.PEM_cert_to_DER_cert(cert.read_text('ascii'))).hexdigest()
     except (ValueError, OSError, ssl.SSLError) as exc:
         parser.error(str(exc))
+    if args.check:
+        from .deployment_checks import readiness
+        status=readiness(root)
+        print(json.dumps({'configuration_valid':True,'certificate':checked,'storage':status},ensure_ascii=False,indent=2),flush=True)
+        if not status['ready']:raise SystemExit(1)
+        return
     root.mkdir(parents=True, exist_ok=True)
     (root.parent/'service-info.json').write_text(json.dumps({
         'url': f'https://{ip}:{args.port}', 'certificate_sha256':fingerprint,

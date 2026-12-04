@@ -108,6 +108,13 @@ class ExecutionTests(unittest.IsolatedAsyncioTestCase):
             row,_=await self.run_outputs(row,[],pending)
         self.assertEqual(row['status'],'waiting_approval');self.assertEqual(outline.call_args.args[0].scenario,'progress')
         async def generate(request):
+            import zipfile
+            directory=ppt._ppt_root()/'presentation-test';directory.mkdir(parents=True,exist_ok=True)
+            with zipfile.ZipFile(directory/'deck.pptx','w') as deck:
+                deck.writestr('[Content_Types].xml','<Types><Override PartName="/ppt/presentation.xml"/></Types>')
+                deck.writestr('_rels/.rels','<Relationships><Relationship Type="office/officeDocument" Target="ppt/presentation.xml"/></Relationships>')
+                deck.writestr('ppt/presentation.xml','<presentation/>')
+                deck.writestr('ppt/slides/slide1.xml','<slide xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:t>接口测试</a:t></slide>')
             async def child():await asyncio.sleep(.01)
             runner=asyncio.create_task(child());ppt._BACKGROUND_TASKS.add(runner);runner.add_done_callback(ppt._BACKGROUND_TASKS.discard)
             ppt._GENERATION_TASKS['presentation-test']=runner
@@ -285,3 +292,69 @@ class EndpointTests(unittest.TestCase):
         self.assertEqual(self.client.get(base+'/skill-file',params={'path':'run.py'}).content,b'print("original")')
         self.assertEqual(self.client.get(base+'/skill-file',params={'path':'../escape'}).status_code,404)
         self.register('ConversationSnapshotOther');self.assertEqual(self.client.get(base+'/skill-file',params={'path':'run.py'}).status_code,404)
+
+    def test_discovered_original_download_checks_account_changes_and_revoked_grants(self):
+        from backend import general_tools
+        from backend.agent_file_delivery import enrich
+        alice=self.register('FoundFilesAlice');row=task()
+        external=tempfile.TemporaryDirectory();self.addCleanup(external.cleanup)
+        folder=Path(external.name)
+        original=folder/'中文 #原文件.pdf';original.write_bytes(b'%PDF synthetic original')
+        with account_scope(alice):
+            general_tools.save_grants([str(folder)])
+            enrich(row,'list_files',{}, {'items':[{'path':str(original)}]})
+        base=self.seed(alice,row)
+        link=next(iter(row['file_results']))
+        response=self.client.get(link)
+        self.assertEqual(response.status_code,200)
+        self.assertEqual(response.content,original.read_bytes())
+        self.assertIn('attachment',response.headers['content-disposition'])
+        self.assertEqual(response.headers['x-content-type-options'],'nosniff')
+        self.assertEqual(self.client.get(base+'/discovered-files/not-issued').status_code,404)
+        original.write_bytes(b'%PDF changed after search')
+        self.assertEqual(self.client.get(link).status_code,409)
+        with account_scope(alice):
+            general_tools.save_grants([])
+        self.assertEqual(self.client.get(link).status_code,404)
+        self.register('FoundFilesBob')
+        self.assertEqual(self.client.get(link).status_code,404)
+
+    def test_discovered_download_missing_file_and_lan_mode_are_blocked(self):
+        from backend import general_tools
+        from backend.agent_file_delivery import enrich
+        alice=self.register('FoundFilesMissing');row=task()
+        external=tempfile.TemporaryDirectory();self.addCleanup(external.cleanup)
+        folder=Path(external.name)
+        original=folder/'original.txt';original.write_text('synthetic')
+        with account_scope(alice):
+            general_tools.save_grants([str(folder)])
+            enrich(row,'list_files',{}, {'items':[{'path':str(original)}]})
+        self.seed(alice,row)
+        link=next(iter(row['file_results']))
+        from fastapi import HTTPException
+        with account_scope(alice), patch('backend.server_mode.enabled',return_value=True):
+            with self.assertRaises(HTTPException) as blocked:
+                asyncio.run(api.discovered_file(row['id'],next(iter(row['discovered_files']))))
+            self.assertEqual(blocked.exception.status_code,403)
+        original.unlink()
+        self.assertEqual(self.client.get(link).status_code,404)
+
+    def test_large_original_file_download_does_not_require_text_parsing(self):
+        from backend import general_tools
+        from backend.agent_file_delivery import enrich
+        alice=self.register('LargeFoundFile');row=task()
+        external=tempfile.TemporaryDirectory();self.addCleanup(external.cleanup)
+        original=Path(external.name)/'雷达教材.pdf'
+        with original.open('wb') as output:
+            output.write(b'%PDF-test')
+            output.seek(76*1024*1024-1);output.write(b'0')
+        with account_scope(alice):
+            general_tools.save_grants([external.name])
+            enrich(row,'list_files',{}, {'items':[{'path':str(original)}]})
+        self.seed(alice,row)
+        response=self.client.get(next(iter(row['file_results'])))
+        self.assertEqual(response.status_code,200)
+        self.assertEqual(len(response.content),76*1024*1024)
+        self.assertEqual(int(response.headers['content-length']),76*1024*1024)
+        self.assertEqual(response.content[:9],b'%PDF-test')
+        self.assertEqual(response.content[-1:],b'0')

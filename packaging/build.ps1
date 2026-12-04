@@ -17,14 +17,14 @@ if (-not (Test-Path -LiteralPath $InnoCompiler)) { throw "找不到 Inno Setup �
 
 & $Python -m pip install -q -r backend\requirements.txt -r packaging\requirements-build.txt
 if ($LASTEXITCODE -ne 0) { throw '依赖安装失败' }
-& $Python scripts\quality_gate.py
-if ($LASTEXITCODE -ne 0) { throw '发布门禁失败：查看 build\quality\gate.json 与各检查日志' }
 $appVersion = & $Python -c "from backend.version import VERSION; print(VERSION)"
 if ($LASTEXITCODE -ne 0 -or -not ($appVersion -match '^\d+\.\d+\.\d+$')) { throw '无法读取应用版本' }
 & $Python packaging\make_assets.py
 if ($LASTEXITCODE -ne 0) { throw '安装界面素材生成失败' }
 & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File packaging\test_shortcuts.ps1
 if ($LASTEXITCODE -ne 0) { throw '快捷方式图标修复检查失败' }
+& $Python scripts\quality_gate.py
+if ($LASTEXITCODE -ne 0) { throw '发布门禁失败：查看 build\quality\gate.json 与各检查日志' }
 
 Push-Location resume-app
 try {
@@ -42,7 +42,8 @@ if (Test-Path -LiteralPath $runtimeFrontend) {
     Remove-Item -LiteralPath $resolved -Recurse -Force
 }
 New-Item -ItemType Directory -Path $runtimeFrontend -Force | Out-Null
-Copy-Item frontend\index.html,frontend\app.js,frontend\styles.css,frontend\career.css,frontend\responsive.css,frontend\memory.css,frontend\ppt-reference.css,frontend\skill-reference.css -Destination $runtimeFrontend
+Copy-Item frontend\index.html,frontend\app.js -Destination $runtimeFrontend
+Get-ChildItem -LiteralPath (Join-Path $root 'frontend') -Filter '*.css' -File | Copy-Item -Destination $runtimeFrontend
 Copy-Item frontend\components,frontend\assets -Destination $runtimeFrontend -Recurse
 Copy-Item resume-app\dist -Destination (Join-Path $runtimeFrontend 'resume') -Recurse
 

@@ -32,12 +32,23 @@ def assess_external(task, tool, result):
         task['external_risks'] = risks[-20:]
 
 
-def finish_check(task, source_ids):
-    known = {*task.get('sources', {}), *task.get('memory_sources', {}), *task.get('web_sources', {})}
+def finish_check(task, source_ids, citations=None, message='', outcome='answered'):
+    from . import document_evidence
+    known = {*task.get('sources', {}), *task.get('memory_sources', {}), *task.get('web_sources', {}),*task.get('evidence_sources',{})}
     ids = list(dict.fromkeys(source_ids))
     if any(value not in known for value in ids):
-        raise ValueError('引用来源不存在于本任务记录，请重新检索并使用真实来源ID')
+        raise document_evidence.EvidenceError('source_ids','引用来源不存在于本任务记录，请使用memory_sources或evidence中的完整source_id；文件ID、文件名、resource_id不是来源ID；citations已填写时source_ids可以留空')
+    validated=document_evidence.build(task,citations or [],message)
+    if not validated and task.get('evidence_sources') and outcome=='answered':
+        raise document_evidence.EvidenceError('citations','文件事实回答缺少逐字引文，请在finish.citations中提供真实source_id、quote和claim；无法回答时明确选择not_found或blocked；交付原文件选择delivered')
+    task['citations']=validated
+    from .grounded_facts import conflicts
+    task['evidence_conflicts']=conflicts(task)
+    ids=list(dict.fromkeys([*ids,*(c['source_id'] for c in validated)]))
     return {'version': VERSION, 'cited_sources': ids, 'valid_citations': len(ids),
+            'verified_quotes':len(validated),'located_quotes':sum(c['verification']=='file_version_and_quote' for c in validated),
+            'consistency_checked':sum(c['consistency']['status']=='checked' for c in validated),
+            'consistency_needs_review':sum(c['consistency']['status']=='needs_review' for c in validated),'source_conflicts':len(task['evidence_conflicts']),
             'available_sources': len(known), 'citation_validity': 1.0 if ids else None,
             'needs_evidence_review': bool(known) and not ids and any(
                 o.get('tool') in EXTERNAL_TOOLS and isinstance(o.get('result'), dict) and not o['result'].get('error')

@@ -19,7 +19,7 @@ from .memory.schema import Attachment, MAX_ATTACHMENTS
 
 
 LOCAL_TZ = timezone(timedelta(hours=8))
-Priority = Literal["low", "normal", "high"]
+Priority = Literal["low", "normal", "high", "critical"]
 Repeat = Literal["none", "daily", "weekly", "monthly"]
 Status = Literal["pending", "completed"]
 
@@ -49,11 +49,29 @@ def clean_due(value: str | None) -> str | None:
     return parsed.replace(tzinfo=None).isoformat(timespec='minutes')
 
 
+class TodoTimePoint(BaseModel):
+    label: str = Field(min_length=1,max_length=80)
+    at: str = Field(min_length=10,max_length=40,description='原文明确时间；日期未知不填，未说明钟点只填YYYY-MM-DD')
+    evidence: str = Field(default='',max_length=300)
+    origin: Literal['provided','rules','repeat'] = 'provided'
+
+    @field_validator('at')
+    @classmethod
+    def valid_at(cls,value):
+        result=clean_due(value)
+        if not result:raise ValueError('关键时间不能为空')
+        return result
+
+
 class TodoInput(BaseModel):
     title: str = Field(min_length=1, max_length=180)
     notes: str = Field(default="", max_length=2000)
     due_at: str | None = Field(default=None,description='明确截止日期或活动时间；ISO日期/时间，可含秒和时区，程序统一转为北京时间分钟精度；未说明则null')
     priority: Priority = "normal"
+    priority_mode: Literal['auto','manual'] = 'auto'
+    priority_reason: str = Field(default='',max_length=500,description='自动判断的重要程度及后果理由；不能只看关键词，不将闲聊或背景中提到考试当成考试任务')
+    time_points: list[TodoTimePoint] = Field(default_factory=list,max_length=20,description='报名截止、提交、考试开始等独立关键时间及原文依据；不编造缺失时间')
+    alarm_enabled: bool = True
     repeat: Repeat = "none"
     attachments: list[Attachment] = Field(default_factory=list, max_length=MAX_ATTACHMENTS)
 
@@ -84,6 +102,10 @@ class TodoPatch(BaseModel):
     notes: str | None = Field(default=None, max_length=2000)
     due_at: str | None = None
     priority: Priority | None = None
+    priority_mode: Literal['auto','manual'] | None = None
+    priority_reason: str | None = Field(default=None,max_length=500)
+    time_points: list[TodoTimePoint] | None = Field(default=None,max_length=20)
+    alarm_enabled: bool | None = None
     repeat: Repeat | None = None
     attachments: list[Attachment] | None = Field(default=None, max_length=MAX_ATTACHMENTS)
 
@@ -112,6 +134,9 @@ class TodoItem(TodoInput):
     created_at: int = Field(default_factory=lambda: int(local_now().timestamp() * 1000))
     updated_at: int = Field(default_factory=lambda: int(local_now().timestamp() * 1000))
     completed_at: int | None = None
+    priority_origin: Literal['manual','ai','rules','legacy'] = 'legacy'
+    intelligence_version: int = 0
+    time_warnings: list[str] = Field(default_factory=list,max_length=20)
 
 
 def is_overdue(item: TodoItem, now: datetime | None = None) -> bool:
@@ -169,7 +194,17 @@ class TodoStore:
         return CoreStore(self.path.parent, todo_path=self.path)
 
     def _read(self) -> list[TodoItem]:
-        return [TodoItem.model_validate(row) for row in self.database.read('todos')]
+        from .todo_intelligence import enrich
+        result=[];changed=False
+        for row in self.database.read('todos'):
+            item=TodoItem.model_validate(row)
+            if item.intelligence_version<2:
+                # Old explicit high/low priorities may have been chosen by the user.
+                if item.intelligence_version==0 and item.priority!='normal':item.priority_mode='manual'
+                enrich(item);changed=True
+            result.append(item)
+        if changed:self._write(result)
+        return result
 
     def _write(self, items: list[TodoItem]) -> None:
         self.database.replace('todos', [item.model_dump(mode='json') for item in items])
@@ -184,10 +219,9 @@ class TodoStore:
             items = [it for it in items if needle in (it.title + " " + it.notes + " " + " ".join(a.filename for a in it.attachments)).casefold()]
         pending = [it for it in items if it.status == "pending"]
         completed = [it for it in items if it.status == "completed"]
-        pending.sort(key=lambda it: (
-            it.due_at is None, it.due_at or "9999",
-            {"high": 0, "normal": 1, "low": 2}[it.priority], -it.created_at,
-        ))
+        from .todo_intelligence import urgency
+        now=local_now()
+        pending.sort(key=lambda it:(-urgency(it,now)['score'],it.due_at or '9999',-it.created_at))
         completed.sort(key=lambda it: -(it.completed_at or 0))
         items = pending + completed
         return items
@@ -196,7 +230,7 @@ class TodoStore:
         with self.lock, self.database.transaction():
             return next((it for it in self._read() if it.id == item_id), None)
 
-    def create(self, data: TodoInput, *, source: str = "manual", source_id: str | None = None) -> TodoItem:
+    def create(self, data: TodoInput, *, source: str = "manual", source_id: str | None = None, judgement='local') -> TodoItem:
         with self.lock, self.database.transaction():
             items = self._read()
             if source_id:
@@ -204,6 +238,7 @@ class TodoStore:
                 if existing:
                     return existing
             item = TodoItem(**data.model_dump(), source=source, source_id=source_id)
+            self._enrich_new(item,data,ai=judgement=='ai' or source=='chat')
             item.series_id = item.id if item.repeat != "none" else None
             item.anchor_day = int(item.due_at[8:10]) if item.repeat == "monthly" and item.due_at else None
             items.append(item)
@@ -211,7 +246,7 @@ class TodoStore:
             return item
 
     def create_many(self, data: list[TodoInput], *, source: str = 'manual', source_id: str,
-                    item_source_ids: list[str] | None = None) -> list[TodoItem]:
+                    item_source_ids: list[str] | None = None, judgement='local') -> list[TodoItem]:
         """Validate the whole batch, commit once, and reuse ids on approval retries."""
         batch = TodoBatch(items=data)
         if item_source_ids is not None and (len(item_source_ids) != len(batch.items)
@@ -227,6 +262,7 @@ class TodoStore:
                 item = next((it for it in items if it.source_id == key), None)
                 if item is None:
                     item = TodoItem(**value.model_dump(), source=source, source_id=key)
+                    self._enrich_new(item,value,ai=judgement=='ai' or source=='chat')
                     item.series_id = item.id if item.repeat != 'none' else None
                     item.anchor_day = int(item.due_at[8:10]) if item.repeat == 'monthly' and item.due_at else None
                     items.append(item)
@@ -236,7 +272,14 @@ class TodoStore:
                 self._write(items)
             return results
 
-    def update(self, item_id: str, patch: TodoPatch) -> TodoItem | None:
+    @staticmethod
+    def _enrich_new(item,data,*,ai=False):
+        from .todo_intelligence import enrich
+        if 'priority' in data.model_fields_set and 'priority_mode' not in data.model_fields_set and data.priority!='normal':item.priority_mode='manual'
+        if item.priority_mode=='auto' and item.priority_reason and ai:item.priority_origin='ai'
+        enrich(item)
+
+    def update(self, item_id: str, patch: TodoPatch, *, origin='manual') -> TodoItem | None:
         with self.lock, self.database.transaction():
             items = self._read()
             for index, item in enumerate(items):
@@ -244,8 +287,17 @@ class TodoStore:
                     continue
                 values = item.model_dump()
                 values.update(patch.model_dump(exclude_unset=True))
+                supplied=patch.model_fields_set
+                if origin=='agent' and item.priority_mode=='manual' and supplied & {'priority','priority_mode','priority_reason'}:
+                    raise ValueError('该事项优先级已由用户锁定，请在待办页解除手动锁定后再自动判断')
+                if origin=='manual' and 'priority' in supplied and 'priority_mode' not in supplied:values['priority_mode']='manual'
+                if values.get('priority_mode')=='auto':
+                    values['priority_origin']='ai' if origin=='agent' and 'priority_reason' in supplied and patch.priority_reason else 'rules'
+                    if values['priority_origin']=='rules':values['priority_reason']=''
                 values["updated_at"] = int(local_now().timestamp() * 1000)
                 updated = TodoItem.model_validate(values)
+                from .todo_intelligence import enrich
+                enrich(updated)
                 if updated.repeat != "none" and not updated.series_id:
                     updated.series_id = updated.id
                 if updated.repeat == "monthly" and (item.repeat != "monthly" or updated.due_at != item.due_at):
@@ -254,6 +306,9 @@ class TodoStore:
                     updated.anchor_day = None
                 items[index] = updated
                 self._write(items)
+                if origin=='manual' and updated.priority_mode=='manual' and (updated.priority!=item.priority or item.priority_mode!='manual'):
+                    from .todo_alarms import AlarmStore
+                    AlarmStore(root=self.path.parent,store=self).remember_correction(item,updated)
                 return updated
         return None
 
@@ -287,10 +342,15 @@ class TodoStore:
                     title=item.title, notes=item.notes,
                     due_at=next_due(item.due_at, item.repeat, anchor_day=item.anchor_day),
                     priority=item.priority, repeat=item.repeat,
+                    priority_mode=item.priority_mode,priority_reason=item.priority_reason,priority_origin=item.priority_origin,
                     attachments=item.attachments,
                     source="repeat", source_id=item.id, series_id=item.series_id or item.id,
                     anchor_day=item.anchor_day,
                 )
+                from .todo_intelligence import enrich,shift_points
+                following.time_points=shift_points(item.time_points,item.due_at,following.due_at)
+                following.alarm_enabled=item.alarm_enabled
+                enrich(following)
                 items.append(following)
             self._write(items)
             return item, following

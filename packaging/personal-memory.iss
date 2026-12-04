@@ -1,6 +1,6 @@
 #define AppName "个人记忆助手"
 #ifndef AppVersion
-  #define AppVersion "1.0.25"
+  #define AppVersion "1.0.27"
 #endif
 #define AppExe "PersonalMemory.exe"
 #define AppIcon "app-icon-" + AppVersion + ".ico"

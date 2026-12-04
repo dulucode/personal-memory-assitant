@@ -157,9 +157,9 @@ def space_access(db, space, minimum='viewer'):
     return dict(row)
 
 
-def access(space):
+def access(space,minimum='viewer'):
     with transaction() as db:
-        return space_access(db, space)
+        return space_access(db, space,minimum)
 
 
 def overview():

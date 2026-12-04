@@ -8,6 +8,23 @@ from .. import team_backups as backups, team_operations as operations
 
 router = APIRouter(prefix='/teams')
 
+@router.get('/organizations/{org}/readiness')
+async def readiness(org:str):
+    from .. import collaboration, runtime_paths
+    from ..deployment_checks import readiness as inspect
+    def check():
+        import sqlite3
+        try:
+            with operations.readonly(runtime_paths.ROOT_DATA_DIR/'teams.sqlite3') as db:
+                db.row_factory=sqlite3.Row
+                db.execute('PRAGMA query_only=ON')
+                collaboration.member(db,org,'admin')
+        except (sqlite3.Error,OSError):raise HTTPException(503,'团队权限存储暂不可用，请使用本机诊断检查') from None
+        return inspect(runtime_paths.ROOT_DATA_DIR)
+    value=await asyncio.to_thread(check)
+    from fastapi.responses import JSONResponse
+    return JSONResponse(value,status_code=200 if value['ready'] else 503,headers={'Cache-Control':'no-store'})
+
 
 class Export(BaseModel):
     password: str = Field(min_length=10, max_length=128, repr=False)

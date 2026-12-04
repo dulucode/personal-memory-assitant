@@ -136,7 +136,7 @@ def remove(identity: str, version: int = Query(ge=1)):
 
 @router.post('/spaces/{space}/share-memory', status_code=201)
 async def share_memory(space: str, req: ShareMemory):
-    store.access(space)
+    store.access(space,'editor')
     from ..memory import semantic_memory
     item = next((v for v in await semantic_memory.list_all() if v.id == req.memory_id), None)
     if not item:
@@ -147,7 +147,7 @@ async def share_memory(space: str, req: ShareMemory):
 
 @router.post('/spaces/{space}/upload', status_code=201)
 async def upload(space: str, file: UploadFile = File(...)):
-    store.access(space)
+    store.access(space,'editor')
     name = (file.filename or '资料').replace('\\', '/').split('/')[-1][:180]
     if Path(name).suffix.casefold() not in {'.pdf', '.docx', '.pptx', '.txt', '.md', '.csv'}:
         raise HTTPException(422, '支持 PDF、DOCX、PPTX、TXT、Markdown 和 CSV')

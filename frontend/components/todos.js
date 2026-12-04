@@ -1,9 +1,10 @@
 // 独立待办页：本地清单、编辑、完成历史和重复任务。
 import { esc, toast, fileIcon, fmtSize } from './ui.js';
 import { MAX_ATTACHED_FILES, chooseAttachmentReplacement, uploadAttachment, uploadProgressHTML } from './file-upload.js?v=pm13';
+import {parseTimePoints} from './todo-alarms.js';
 
 const $ = (id) => document.getElementById(id);
-const labels = { low: '低优先级', normal: '普通', high: '高优先级' };
+const labels = { low: '低重要级', normal: '普通', high: '高重要级',critical:'最高重要级' };
 const repeats = { none: '', daily: '每天重复', weekly: '每周重复', monthly: '每月重复' };
 let status = 'pending';
 let items = [];
@@ -12,7 +13,7 @@ let uploading = false;
 let saving = false;
 let uploadController = null;
 let uploadProgress = null;
-const reminded = new Set();
+let originalPoints=[];
 
 function fileLinks(attachment) {
   const url = '/api/attachments/' + encodeURIComponent(attachment.file_id);
@@ -25,24 +26,12 @@ function fileLinks(attachment) {
     + `<a class="todo-download" href="${url}" title="下载 ${name}" aria-label="下载 ${name}">↓</a>`;
 }
 
-async function remindDueTodos() {
-  try {
-    const pending = await api('/api/todos?status=pending');
-    const now = new Date();
-    const local = [now.getFullYear(), String(now.getMonth() + 1).padStart(2, '0'), String(now.getDate()).padStart(2, '0')].join('-');
-    const minute = local + 'T' + String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
-    const newlyDue = pending.filter(item => item.due_at && (item.due_at.includes('T') ? item.due_at <= minute : item.due_at <= local) && !reminded.has(item.id));
-    newlyDue.forEach(item => reminded.add(item.id));
-    if (newlyDue.length) toast(`${newlyDue.length} 项待办已到期，可在「待办事项」查看`, 'warn');
-  } catch { /* 提醒失败不影响页面操作 */ }
-}
-
 async function api(path, options) {
   const response = await fetch(path, options);
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
     const detail = data.detail;
-    throw new Error(typeof detail === 'string' ? detail : '请求失败（HTTP ' + response.status + '）');
+    throw new Error(typeof detail === 'string' ? detail : Array.isArray(detail)?detail.slice(0,3).map(v=>v.msg).join('；'):'请求失败（HTTP ' + response.status + '）');
   }
   return data;
 }
@@ -55,6 +44,7 @@ function resetForm() {
   $('todo-save').textContent = '保存待办';
   $('todo-cancel').hidden = true;
   attachments = [];
+  originalPoints=[];
   renderAttachments();
   window.pmMarkClean?.($('todo-form'));
 }
@@ -126,7 +116,11 @@ function render() {
     return `<article class="todo-card${item.status === 'completed' ? ' completed' : ''}${item.overdue ? ' overdue' : ''}" data-id="${esc(item.id)}">
       <div class="todo-check">${item.status === 'pending' ? `<button type="button" data-action="complete" aria-label="完成 ${esc(item.title)}" title="标记完成">○</button>` : '<span title="已完成">✓</span>'}</div>
       <div class="todo-main"><h3>${esc(item.title)}</h3>${item.notes ? `<p>${esc(item.notes)}</p>` : ''}
-        <div class="todo-meta"><span class="due${item.overdue ? ' late' : ''}">${item.overdue ? '逾期 · ' : ''}${esc(due)}</span><span class="priority ${esc(item.priority)}">${esc(labels[item.priority] || '普通')}</span>${item.repeat !== 'none' ? `<span class="repeat">↻ ${esc(repeats[item.repeat])}</span>` : ''}${item.status === 'completed' ? '<span>已完成</span>' : ''}</div>
+        <div class="todo-meta"><span class="due${item.overdue ? ' late' : ''}">${item.overdue ? '逾期 · ' : ''}${esc(due)}</span><span class="priority ${esc(item.priority)}">${esc(labels[item.priority] || '普通')}</span><span>${item.priority_mode==='manual'?'手动锁定':item.priority_origin==='ai'?'AI判断':'本地自动判断'}</span>${item.urgency?`<span>${esc(item.urgency.label)}</span>`:''}${item.repeat !== 'none' ? `<span class="repeat">↻ ${esc(repeats[item.repeat])}</span>` : ''}${item.status === 'completed' ? '<span>已完成</span>' : ''}</div>
+        ${item.priority_reason?`<small class="todo-priority-reason">${esc(item.priority_reason)}</small>`:''}
+        ${item.time_warnings?.length?`<ul class="todo-time-warnings">${item.time_warnings.map(w=>`<li>${esc(w)}</li>`).join('')}</ul>`:''}
+        ${(item.time_points||[]).length?`<ul class="todo-key-times">${item.time_points.map(p=>`<li><b>${esc(p.label)}</b> · ${esc(p.at.replace('T',' '))}</li>`).join('')}</ul>`:''}
+        <small class="todo-alarm-note">${item.alarm_enabled===false?'闹钟已关闭':!item.due_at&&!item.time_points?.length?'尚无明确时间，请补充后才会触发闹钟':item.priority==='critical'?'闹钟：提前7/3/1天、当天及到点；未确认每5分钟重复':'闹钟：按重要程度分阶段提醒'}</small>
         ${files.length ? `<div class="todo-files">${files.map(fileLinks).join('')}</div>` : ''}
       </div><div class="todo-actions"><button type="button" data-action="edit" title="编辑">编辑</button><button type="button" data-action="delete" title="删除">删除</button></div>
     </article>`;
@@ -186,10 +180,12 @@ export function initTodos() {
     const id = $('todo-edit-id').value;
     const payload = {
       title: $('todo-title').value.trim(), notes: $('todo-notes').value.trim(),
-      due_at: $('todo-due').value || null, priority: $('todo-priority').value,
+      due_at: $('todo-due').value || null, priority: $('todo-priority').value==='auto'?'normal':$('todo-priority').value,
+      priority_mode:$('todo-priority').value==='auto'?'auto':'manual',alarm_enabled:$('todo-alarm-enabled').checked,
       repeat: $('todo-repeat').value, attachments: [...attachments],
     };
     const originalDue = $('todo-due').dataset.originalRaw;
+    try{payload.time_points=parseTimePoints($('todo-time-points').value,originalPoints);}catch(error){toast(error.message,'warn');return;}
     if (originalDue?.length === 10 && payload.due_at === originalDue + 'T23:59') payload.due_at = originalDue;
     if (payload.repeat !== 'none' && !payload.due_at) {
       toast('重复待办需要设置截止时间', 'warn'); return;
@@ -205,6 +201,7 @@ export function initTodos() {
       toast(id ? '待办已更新' : '待办已添加', 'ok');
       resetForm();
       await refreshTodos();
+      window.dispatchEvent(new Event('todo-changed'));
     } catch (error) { toast(error.message, 'err'); }
     finally { saving = false; $('todo-save').disabled = false; renderAttachments(); }
   });
@@ -221,7 +218,10 @@ export function initTodos() {
       $('todo-notes').value = item.notes;
       $('todo-due').value = item.due_at?.length > 10 ? item.due_at : (item.due_at ? item.due_at + 'T23:59' : '');
       $('todo-due').dataset.originalRaw = item.due_at || '';
-      $('todo-priority').value = item.priority;
+      $('todo-priority').value = item.priority_mode==='manual'?item.priority:'auto';
+      originalPoints=[...(item.time_points||[])];
+      $('todo-time-points').value=originalPoints.map(p=>`${p.label} | ${p.at}`).join('\n');
+      $('todo-alarm-enabled').checked=item.alarm_enabled!==false;
       $('todo-repeat').value = item.repeat;
       attachments = [...(item.attachments || [])];
       renderAttachments();
@@ -244,13 +244,10 @@ export function initTodos() {
         if ($('todo-edit-id').value === item.id) resetForm();
       }
       await refreshTodos();
+      window.dispatchEvent(new Event('todo-changed'));
     } catch (error) { button.disabled = false; toast(error.message, 'err'); }
   });
   renderAttachments();
   refreshTodos();
-  remindDueTodos();
-  window.setInterval(remindDueTodos, 60_000);
-  document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) remindDueTodos();
-  });
+  window.addEventListener('todo-changed',()=>{if(document.body.dataset.view==='todos')void refreshTodos();});
 }

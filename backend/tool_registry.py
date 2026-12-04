@@ -9,10 +9,20 @@ class EmptyInput(BaseModel):
     model_config = ConfigDict(extra='forbid')
 
 
+class CitationInput(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    source_id: str = Field(min_length=1,max_length=300,description='真实读取结果evidence中的source_id，不能猜测或编造')
+    quote: str = Field(min_length=1,max_length=1600,description='从该source_id对应原文逐字摘录，保留原文措辞，不改写')
+    claim: str = Field(min_length=1,max_length=1000,description='从message逐字复制这条引文支持的回答语句；程序核对直接数字和日期，完整支持关系仍需审阅')
+
+
 class ReplyInput(BaseModel):
     message: str = Field(min_length=1, max_length=5000)
+    outcome: Literal['answered','delivered','not_found','blocked','partial'] = Field(default='answered',
+        description='实际业务结果；delivered须有真实可验收的文件或保存凭证，未交付时如实选择其他状态')
     source_ids: list[str] = Field(default_factory=list, max_length=50,
-        description='答复引用的真实来源ID或已获取URL；只能选本任务sources/memory_sources/web_sources中的值，无资料可留空')
+        description='答复引用的完整source_id或已获取URL；文件ID、resource_id、文件名都不是source_id；citations已填时可留空')
+    citations: list[CitationInput] = Field(default_factory=list,max_length=20,description='回答文件中的事实时附上结论与逐字引文，优先使用解析结果evidence中的定位来源ID')
 
 
 @dataclass(frozen=True)

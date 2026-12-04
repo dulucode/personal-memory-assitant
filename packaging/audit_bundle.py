@@ -1,13 +1,14 @@
 """Fail closed if private/runtime data were accidentally staged for distribution."""
 import hashlib
 import json
+import re
 from pathlib import Path
 
 from verify_icons import VERSION, verify_executable, verify_rounding
 
 root = Path(__file__).resolve().parents[1]
 bundle = root / 'dist' / 'PersonalMemory'
-private = {'accounts.json', 'local-session.json', 'legacy-claims.json', 'settings.json', 'todos.json', 'vectors.npy', 'agents.sqlite3'}
+private = {'accounts.json', 'local-session.json', 'legacy-claims.json', 'settings.json', 'todos.json', 'vectors.npy', 'agents.sqlite3', 'core.sqlite3', 'todo-alarms.sqlite3', 'ai-usage.sqlite3', '.env'}
 files = [p for p in bundle.rglob('*') if p.is_file()]
 bad = [p.relative_to(bundle).as_posix() for p in files
        if p.name in private or p.name.startswith('memories.')
@@ -25,6 +26,9 @@ for source in tls.values():
 required = ['frontend/components/accounts.js', 'frontend/components/legacy-migration.js', 'frontend/resume/index.html',
             'frontend/career.css', 'frontend/responsive.css', 'frontend/memory.css', 'frontend/components/career.js',
             'frontend/ppt-reference.css', 'frontend/skill-reference.css', 'frontend/assets/skill-icons.svg', 'frontend/components/ppt.js',
+            'frontend/app-shell.css', 'frontend/chat-reference.css', 'frontend/todo-alarms.css', 'frontend/proactive.css',
+            'frontend/components/proactive.js', 'frontend/components/todo-alarms.js',
+            'frontend/components/assistant-animation.js','frontend/assets/chat-reference/robot-speaking.gif',
             'frontend/components/ppt-presentation.js', 'frontend/assets/ppt-icons.svg',
             'frontend/components/desktop.js', 'webview/lib/WebBrowserInterop.x64.dll',
             'frontend/components/conversation-agent.js', 'frontend/components/skill-manager.js',
@@ -36,6 +40,19 @@ required = ['frontend/components/accounts.js', 'frontend/components/legacy-migra
 for name in required:
     if not (runtime / name).is_file():
         raise SystemExit('Missing functional resource: ' + name)
+for path in (root/'frontend').glob('*.css'):
+    if not (runtime/'frontend'/path.name).is_file() or (runtime/'frontend'/path.name).read_bytes()!=path.read_bytes():
+        raise SystemExit('Missing or stale frontend stylesheet: '+path.name)
+for path in (root/'frontend/components').glob('*.js'):
+    shipped=runtime/'frontend/components'/path.name
+    if not shipped.is_file() or shipped.read_bytes()!=path.read_bytes():raise SystemExit('Missing or stale frontend module: '+path.name)
+gif=runtime/'frontend/assets/chat-reference/robot-speaking.gif'
+if gif.read_bytes()!=(root/'frontend/assets/chat-reference/robot-speaking.gif').read_bytes():raise SystemExit('Stale assistant animation staged')
+from PIL import Image
+with Image.open(gif) as animation:
+    if animation.n_frames<2:raise SystemExit('Assistant GIF is not animated')
+for name in re.findall(r'href="/static/([^"?]+\.css)(?:\?[^\"]*)?"',(runtime/'frontend/index.html').read_text('utf-8')):
+    if not (runtime/'frontend'/name).is_file():raise SystemExit('Broken stylesheet reference: '+name)
 if (runtime/'frontend/resume/index.html').read_bytes() != (root/'resume-app/dist/index.html').read_bytes():
     raise SystemExit('Stale resume build staged')
 for name in ('index.html','app.js','styles.css','career.css','responsive.css','memory.css',
